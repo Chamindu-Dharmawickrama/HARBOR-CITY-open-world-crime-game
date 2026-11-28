@@ -29,8 +29,43 @@ export interface GameEvents {
   'vehicle:onFire': { vehicle: number };
   'vehicle:exploded': { vehicle: number; x: number; y: number; z: number };
   'vehicle:horn': { vehicle: number; siren: boolean };
-  /** A gunshot (or anything as loud) at a point: people panic, drivers flee (weapons arrive in M5). */
-  'combat:shot': { x: number; y: number; z: number };
+  /**
+   * A gunshot (or anything as loud) at a point: people panic, drivers flee, AI hears it within
+   * `loudness` metres. `shooter` is the firing character's entity (−1: none / scripted).
+   */
+  'combat:shot': { x: number; y: number; z: number; weapon: string; shooter: number; loudness: number };
+  /** A character was hurt (`target` / `attacker` are entities, attacker −1 = environment). */
+  'combat:hit': {
+    target: number;
+    attacker: number;
+    byPlayer: boolean;
+    weapon: string;
+    damage: number;
+    zone: string;
+    killed: boolean;
+    x: number;
+    y: number;
+    z: number;
+  };
+  'combat:killed': {
+    victim: number;
+    victimIsPlayer: boolean;
+    attacker: number;
+    byPlayer: boolean;
+    weapon: string;
+    headshot: boolean;
+    x: number;
+    y: number;
+    z: number;
+  };
+  /** A grenade (or other blast) went off. */
+  'combat:explosion': { x: number; y: number; z: number; radius: number; weapon: string; attacker: number };
+  /** A molotov broke and started a fire. */
+  'combat:fire': { x: number; y: number; z: number; attacker: number };
+  'combat:weaponSwitched': { weapon: string };
+  /** A combat AI character gave up (hands raised) or fled the fight. */
+  'enemy:surrendered': { enemy: number; x: number; z: number };
+  'enemy:retreating': { enemy: number; x: number; z: number };
   'ped:hitByVehicle': { vehicle: number; speed: number; killed: boolean };
   'ped:panicked': { count: number; x: number; z: number };
   'menu:opened': { menu: string };

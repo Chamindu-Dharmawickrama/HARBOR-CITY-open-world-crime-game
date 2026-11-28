@@ -154,6 +154,7 @@ export class ControlsPanel {
     cancelAnimationFrame(l.raf);
     window.removeEventListener('keydown', this.onKeyDown, true);
     window.removeEventListener('mousedown', this.onMouseDown, true);
+    window.removeEventListener('wheel', this.onWheel, true);
     l.button.classList.remove('hc-slot-listening');
     this.refresh();
   }
@@ -192,8 +193,10 @@ export class ControlsPanel {
     const listening: Listening = { row, device, ordinal, button: fresh, padBaseline: null, raf: 0 };
     this.listening = listening;
     window.addEventListener('keydown', this.onKeyDown, true);
-    if (device === 'kbm') window.addEventListener('mousedown', this.onMouseDown, true);
-    else {
+    if (device === 'kbm') {
+      window.addEventListener('mousedown', this.onMouseDown, true);
+      window.addEventListener('wheel', this.onWheel, true);
+    } else {
       listening.padBaseline = readPad();
       const poll = (): void => {
         if (this.listening !== listening) return;
@@ -233,6 +236,13 @@ export class ControlsPanel {
       return;
     }
     if (l.device === 'kbm') this.assign({ kind: 'key', code: event.code });
+  };
+
+  private readonly onWheel = (event: WheelEvent): void => {
+    if (!this.listening || event.deltaY === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.assign({ kind: 'mouseWheel', direction: event.deltaY > 0 ? 1 : -1 });
   };
 
   private readonly onMouseDown = (event: MouseEvent): void => {

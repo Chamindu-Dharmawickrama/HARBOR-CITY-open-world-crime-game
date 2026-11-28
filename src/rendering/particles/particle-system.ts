@@ -20,12 +20,14 @@ const VERTEX = /* glsl */ `
 attribute float aSize;
 attribute vec4 aColor;
 uniform float uScale;
+uniform float uMaxSize;
 varying vec4 vColor;
 #include <fog_pars_vertex>
 void main() {
   vColor = aColor;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = aSize * uScale / max(0.1, -mvPosition.z);
+  // Capped on screen: a blast right at the camera must not fill the view with overdraw.
+  gl_PointSize = min(aSize * uScale / max(0.1, -mvPosition.z), uMaxSize);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }`;
@@ -58,7 +60,7 @@ export class ParticleSystem {
   /** Per particle: age, life, growth, start alpha, buoyancy, drag. */
   private readonly sim: Float32Array;
   private readonly geometry = new THREE.BufferGeometry();
-  private readonly uniforms = { uScale: { value: 400 } };
+  private readonly uniforms = { uScale: { value: 400 }, uMaxSize: { value: 256 } };
 
   constructor(capacity: number, additive: boolean, name: string) {
     this.capacity = capacity;
@@ -91,6 +93,7 @@ export class ParticleSystem {
     });
     // Keep a live reference to the merged uniform.
     this.uniforms.uScale = material.uniforms['uScale'] as { value: number };
+    this.uniforms.uMaxSize = material.uniforms['uMaxSize'] as { value: number };
     this.points = new THREE.Points(this.geometry, material);
     this.points.name = name;
     this.points.frustumCulled = false;
@@ -131,6 +134,7 @@ export class ParticleSystem {
   /** Advances and uploads. `viewportHeight` and the camera FOV set the sprite scale. */
   update(dt: number, camera: THREE.PerspectiveCamera, viewportHeight: number): void {
     this.uniforms.uScale.value = viewportHeight / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    this.uniforms.uMaxSize.value = viewportHeight * 0.3;
     let i = 0;
     while (i < this.count) {
       const s = i * 6;

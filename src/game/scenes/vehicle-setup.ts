@@ -35,6 +35,9 @@ export interface VehicleWorld {
   readonly npcs: NpcManager;
   readonly damage: VehicleDamage;
   readonly parked: ParkedVehicles;
+  /** Shared particle pools (normal and additive). */
+  readonly smoke: ParticleSystem;
+  readonly glow: ParticleSystem;
 }
 
 /** Budget of parked vehicles per quality preset. */
@@ -107,7 +110,7 @@ export function setupVehicles(
     () =>
       `vehicles ${manager.vehicles.length} (parked ${parked.parkedCount})  npcs ${npcs.npcs.length}  models ${vehicleModelCacheSize()}  particles ${smoke.alive + glow.alive}  explosions ${damage.explosions}`,
   );
-  return { manager, npcs, damage, parked };
+  return { manager, npcs, damage, parked, smoke, glow };
 }
 
 /**
@@ -146,8 +149,6 @@ function warmUpShaders(
   smoke.clear();
   glow.clear();
 }
-
-const DEATH_BY_EXPLOSION_RADIUS = 10;
 
 /** The player's driving: controller, chase camera, HUD, explosion damage, debug commands, probes. */
 export function setupDriving(
@@ -227,17 +228,6 @@ export function setupDriving(
     const def = ALL_VEHICLES.find((d) => d.id === model);
     if (def) hud.showName(def.name);
   });
-  // Explosions hurt the player by distance (inside the vehicle is fatal).
-  bus.on('vehicle:exploded', ({ vehicle, x, y, z }) => {
-    if (player.dead) return;
-    const inside = controller.vehicle?.id === vehicle && controller.busy;
-    const p = player.motor.position;
-    const d = Math.hypot(p.x - x, p.y - y, p.z - z);
-    if (inside) player.damage(250, 'explosion', true);
-    else if (d < DEATH_BY_EXPLOSION_RADIUS)
-      player.damage(140 * (1 - d / DEATH_BY_EXPLOSION_RADIUS) ** 1.5, 'explosion');
-  });
-
   // ---- debug commands ----------------------------------------------------------------------------
   const ids = ALL_VEHICLES.map((d) => d.id);
   const target = (args: readonly string[], index: number): VehicleInstance => {
@@ -275,15 +265,18 @@ export function setupDriving(
       v.persistent = !args.includes('parked');
       if (args.includes('driver')) {
         const npc = vw.npcs.spawn(randomAppearance(engine.rngs.get('spawned-drivers')), x, y + 1, z);
-        npc.sit({
-          anchor: v.view.mesh,
-          seat: v.view.model.seat.clone(),
-          door: (v.view.model.doors[0]?.stand ?? v.view.model.seat).clone(),
-          blend: 1,
-          clip: 'sitDrive',
-          steer: 0,
-          hidden: false,
-        });
+        npc.sit(
+          {
+            anchor: v.view.mesh,
+            seat: v.view.model.seat.clone(),
+            door: (v.view.model.doors[0]?.stand ?? v.view.model.seat).clone(),
+            blend: 1,
+            clip: 'sitDrive',
+            steer: 0,
+            hidden: false,
+          },
+          v.id,
+        );
         v.occupant = npc;
         v.driver = 'npc';
       }

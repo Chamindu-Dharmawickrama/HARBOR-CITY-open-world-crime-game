@@ -33,6 +33,10 @@ import { generateParkingSpots } from '../../world/gen/parking';
 import { createWaterTest, setupPlayer, sidewalkSpawn, type PlayerHandle } from './player-setup';
 import { setupPopulation } from './population-setup';
 import { setupDriving, setupVehicles } from './vehicle-setup';
+import { setupCombat } from './combat-setup';
+import { setupEnemies } from './enemy-setup';
+import { createCombatBench } from './combat-bench';
+import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
 import type { TrafficManager } from '../../ai/traffic/traffic-manager';
 
 /** On-foot spawn: the downtown sidewalk nearest this point. */
@@ -271,6 +275,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     boat: parkingSpots.filter((s) => s.kind === 'boat').length,
   }));
   let playerHandle: PlayerHandle | null = null;
+  let driving: PlayerVehicleController | null = null;
   if (params.bench === 'flythrough') {
     engine.flyCamera.enabled = false;
     scheduler.addRender(createFlythroughCamera(camera));
@@ -287,17 +292,44 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       { terrain: model.terrain, layout, waterLevel: city.waterLevel, courseNear: COURSE_NEAR },
       spawn,
     );
-    setupDriving(engine, vehicleWorld, playerHandle);
+    driving = setupDriving(engine, vehicleWorld, playerHandle);
     // Stream around the spawn before the first frame (the player camera takes over from here).
     camera.position.set(spawn.x, spawn.y + 2.5, spawn.z + 4);
     showControlHint(
       engine.root,
-      'Click to play · WASD move · Shift sprint · Space jump/climb · C crouch · RMB aim · F enter car · V camera · Esc menu · ` console',
+      'Click to play · WASD move · Shift sprint · Space jump · C crouch · RMB aim · LMB fire · 1–7/wheel weapons · R reload · Q cover · F car · Esc menu · ` console',
     );
   }
 
   // Traffic, pedestrians and live traffic lights.
   const population = setupPopulation(engine, model, vehicleWorld, props, playerHandle);
+  const waterQuery = { waterLevel: city.waterLevel, isWater: createWaterTest(model.terrain, layout) };
+  if (playerHandle && driving) {
+    const combat = setupCombat(
+      engine,
+      vehicleWorld,
+      playerHandle,
+      driving,
+      waterQuery,
+      population.traffic,
+      population.crowd,
+    );
+    setupEnemies(
+      engine,
+      {
+        terrain: model.terrain,
+        layout,
+        waterLevel: city.waterLevel,
+        arenaNear: COURSE_NEAR,
+        courseNear: COURSE_NEAR,
+      },
+      vehicleWorld,
+      playerHandle,
+      combat,
+      population.crowd,
+    );
+    if (params.bench === 'combat') scheduler.addRender(createCombatBench(engine));
+  }
   if (params.bench === 'traffic') scheduler.addRender(createTrafficChaseCamera(camera, population.traffic));
 
   // ---- prime streaming around the start position before showing the world -------------------

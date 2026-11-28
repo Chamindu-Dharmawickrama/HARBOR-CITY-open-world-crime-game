@@ -495,6 +495,14 @@ export class TrafficManager {
     e.sim.controls.allowReverse = true;
   }
 
+  /** Its driver was killed at the wheel: the car leaves traffic and rolls to a stop. */
+  driverKilled(vehicle: VehicleInstance): boolean {
+    const e = this.byVehicle.get(vehicle);
+    if (!e) return false;
+    this.release(e, false);
+    return true;
+  }
+
   /**
    * The car is no longer traffic: taken by the player, or abandoned after a crash or gunfire
    * (`abandon`: the driver gets out and runs). It stays where it is as an ordinary vehicle.
@@ -548,15 +556,18 @@ export class TrafficManager {
     const t = v.sim.body.translation();
     const rng = new Rng(`${this.deps.seed}:traffic-driver:${v.id}`);
     const npc = this.deps.npcs.spawn(this.deps.appearance(rng), t.x, t.y + 1, t.z);
-    npc.sit({
-      anchor: v.view.mesh,
-      seat: v.view.model.seat.clone(),
-      door: (v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat).clone(),
-      blend: 1,
-      clip: 'sitDrive',
-      steer: 0,
-      hidden: false,
-    });
+    npc.sit(
+      {
+        anchor: v.view.mesh,
+        seat: v.view.model.seat.clone(),
+        door: (v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat).clone(),
+        blend: 1,
+        clip: 'sitDrive',
+        steer: 0,
+        hidden: false,
+      },
+      v.id,
+    );
     v.occupant = npc;
   }
 

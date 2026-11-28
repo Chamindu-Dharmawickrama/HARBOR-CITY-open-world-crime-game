@@ -202,15 +202,18 @@ export class ParkedVehicles {
   private seatDriver(v: VehicleInstance, spot: ParkingSpot): void {
     const rng = new Rng(`${this.seed}:driver:${spot.index}`);
     const npc = this.npcs.spawn(this.appearance(rng), spot.x, spot.y + 1, spot.z);
-    npc.sit({
-      anchor: v.view.mesh,
-      seat: v.view.model.seat.clone(),
-      door: (v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat).clone(),
-      blend: 1,
-      clip: 'sitDrive',
-      steer: 0,
-      hidden: false,
-    });
+    npc.sit(
+      {
+        anchor: v.view.mesh,
+        seat: v.view.model.seat.clone(),
+        door: (v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat).clone(),
+        blend: 1,
+        clip: 'sitDrive',
+        steer: 0,
+        hidden: false,
+      },
+      v.id,
+    );
     v.occupant = npc;
     v.driver = 'npc';
   }

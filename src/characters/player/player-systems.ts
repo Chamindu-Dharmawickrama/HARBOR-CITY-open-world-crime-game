@@ -8,7 +8,7 @@ import { interpolatePose, setPose, Transform, type PoseOut, type TransformStore 
 import type { World } from '../../ecs/world';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import { ORBIT, OrbitCamera, type OrbitTarget } from '../../rendering/camera/orbit-camera';
-import { Animator, emptyAnimatorInput } from '../anim/animator';
+import { Animator, emptyAnimatorInput, type AimStyle, type CarryStyle } from '../anim/animator';
 import type { ClipLibrary } from '../anim/clip';
 import { Pose } from '../anim/pose';
 import type { CharacterView, GroundQuery } from '../rig/character-view';
@@ -18,7 +18,7 @@ import {
   createCameraCollision,
   createGroundQuery,
 } from './physics-queries';
-import { yawFacingCamera, type PlayerCharacter } from './player-character';
+import { PLAYER, yawFacingCamera, type PlayerCharacter } from './player-character';
 
 /** Fixed step: player logic + motor, then publishes the pose to the entity's Transform. */
 export function createPlayerFixedSystem(player: PlayerCharacter, world: World, entity: Entity): FixedSystem {
@@ -82,6 +82,12 @@ export class PlayerPresentation implements RenderSystem {
   cameraTooClose = false;
   /** Set by the vehicle layer while getting in / riding / getting out. */
   seat: SeatOverride | null = null;
+  /** Weapon presentation (set by the combat layer): aim pose, carry pose, raised while firing. */
+  aimStyle: AimStyle = 'unarmed';
+  carry: CarryStyle = 'none';
+  raiseWeapon = false;
+  private lastGetUps = 0;
+  private readonly pelvis = { x: 0, y: 0, z: 0 };
 
   constructor(
     private readonly player: PlayerCharacter,
@@ -134,6 +140,29 @@ export class PlayerPresentation implements RenderSystem {
       return;
     }
     this.input.seatedClip = null;
+    // Knocked down: the ragdoll drives the skeleton, then the lying pose, then a blend back up.
+    const ragdoll = player.ragdoll;
+    if (ragdoll) {
+      ragdoll.pelvis(this.pelvis);
+      this.yaw = ragdoll.heading();
+      ragdoll.writePose(this.pose, this.pelvis.x, player.ragdollGroundY, this.pelvis.z, this.yaw);
+      this.view.setTransform(this.pelvis.x, player.ragdollGroundY, this.pelvis.z, this.yaw);
+      this.view.setVisible(!this.cameraTooClose);
+      this.view.applyPose(this.pose);
+      return;
+    }
+    if (player.downState === 'down') {
+      const r = player.downRoot;
+      this.yaw = r.yaw;
+      this.view.setTransform(r.x, r.y, r.z, r.yaw);
+      this.view.setVisible(!this.cameraTooClose);
+      this.view.applyPose(player.downPose);
+      return;
+    }
+    if (player.getUps !== this.lastGetUps) {
+      this.lastGetUps = player.getUps;
+      this.animator.snapFrom(player.downPose, PLAYER.getUpTime);
+    }
     this.yaw = yawOf(pose);
     this.view.setTransform(pose.x, pose.y, pose.z, this.yaw);
     this.view.setVisible(!player.placing && !this.cameraTooClose);
@@ -148,8 +177,10 @@ export class PlayerPresentation implements RenderSystem {
     input.crouched = motor.crouched;
     input.verticalSpeed = motor.velocity.y;
     input.climbProgress = motor.climbProgress;
-    input.aiming = player.aiming;
+    input.aiming = (player.aiming || this.raiseWeapon) && player.downState === 'none';
     input.aimPitch = this.camera.pitch;
+    input.aimStyle = this.aimStyle;
+    input.carry = this.carry;
     // Idle head look toward where the camera points (never over the shoulder).
     const rel = wrapAngle(yawFacingCamera(this.camera.yaw) - this.yaw);
     const lookTarget = !player.aiming && Math.abs(rel) < 1.9 && motor.speed < 3 ? clamp(rel, -1.1, 1.1) : 0;
@@ -190,6 +221,15 @@ export class PlayerCameraSystem implements RenderSystem {
   } | null = null;
   private readonly look: Vec2Out = { x: 0, y: 0 };
   private readonly target: OrbitTarget = { x: 0, y: 0, z: 0, height: 1.8, heading: 0, speed: 0 };
+  /** Look sensitivity multiplier for this frame (soft aim-assist friction). */
+  lookScale = 1;
+  /** World point the camera turns toward (gamepad lock-on), or null. */
+  lookTarget: { x: number; y: number; z: number } | null = null;
+  /** How quickly the camera turns to the look target (1/s). */
+  lookTargetRate = 14;
+  /** Extra look deltas each frame (weapon recoil), radians: + pitch = up, + yaw = right. */
+  lookOffset: ((dt: number, out: { pitch: number; yaw: number }) => void) | null = null;
+  private readonly offset = { pitch: 0, yaw: 0 };
   private readonly clipCheck: ReturnType<typeof createCameraClipCheck>;
   private snapNext = true;
 
@@ -245,9 +285,29 @@ export class PlayerCameraSystem implements RenderSystem {
       if (input.pressedThisFrame('swapShoulder')) this.orbit.swapShoulder();
       if (input.pressedThisFrame('cameraMode')) this.orbit.cycleDistance();
     }
-    this.orbit.aiming = player.aiming;
+    this.orbit.aiming = player.aiming && player.downState === 'none';
     const lookEnabled = player.controlsEnabled;
-    this.orbit.update(t, lookEnabled ? this.look.x : 0, lookEnabled ? this.look.y : 0, ctx.frameSeconds);
+    let lx = lookEnabled ? this.look.x * this.lookScale : 0;
+    let ly = lookEnabled ? this.look.y * this.lookScale : 0;
+    const lt = this.lookTarget;
+    if (lt && lookEnabled) {
+      // Turn the view so the crosshair (camera forward) passes through the target.
+      const c = this.orbit.position;
+      const dx = lt.x - c.x;
+      const dy = lt.y - c.y;
+      const dz = lt.z - c.z;
+      const yaw = Math.atan2(-dx, -dz);
+      const pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      const k = 1 - Math.exp(-this.lookTargetRate * ctx.frameSeconds);
+      lx = -wrapAngle(yaw - this.orbit.yaw) * k;
+      ly = (pitch - this.orbit.pitch) * k;
+    }
+    if (this.lookOffset) {
+      this.lookOffset(ctx.frameSeconds, this.offset);
+      lx += this.offset.yaw;
+      ly += this.offset.pitch;
+    }
+    this.orbit.update(t, lx, ly, ctx.frameSeconds);
     this.presentation.cameraTooClose = this.orbit.distance < 0.7;
 
     // Audit: camera sphere clear of geometry and clear sight lines to the player.

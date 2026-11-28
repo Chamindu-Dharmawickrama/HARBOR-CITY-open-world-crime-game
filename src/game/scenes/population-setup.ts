@@ -230,7 +230,7 @@ export function setupPopulation(
       if (adoptTimer > 0) return;
       adoptTimer = 1;
       for (const npc of vw.npcs.npcs)
-        if (npc.state === 'idle' && !npc.driven && !npc.seat) crowd.adopt(npc, 'commuter');
+        if (npc.state === 'idle' && !npc.driven && !npc.seat && !npc.pinned) crowd.adopt(npc, 'commuter');
     },
   });
 
@@ -342,7 +342,7 @@ export function setupPopulation(
       const base = player?.player.motor.position ?? camera.position;
       const x = numberArg(args, 0, 'x', base.x);
       const z = numberArg(args, 1, 'z', base.z);
-      bus.emit('combat:shot', { x, y: base.y + 1.2, z });
+      bus.emit('combat:shot', { x, y: base.y + 1.2, z, weapon: 'debug', shooter: -1, loudness: 80 });
       return `Bang at (${x.toFixed(0)}, ${z.toFixed(0)}).`;
     },
   });

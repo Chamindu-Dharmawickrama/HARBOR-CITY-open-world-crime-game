@@ -5,6 +5,13 @@ import type { Clip, ClipLibrary } from './clip';
 import { addPose, blendPoses, boneMask, Pose } from './pose';
 
 export type AnimState = 'locomotion' | 'crouch' | 'air' | 'climb' | 'swim' | 'dead' | 'seated';
+/** Upper-body aim pose per kind of weapon. */
+export type AimStyle = 'unarmed' | 'melee' | 'pistol' | 'rifle' | 'throw';
+/** How the arms carry a weapon while not aiming. */
+export type CarryStyle = 'none' | 'melee' | 'pistol' | 'rifle';
+/** One-shot upper-body moves (strikes, throws, reloads, pump/bolt cycles). */
+export type ActionClip =
+  'punch' | 'jab' | 'hook' | 'batSwing' | 'batOverhead' | 'throw' | 'reloadPistol' | 'reloadRifle' | 'pump';
 
 /** What the animation needs to know about the character each frame. */
 export interface AnimatorInput {
@@ -23,6 +30,11 @@ export interface AnimatorInput {
   /** Seated in a vehicle: the clip to hold (overrides the motor mode), and steering −1..1. */
   seatedClip: 'sitDrive' | 'sitRide' | null;
   steer: number;
+  /** Which aim pose the upper body takes while aiming, and how the arms carry the weapon otherwise. */
+  aimStyle: AimStyle;
+  carry: CarryStyle;
+  /** Surrendering: hands raised (overrides the upper body). */
+  handsUp: boolean;
 }
 
 export const REQUIRED_CLIPS = [
@@ -44,7 +56,34 @@ export const REQUIRED_CLIPS = [
   'die',
   'sitDrive',
   'sitRide',
+  'aimMelee',
+  'aimPistol',
+  'aimRifle',
+  'aimThrow',
+  'carryMelee',
+  'carryPistol',
+  'carryRifle',
+  'jab',
+  'hook',
+  'batSwing',
+  'batOverhead',
+  'throw',
+  'reloadPistol',
+  'reloadRifle',
+  'pump',
+  'recoil',
+  'handsUp',
 ] as const;
+
+type ClipName = (typeof REQUIRED_CLIPS)[number];
+
+const AIM_CLIP: Record<AimStyle, ClipName> = {
+  unarmed: 'aim',
+  melee: 'aimMelee',
+  pistol: 'aimPistol',
+  rifle: 'aimRifle',
+  throw: 'aimThrow',
+};
 
 /** Crossfade time into each state (seconds). */
 const FADE_IN: Record<AnimState, number> = {
@@ -58,6 +97,8 @@ const FADE_IN: Record<AnimState, number> = {
 };
 
 const UPPER_MASK = boneMask(UPPER_BODY_BONES);
+const ARMS_MASK = boneMask(['upperArmL', 'lowerArmL', 'handL', 'upperArmR', 'lowerArmR', 'handR']);
+const RIGHT_ARM_MASK = boneMask(['upperArmR', 'lowerArmR', 'handR']);
 const RAD2DEG = 180 / Math.PI;
 
 export function emptyAnimatorInput(): AnimatorInput {
@@ -72,20 +113,24 @@ export function emptyAnimatorInput(): AnimatorInput {
     lookYaw: 0,
     seatedClip: null,
     steer: 0,
+    aimStyle: 'unarmed',
+    carry: 'none',
+    handsUp: false,
   };
 }
 
 /**
  * Character animation state machine:
  * base state (speed-blended locomotion / crouch / air / climb / swim / death) with crossfades →
- * landing overlay → upper-body aim and punch layer (masked) → additive hit flinch → procedural
- * aim pitch and head look. Allocation-free per update.
+ * landing overlay → weapon carry (arms) → upper-body aim per weapon style → one-shot moves
+ * (strikes, throws, reloads) → hands up → additive hit flinch and gun recoil → procedural aim
+ * pitch and head look. Allocation-free per update.
  */
 export class Animator {
   state: AnimState = 'locomotion';
   /** Seconds in the current state. */
   stateTime = 0;
-  private readonly clips: Record<(typeof REQUIRED_CLIPS)[number], Clip>;
+  private readonly clips: Record<ClipName, Clip>;
   private readonly loco: Blend1D;
   private readonly crouch: Blend1D;
   private readonly swim: Blend1D;
@@ -98,13 +143,20 @@ export class Animator {
   private fadeDuration = 0.2;
   private landTime = Infinity;
   private landStrength = 0;
-  private punchTime = Infinity;
+  private action: Clip | null = null;
+  private actionTime = Infinity;
+  private actionSpeed = 1;
   private hitTime = Infinity;
   private hitStrength = 0;
+  private recoilTime = Infinity;
+  private recoilStrength = 0;
   private aimWeight = 0;
+  private carryWeight = 0;
+  private carryStyle: CarryStyle = 'none';
+  private handsUpWeight = 0;
 
   constructor(library: ClipLibrary) {
-    const clips = {} as Record<(typeof REQUIRED_CLIPS)[number], Clip>;
+    const clips = {} as Record<ClipName, Clip>;
     for (const name of REQUIRED_CLIPS) {
       const clip = library[name];
       if (!clip) throw new Error(`Animator: missing clip "${name}"`);
@@ -132,6 +184,11 @@ export class Animator {
     return this.aimWeight;
   }
 
+  /** Current weight of the hands-up layer (0..1). */
+  get handsUpBlend(): number {
+    return this.handsUpWeight;
+  }
+
   /** Locomotion phase (0..1, left foot down at 0) — for footstep sounds later. */
   get phase(): number {
     return this.loco.phase;
@@ -151,7 +208,42 @@ export class Animator {
   }
 
   punch(): void {
-    this.punchTime = 0;
+    this.playAction('punch');
+  }
+
+  /**
+   * Plays a one-shot upper-body move. `duration` stretches or squeezes the clip to the move's
+   * gameplay length (a 2.2 s reload plays the clip over 2.2 s).
+   */
+  playAction(name: ActionClip, duration?: number): void {
+    const clip = this.clips[name];
+    this.action = clip;
+    this.actionTime = 0;
+    this.actionSpeed = duration && duration > 0 ? clip.duration / duration : 1;
+  }
+
+  /** Cancels a one-shot move (weapon switch). */
+  stopAction(): void {
+    this.actionTime = Infinity;
+    this.action = null;
+  }
+
+  /** Progress of the current one-shot move (1 when none plays). */
+  get actionProgress(): number {
+    const a = this.action;
+    if (!a || !Number.isFinite(this.actionTime)) return 1;
+    return Math.min(1, this.actionTime / a.duration);
+  }
+
+  /** Name of the one-shot move playing, or null. */
+  get actionName(): string | null {
+    return this.action && this.actionTime < this.action.duration ? this.action.name : null;
+  }
+
+  /** Small additive kick of the arms and chest (a gunshot). */
+  recoil(strength: number): void {
+    this.recoilTime = 0;
+    this.recoilStrength = clamp01(strength);
   }
 
   /** Blends from an externally given pose (a ragdoll's last pose) into the animation over `fade` s. */
@@ -198,29 +290,59 @@ export class Animator {
     }
     this.landTime += dt;
 
-    // Upper body: guard/aim stance and punches.
+    // Arms carry the weapon while not aiming (the rest of the body keeps its locomotion).
     const upperAllowed = this.state === 'locomotion' || this.state === 'crouch';
-    const aimTarget = input.aiming && upperAllowed ? 1 : 0;
+    if (input.carry !== this.carryStyle && this.carryWeight < 0.05) this.carryStyle = input.carry;
+    const carryTarget = upperAllowed && input.carry !== 'none' && input.carry === this.carryStyle ? 1 : 0;
+    this.carryWeight += clamp(carryTarget - this.carryWeight, -dt * 6, dt * 6);
+    if (this.carryWeight > 0.001 && this.carryStyle !== 'none') {
+      const clip =
+        this.carryStyle === 'rifle'
+          ? this.clips.carryRifle
+          : this.carryStyle === 'pistol'
+            ? this.clips.carryPistol
+            : this.clips.carryMelee;
+      clip.sample(this.stateTime, this.tmp);
+      const mask = this.carryStyle === 'rifle' ? ARMS_MASK : RIGHT_ARM_MASK;
+      blendPoses(out, this.tmp, smoothstep(0, 1, this.carryWeight), out, mask);
+    }
+
+    // Upper body: aim stance for the weapon held.
+    const aimTarget = input.aiming && upperAllowed && !input.handsUp ? 1 : 0;
     this.aimWeight += clamp(aimTarget - this.aimWeight, -dt * 6, dt * 8);
     if (this.aimWeight > 0.001) {
-      this.clips.aim.sample(this.stateTime, this.tmp);
+      this.clips[AIM_CLIP[input.aimStyle]].sample(this.stateTime, this.tmp);
       blendPoses(out, this.tmp, smoothstep(0, 1, this.aimWeight), out, UPPER_MASK);
     }
-    const punch = this.clips.punch;
-    if (this.punchTime < punch.duration && upperAllowed) {
-      punch.sample(this.punchTime, this.tmp);
-      const u = this.punchTime / punch.duration;
+    // One-shot moves (strikes, throws, reloads).
+    const action = this.action;
+    if (action && this.actionTime < action.duration && upperAllowed) {
+      action.sample(this.actionTime, this.tmp);
+      const u = this.actionTime / action.duration;
       blendPoses(out, this.tmp, u < 0.1 ? u / 0.1 : u > 0.85 ? (1 - u) / 0.15 : 1, out, UPPER_MASK);
     }
-    this.punchTime += dt;
+    this.actionTime += dt * this.actionSpeed;
+    // Hands up (surrender).
+    const upTarget = input.handsUp && this.state !== 'dead' && this.state !== 'seated' ? 1 : 0;
+    this.handsUpWeight += clamp(upTarget - this.handsUpWeight, -dt * 4, dt * 4);
+    if (this.handsUpWeight > 0.001) {
+      this.clips.handsUp.sample(this.stateTime, this.tmp);
+      blendPoses(out, this.tmp, smoothstep(0, 1, this.handsUpWeight), out, UPPER_MASK);
+    }
 
-    // Additive flinch.
+    // Additive flinch and gun recoil.
     const hit = this.clips.hit;
     if (this.hitTime < hit.duration && this.state !== 'dead') {
       hit.sample(this.hitTime, this.tmp2);
       addPose(out, this.tmp2, this.hitStrength, out);
     }
     this.hitTime += dt;
+    const recoil = this.clips.recoil;
+    if (this.recoilTime < recoil.duration && this.state !== 'dead') {
+      recoil.sample(this.recoilTime, this.tmp2);
+      addPose(out, this.tmp2, this.recoilStrength, out);
+    }
+    this.recoilTime += dt;
 
     // Procedural aim pitch (spread over the spine) and head look.
     if (this.state !== 'dead' && this.state !== 'climb') {

@@ -9,7 +9,9 @@ export type Binding =
   | { kind: 'key'; code: string; scale: number }
   | { kind: 'mouseButton'; button: number; scale: number }
   | { kind: 'padButton'; index: number; scale: number }
-  | { kind: 'padAxis'; index: number; scale: number };
+  | { kind: 'padAxis'; index: number; scale: number }
+  /** A wheel notch: direction +1 = scrolled down / toward the user, −1 = up. Pressed only, never held. */
+  | { kind: 'mouseWheel'; direction: 1 | -1; scale: number };
 
 export type BindingMap = Record<InputAction, Binding[]>;
 
@@ -17,6 +19,7 @@ const key = (code: string, scale = 1): Binding => ({ kind: 'key', code, scale })
 const mouse = (button: number): Binding => ({ kind: 'mouseButton', button, scale: 1 });
 const padButton = (index: number, scale = 1): Binding => ({ kind: 'padButton', index, scale });
 const padAxis = (index: number, scale = 1): Binding => ({ kind: 'padAxis', index, scale });
+const wheel = (direction: 1 | -1): Binding => ({ kind: 'mouseWheel', direction, scale: 1 });
 
 export const DEFAULT_BINDINGS: BindingMap = {
   moveX: [key('KeyD'), key('KeyA', -1), key('ArrowRight'), key('ArrowLeft', -1), padAxis(0)],
@@ -41,6 +44,17 @@ export const DEFAULT_BINDINGS: BindingMap = {
   horn: [key('KeyH'), padButton(10)],
   gearUp: [key('KeyE'), padButton(1)],
   gearDown: [key('KeyQ'), padButton(2)],
+  reload: [key('KeyR'), padButton(2)],
+  cover: [key('KeyQ'), padButton(5)],
+  nextWeapon: [wheel(1), key('BracketRight'), padButton(15)],
+  prevWeapon: [wheel(-1), key('BracketLeft'), padButton(14)],
+  slot1: [key('Digit1')],
+  slot2: [key('Digit2')],
+  slot3: [key('Digit3')],
+  slot4: [key('Digit4')],
+  slot5: [key('Digit5')],
+  slot6: [key('Digit6')],
+  slot7: [key('Digit7')],
 };
 
 export function cloneBindings(map: BindingMap): BindingMap {
@@ -62,6 +76,8 @@ export function bindingsEqual(a: Binding, b: Binding): boolean {
       return b.kind === 'padButton' && a.index === b.index;
     case 'padAxis':
       return b.kind === 'padAxis' && a.index === b.index && Math.sign(a.scale) === Math.sign(b.scale);
+    case 'mouseWheel':
+      return b.kind === 'mouseWheel' && a.direction === b.direction;
   }
 }
 
@@ -106,6 +122,8 @@ function isBinding(value: unknown): value is Binding {
     case 'padButton':
     case 'padAxis':
       return Number.isInteger(v['index']);
+    case 'mouseWheel':
+      return v['direction'] === 1 || v['direction'] === -1;
     default:
       return false;
   }
@@ -170,5 +188,7 @@ export function describeBinding(binding: Binding): string {
       return `Pad ${PAD_BUTTON_NAMES[binding.index] ?? binding.index}`;
     case 'padAxis':
       return `Pad ${PAD_AXIS_NAMES[binding.index] ?? `Axis ${binding.index}`}${binding.scale < 0 ? '-' : '+'}`;
+    case 'mouseWheel':
+      return binding.direction > 0 ? 'Wheel down' : 'Wheel up';
   }
 }

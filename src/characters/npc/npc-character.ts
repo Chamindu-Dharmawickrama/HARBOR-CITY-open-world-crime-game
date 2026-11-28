@@ -11,7 +11,7 @@ import {
 } from '../../ecs/transform';
 import type { World } from '../../ecs/world';
 import type { PhysicsWorld } from '../../physics/physics-world';
-import { Animator, emptyAnimatorInput } from '../anim/animator';
+import { Animator, emptyAnimatorInput, type AimStyle, type CarryStyle } from '../anim/animator';
 import type { ClipLibrary } from '../anim/clip';
 import { Pose } from '../anim/pose';
 import {
@@ -25,13 +25,30 @@ import { Ragdoll } from '../ragdoll/ragdoll';
 import type { CharacterAppearance } from '../rig/appearance';
 import { buildCharacter } from '../rig/character-mesh';
 import { CharacterView } from '../rig/character-view';
+import { BONE_INDEX } from '../rig/skeleton-def';
 
 /**
  * idle / walk (moved by the crowd AI) / seated (in a vehicle) / stumble → flee (own motor, after
  * being pulled out of a car) / ragdoll (physics) → down (lying, alive) → getUp, or dead.
  */
 export type NpcState =
-  'idle' | 'walk' | 'seated' | 'stumble' | 'flee' | 'ragdoll' | 'down' | 'dead' | 'getUp';
+  'idle' | 'walk' | 'seated' | 'stumble' | 'flee' | 'combat' | 'ragdoll' | 'down' | 'dead' | 'getUp';
+
+/** Drives an NPC's own motor while it is in the 'combat' state (the combat AI). */
+export interface NpcController {
+  /** Fills the motor command for this step. */
+  command(npc: NpcCharacter, dt: number, cmd: MotorCommand): void;
+}
+
+/** Upper-body weapon presentation (written by whoever arms the NPC). */
+export interface NpcAim {
+  aiming: boolean;
+  style: AimStyle;
+  carry: CarryStyle;
+  /** Aim pitch (rad, + = up). */
+  pitch: number;
+  handsUp: boolean;
+}
 
 const GET_UP_TIME = 1.1;
 
@@ -56,6 +73,20 @@ export class NpcCharacter {
   readonly pose = new Pose();
   readonly interpolated: PoseOut = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
   health = 100;
+  maxHealth = 100;
+  /** Body armour: soaks two thirds of incoming damage while it lasts. */
+  armor = 0;
+  /** Vehicle id while seated (−1 on foot). */
+  vehicleId = -1;
+  /** Kept in the world regardless of distance (combat AI owns it). */
+  pinned = false;
+  /** Motor driver in the 'combat' state. */
+  controller: NpcController | null = null;
+  readonly aim: NpcAim = { aiming: false, style: 'unarmed', carry: 'none', pitch: 0, handsUp: false };
+  /** A knock-down requested where no physics is at hand (processed by the manager within its budget). */
+  pendingKnock: { vx: number; vy: number; vz: number } | null = null;
+  private staggerTime = 0;
+  private readonly staggerDir = { x: 0, z: 0 };
   /** Owned by the crowd AI (moved with `moveTo`). */
   driven = false;
   ragdoll: Ragdoll | null = null;
@@ -104,17 +135,30 @@ export class NpcCharacter {
   }
 
   /** Sits in a vehicle seat (collider off). */
-  sit(seat: SeatOverride): void {
+  sit(seat: SeatOverride, vehicleId = -1): void {
     this.seat = seat;
     this.state = 'seated';
     this.driven = false;
+    this.vehicleId = vehicleId;
     this.motor.collider.setEnabled(false);
   }
 
-  /** Leaves the seat at (x, y, z) facing `yaw`, staggering for a moment, then flees from the threat. */
+  /**
+   * Leaves the seat at (x, y, z) facing `yaw`, staggering for a moment, then flees from the threat.
+   * A dead occupant is pulled out instead and falls as a ragdoll.
+   */
   ejectAndFlee(x: number, y: number, z: number, yaw: number, threatX: number, threatZ: number): void {
     this.seat = null;
     this.driven = false;
+    this.vehicleId = -1;
+    if (!this.alive) {
+      this.motor.teleport(x, y, z);
+      this.motor.yaw = yaw;
+      this.view.setTransform(x, y, z, yaw);
+      this.state = 'dead';
+      this.pendingKnock = { vx: Math.sin(yaw) * 1.5, vy: 0.5, vz: Math.cos(yaw) * 1.5 };
+      return;
+    }
     this.motor.collider.setEnabled(true);
     this.motor.teleport(x, y, z);
     this.motor.yaw = yaw;
@@ -148,6 +192,8 @@ export class NpcCharacter {
     }
     this.groundY = this.motor.position.y;
     this.seat = null;
+    this.vehicleId = -1;
+    this.pendingKnock = null;
     this.motor.collider.setEnabled(false);
     this.ragdoll = new Ragdoll(physics, this.view, this.appearance.body.height, vx, vy, vz);
     this.state = 'ragdoll';
@@ -204,7 +250,16 @@ export class NpcCharacter {
     }
     if (this.driven) return;
     const p = this.motor.position;
-    if (this.state === 'stumble') {
+    if (this.staggerTime > 0) {
+      // Rocked back by a heavy hit: a few steps along the blow, facing the same way.
+      this.staggerTime -= dt;
+      cmd.moveX = this.staggerDir.x;
+      cmd.moveZ = this.staggerDir.z;
+      cmd.speed = 'walk';
+      cmd.faceYaw = this.motor.yaw;
+    } else if (this.state === 'combat' && this.controller) {
+      this.controller.command(this, dt, cmd);
+    } else if (this.state === 'stumble') {
       if (this.timer <= 0) {
         this.state = 'flee';
         this.timer = 12;
@@ -248,6 +303,11 @@ export class NpcCharacter {
       this.view.setTransformQuat(local.x, local.y, local.z, quat);
       input.seatedClip = seat.blend > 0.2 ? seat.clip : null;
       input.steer = seat.steer;
+      if (!this.alive) {
+        // Killed at the wheel: slumped, no more animation.
+        this.view.applyPose(this.pose);
+        return;
+      }
     } else if (this.state === 'getUp') {
       const r = this.downRoot;
       this.view.setTransform(r.x, r.y, r.z, r.yaw);
@@ -266,11 +326,38 @@ export class NpcCharacter {
     const motor = this.motor;
     input.mode = seat || this.state === 'getUp' ? 'ground' : motor.mode;
     input.speed = seat || this.state === 'getUp' ? 0 : motor.speed;
-    input.crouched = false;
+    input.crouched = this.state === 'combat' && motor.crouched;
     input.verticalSpeed = motor.velocity.y;
+    const aim = this.aim;
+    input.aiming = aim.aiming && !seat;
+    input.aimStyle = aim.style;
+    input.carry = seat ? 'none' : aim.carry;
+    input.aimPitch = aim.pitch;
+    input.handsUp = aim.handsUp && !seat;
     this.animator.update(input, this.animDt, this.pose);
     this.animDt = 0;
     this.view.applyPose(this.pose);
+  }
+
+  /** A heavy non-lethal hit rocks an NPC on its own feet back along (dx, dz) for a moment. */
+  stagger(dx: number, dz: number, seconds: number): void {
+    if (this.driven || this.seat || this.knockedDown) return;
+    const len = Math.hypot(dx, dz) || 1;
+    this.staggerDir.x = dx / len;
+    this.staggerDir.z = dz / len;
+    this.staggerTime = seconds;
+    this.animator.flinch(1);
+  }
+
+  /** Slumps the seated pose (killed at the wheel). */
+  slump(): void {
+    const p = this.pose;
+    p.addEuler(BONE_INDEX.spine, 22, 0, 0);
+    p.addEuler(BONE_INDEX.chest, 16, 0, 0);
+    p.addEuler(BONE_INDEX.neck, 24, 0, 0);
+    p.addEuler(BONE_INDEX.head, 18, 18, 0);
+    p.addEuler(BONE_INDEX.upperArmL, 30, 0, 10);
+    p.addEuler(BONE_INDEX.upperArmR, 30, 0, -10);
   }
 }
 
@@ -280,7 +367,11 @@ const quat = new THREE.Quaternion();
 /** Owns NPCs: steps and renders them, removes the ones that wandered off, budgets ragdolls. */
 export class NpcManager {
   readonly npcs: NpcCharacter[] = [];
-  readonly listeners: { removed: ((npc: NpcCharacter) => void)[] } = { removed: [] };
+  readonly listeners: { spawned: ((npc: NpcCharacter) => void)[]; removed: ((npc: NpcCharacter) => void)[] } =
+    {
+      spawned: [],
+      removed: [],
+    };
   /** At most this many ragdolls simulate at once (the oldest is frozen when a new one starts). */
   maxRagdolls = 8;
   private readonly transforms: TransformStore;
@@ -319,6 +410,7 @@ export class NpcManager {
     );
     this.scene.add(npc.view.root);
     this.npcs.push(npc);
+    for (const listener of this.listeners.spawned) listener(npc);
     return npc;
   }
 
@@ -351,7 +443,7 @@ export class NpcManager {
   cull(x: number, z: number, radius: number): void {
     for (let i = this.npcs.length - 1; i >= 0; i--) {
       const npc = this.npcs[i];
-      if (npc.state === 'seated' || npc.driven) continue;
+      if (npc.state === 'seated' || npc.driven || npc.pinned) continue;
       const p = npc.motor.position;
       if ((p.x - x) ** 2 + (p.z - z) ** 2 > radius * radius) this.remove(npc);
     }
@@ -362,7 +454,14 @@ export class NpcManager {
       name: 'npcs',
       phase: 'prePhysics',
       fixedUpdate: (ctx): void => {
-        for (const npc of this.npcs) npc.step(ctx.dt, this.transforms);
+        for (const npc of this.npcs) {
+          const k = npc.pendingKnock;
+          if (k) {
+            npc.pendingKnock = null;
+            this.knockDown(npc, k.vx, k.vy, k.vz);
+          }
+          npc.step(ctx.dt, this.transforms);
+        }
         // Settled ragdolls freeze into a lying pose.
         for (let i = this.ragdolls.length - 1; i >= 0; i--) {
           const npc = this.ragdolls[i];

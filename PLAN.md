@@ -41,6 +41,16 @@ and the current milestone status.
 | Pedestrian locomotion | Crowd NPCs move kinematically along the sidewalk graph (position set, ground by ray cast every other tick near the camera); the character controller only runs for free-running NPCs (drivers pulled from cars) | ~80 people without 80 controller sweeps per tick (M4) |
 | Ragdolls | 11 Rapier bodies (box head, capsule limbs), spherical joints with strong angular damping, limited hinges at knees/elbows; pool of 8 (5 on Low); settled ragdolls freeze into a lying pose and blend back to standing | Stable, cheap, reusable by M5 combat (M4) |
 | Time of day | `core/time-of-day` (1 game minute per second, starts 10:00) introduced in M4 to drive density; lighting follows in M8 | Density curves are per district and hour (M4) |
+| Hit detection | One Rapier ray against world, props, vehicles and debris; characters are tested on 11 analytic per-bone capsules computed on demand from the posed skeleton (one capsule beyond 100 m) | No per-tick collider sync for ~100 characters; shots are rare, skeletons cheap; ragdolls and seated drivers are hit where they are drawn (M5) |
+| Bullet path | The camera ray finds the point under the crosshair; the bullet then leaves the shooter's upper chest toward it | Cover between the gun and the target counts even when the camera can see past it (M5) |
+| Pellets | Shotgun pellets are summed per target and shot: one hit, one event, the most damaging zone | Nine flinches and nine events per blast would flood the bus and the AI (M5) |
+| Weapons in hand | Procedural meshes at the right hand; guns point along the aim direction while aiming (slerped from the hand pose), the left hand is pulled onto the fore-end / grip by two-bone IK | Hand-keyed arm poses are approximate; the barrel still lines up with the crosshair (M5) |
+| Combat AI | Hierarchical state machine (idle → investigate → combat → surrendered / dead) with utility-scored tactics inside combat (cover, peek, flank, grenade, rush, search, shoot, retreat, surrender); fighters commit to a run until they arrive | Utility scores are pure and unit-tested; commitment stops flapping between close options (M5) |
+| Cover | Points from box obstacles (all faces of low cover, ends of tall cover), convex building corners and stopped vehicles; ranked by a pure score per purpose (hold / flank / retreat), then validated by rays (hidden from the target, can see it when peeking) and a planned route | Works the same in the test arena, on streets and around parked cars (M5) |
+| AI movement | Lazy grid A* (1 m cells probed against physics only when the search reaches them, cached 8 s) with string pulling, plus whisker steering and squad separation | No navmesh to build or stream; handles crate fields and street corners (M5) |
+| Perception | Awareness meter filled by sight (rate by distance, light, stance, movement, peripheral vision; LOS ray every ~0.1 s), raised by gunshots, explosions and footsteps; memory of the last known position; squads share sightings | Time-to-notice is testable without rendering (M5) |
+| Effects lights | One shared point light for muzzle flashes and grenade blasts (always in the scene, intensity 0 when idle) | Adding/removing lights changes the shader light count and recompiles programs (M5) |
+| Player ragdoll | The player falls as a ragdoll when killed (not while swimming or seated), when knocked down by blasts, vehicles or heavy hits, and when bailing out above 7 m/s; it gets up by blending from the lying pose | Same ragdoll code as the NPCs; the camera follows the pelvis (M5) |
 
 ## 1. Product summary
 
@@ -423,11 +433,10 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Street lamps glow at night (`night` console command) but do not light the ground until the M8 lighting pass.
 - Foot IK corrects ankle height on kerbs, steps and slopes; feet do not tilt to match a slope.
 - Ledge climbing covers 0.45–1.85 m on land (up to 4.6 m when pulling out of water); no ladders or vaults.
-- Until weapons arrive in M5, aiming shows an unarmed guard stance with the over-the-shoulder camera; the punch clip is authored but melee hits come with combat.
 - The pause menu is mouse-driven: on a gamepad, Start opens and closes it, but the controls page has no pad navigation yet (menus are reworked in M10).
 - The developer obstacle course (`course` command) is a test fixture floating in open water near the docks, not part of the city.
 - Glass damage is per vehicle (intact → cracked → shattered), not per window.
-- Motorbikes lean visually; the physics body stays upright. Riders are thrown off in big crashes but there is no ragdoll until M5.
+- Motorbikes lean visually; the physics body stays upright. Riders thrown off in big crashes tumble as ragdolls.
 - Boats: flat water in physics (no waves, no planing lift); boarding works from the water or right beside the hull.
 - Curb parking uses a 2.1 m strip along each kerb of 9 m streets; their traffic lanes are narrowed to keep clear of it.
 - NPC drivers of parked cars sit still with the engine running (they are carjack targets, not traffic).
@@ -436,11 +445,22 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - City-wide, beyond ~200 simultaneous cars two ring-road junction clusters saturate (waits over a minute); the in-game caps (≤ 45 cars around the camera) stay below that.
 - Traffic has no motorbikes, no parking/unparking manoeuvres and does not reverse out of jams; cars stuck for 40 s are removed once out of view (gridlock detector).
 - Far (kinematic) traffic does not collide with other far traffic; it follows its lane model, which keeps the gaps.
-- The player on foot is not knocked down by vehicles (cars stop against the player's capsule; AI drivers brake for the player) until M5.
-- Pedestrians stay on the sidewalk graph (fleeing included; panicking people cross against the lights); they do not wander into park interiors. Fighting back and witness reports come with M5/M6.
+- Pedestrians stay on the sidewalk graph (fleeing included; panicking people cross against the lights); they do not wander into park interiors. Some people punched by the player fight back with their fists (dock workers and the night crowd most often) and calm down once the player is gone; witness reports come with M6.
 - Getting up after a ragdoll is a blend from the lying pose to standing (no dedicated get-up clip).
 - The horn/siren key toggles light bars and raises a `vehicle:horn` event; all vehicle sound arrives with M9.
 - The manual gearbox (E/Q) is switched on with the `gearbox` console command until the M10 settings menu.
 - Wheels can be torn off cars, not bikes; torn-off wheels are loose debris for 30 s.
+- Combat AI moves without a navmesh: a grid A* around obstacles near the fighter (probes cached 8 s), so it stays on its own level — no ladders, jumps or climbing, and long detours around whole city blocks are not planned (it moves on from where it gets stuck).
+- Enemies fight the player only (civilians are hit by stray bullets, never targeted); police join in M6. Enemy fighters do not drop their weapons; weapons and ammo come from the `give` command until shops and pickups (M10).
+- Hitboxes come from the last rendered pose (at most one frame old); far characters animate every few frames, so their limbs can be slightly off. Beyond 100 m a character is one capsule.
+- Bullets do not pass through walls or vehicle bodies (only through vehicle windows to the people inside); tyres cannot be shot out (spike strips arrive in M6). Melee hits one person per strike.
+- Bullet holes go on static world surfaces only (not on vehicles, props or people), in a ring buffer of 64 / 160 / 256 by preset.
+- No shooting from vehicles (drive-bys) or while swimming or climbing; the weapon is put away.
+- Player cover is wall-based (ray probes): slide along a wall, crouch behind low cover, stand or step out past a high cover edge to shoot. There is no blind fire and no automatic hop between covers.
+- Gamepad lock-on targets people, not vehicles. Mouse soft assist (aim friction) is off by default (`aimassist soft on`); there is no settings toggle until the M10 menus.
+- Molotov fire spreads over the ground only; it hurts people standing in it and sets vehicles over it alight, but people do not catch fire and flee burning.
+- One point light is shared by every muzzle flash and grenade blast (the newest flash wins, a blast holds it).
+- A driver killed at the wheel slumps in the seat and the car rolls to a stop; pulling the body out drops it as a ragdoll.
+- Weapon sounds arrive with the audio milestone (M9); gunshots already alarm people and the AI through events.
 
 (Updated as the build goes.)

@@ -276,24 +276,39 @@ export class VehicleDamage {
       true,
     );
     // Push and damage everything around (chain reactions).
+    this.blast(cx, cy, cz, DAMAGE.explosionRadius, 1, v);
+    this.bus.emit('vehicle:exploded', { vehicle: v.id, x: cx, y: cy, z: cz });
+  }
+
+  /**
+   * A blast at (cx, cy, cz): vehicles within `radius` are pushed away and damaged (`strength` 1 =
+   * a car exploding: chain reactions at the centre), and their glass breaks when close.
+   */
+  blast(
+    cx: number,
+    cy: number,
+    cz: number,
+    radius: number,
+    strength: number,
+    except: VehicleInstance | null = null,
+  ): void {
     for (const other of this.vehicles.vehicles) {
-      if (other === v) continue;
+      if (other === except) continue;
       const o = other.sim.body.translation();
       const dx = o.x - cx;
       const dy = o.y - cy;
       const dz = o.z - cz;
       const dist = Math.hypot(dx, dy, dz);
-      if (dist > DAMAGE.explosionRadius) continue;
-      const falloff = 1 - dist / DAMAGE.explosionRadius;
-      const k = (DAMAGE.explosionImpulse * other.def.mass * falloff) / Math.max(1, dist);
+      if (dist > radius) continue;
+      const falloff = 1 - dist / radius;
+      const k = (DAMAGE.explosionImpulse * other.def.mass * falloff * strength) / Math.max(1, dist);
       other.sim.body.applyImpulse(
-        { x: dx * k, y: Math.abs(dy) * k + other.def.mass * 3 * falloff, z: dz * k },
+        { x: dx * k, y: Math.abs(dy) * k + other.def.mass * 3 * falloff * strength, z: dz * k },
         true,
       );
-      this.damage(other, other.def.durability * DAMAGE.chainDamage * falloff * falloff);
+      this.damage(other, other.def.durability * DAMAGE.chainDamage * falloff * falloff * strength);
       if (other.view.glass !== 'shattered' && falloff > 0.3) this.shatter(other);
     }
-    this.bus.emit('vehicle:exploded', { vehicle: v.id, x: cx, y: cy, z: cz });
   }
 
   private ignite(v: VehicleInstance): void {

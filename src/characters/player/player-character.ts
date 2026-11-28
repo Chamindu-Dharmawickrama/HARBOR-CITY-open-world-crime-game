@@ -3,6 +3,10 @@ import type { InputSystem } from '../../core/input/input-system';
 import { wrapAngle } from '../../core/math';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
+import { Pose } from '../anim/pose';
+import { Ragdoll } from '../ragdoll/ragdoll';
+import type { CharacterView } from '../rig/character-view';
+import { PLAYER_COVER, PlayerCover, type CoverSpot } from './player-cover';
 import {
   CharacterMotor,
   emptyCommand,
@@ -36,7 +40,15 @@ export const PLAYER = {
    * last physics step are not visible to ray casts until the next one.
    */
   placementSettle: 0.1,
+  /** Lying still after a knockdown before getting up, and the get-up blend (seconds). */
+  downTime: 0.9,
+  getUpTime: 1.1,
+  /** Getting out (bailing, thrown off a bike) faster than this tumbles as a ragdoll (m/s). */
+  ragdollExitSpeed: 7,
 } as const;
+
+/** Knocked down: tumbling (ragdoll) → lying still → getting up. */
+export type PlayerDownState = 'none' | 'ragdoll' | 'down' | 'getUp';
 
 /** Movement input in camera space → world-space direction on the ground plane. */
 export function cameraRelativeMove(
@@ -106,6 +118,34 @@ export class PlayerCharacter {
   autoMove: { x: number; z: number; speed: MoveSpeed; faceYaw: number | null } | null = null;
   /** Tumbling after a bail-out or being thrown off a bike: no control until it lands. */
   stunned = 0;
+  /** Knockdown / death body state. */
+  downState: PlayerDownState = 'none';
+  ragdoll: Ragdoll | null = null;
+  /** Lying pose and where it is anchored (also where the player gets up). */
+  readonly downPose = new Pose();
+  readonly downRoot = { x: 0, y: 0, z: 0, yaw: 0 };
+  /** Ground height under the ragdoll when it started (render root). */
+  ragdollGroundY = 0;
+  /** Increments each time getting up starts (the presentation blends from the lying pose). */
+  getUps = 0;
+  knockdowns = 0;
+  /** Face the camera this step even without aiming (firing from the hip, melee, throws). */
+  faceCamera = false;
+  /** Takes no damage (developer / test fixture). */
+  invulnerable = false;
+  /** The wall the player is in cover at (or moving to), and whether it has been reached. */
+  cover: CoverSpot | null = null;
+  coverReached = false;
+  /** Stepped out past a high cover edge to shoot (−1 left, +1 right, 0 not). */
+  coverPeek = 0;
+  coverEntries = 0;
+  private coverTimer = 0;
+  private leaveTimer = 0;
+  private readonly coverProbe: PlayerCover;
+  private readonly coverSpot: CoverSpot = { x: 0, y: 0, z: 0, nx: 0, nz: 1, low: true };
+  private downTimer = 0;
+  private visual: { view: CharacterView; height: number } | null = null;
+  private readonly pelvisTmp = { x: 0, y: 0, z: 0 };
   private placement: Placement | null = null;
   private lastLandings = 0;
   private lastWaterEntries = 0;
@@ -125,10 +165,44 @@ export class PlayerCharacter {
     private readonly respawnPoint: () => { x: number; y: number; z: number; yaw: number },
   ) {
     this.motor = new CharacterMotor(physics, env, x, y, z);
+    this.coverProbe = new PlayerCover(physics);
   }
 
   get alive(): boolean {
     return !this.dead;
+  }
+
+  /** On the ground or tumbling (no control). */
+  get knockedDown(): boolean {
+    return this.downState !== 'none';
+  }
+
+  /** A heavy non-lethal hit: a shove along (dx, dz) and a moment without control. */
+  stagger(dx: number, dz: number, strength: number): void {
+    if (this.seated || this.knockedDown || this.dead || this.placing) return;
+    const len = Math.hypot(dx, dz) || 1;
+    this.motor.velocity.x += (dx / len) * 2.5 * strength;
+    this.motor.velocity.z += (dz / len) * 2.5 * strength;
+    this.stunned = Math.max(this.stunned, 0.22 * strength);
+  }
+
+  /** Connects the visible body (ragdolls are built from its current pose). */
+  attachBody(view: CharacterView, height: number): void {
+    this.visual = { view, height };
+  }
+
+  /**
+   * Knocks the player over as a ragdoll with the given velocity (explosions, cars, heavy hits).
+   * Returns false where that cannot happen (seated, swimming, being placed).
+   */
+  knockdown(vx: number, vy: number, vz: number): boolean {
+    if (this.seated || this.placing) return false;
+    if (this.ragdoll) {
+      this.ragdoll.push(vx, vy, vz);
+      return true;
+    }
+    if (this.dead && this.downState !== 'none') return false;
+    return this.startRagdoll(vx, vy, vz);
   }
 
   /**
@@ -144,7 +218,7 @@ export class PlayerCharacter {
   }
 
   damage(amount: number, cause: string, bypassArmor = false): void {
-    if (this.dead || amount <= 0) return;
+    if (this.dead || amount <= 0 || this.invulnerable) return;
     const result = applyDamage(this.vitals, amount, bypassArmor);
     if (result.dealt + result.absorbed <= 0) return;
     this.bus.emit('player:damaged', {
@@ -156,7 +230,8 @@ export class PlayerCharacter {
     if (result.died) this.kill(cause);
   }
 
-  kill(cause: string): void {
+  /** Kills the player; the body falls as a ragdoll thrown with (vx, vy, vz) where possible. */
+  kill(cause: string, vx = 0, vy = 0, vz = 0): void {
     if (this.dead) return;
     this.vitals.health = 0;
     this.dead = true;
@@ -165,12 +240,17 @@ export class PlayerCharacter {
     this.deaths++;
     this.aiming = false;
     this.motor.kill();
+    if (!this.seated && !this.placing && this.motor.mode !== 'swim') {
+      if (this.ragdoll) this.ragdoll.push(vx, vy, vz);
+      else this.startRagdoll(vx, vy + 0.3, vz);
+    }
     const p = this.motor.position;
     this.bus.emit('player:died', { cause, x: p.x, y: p.y, z: p.z });
   }
 
   /** Climbs into a vehicle seat (collider off, no self-movement). */
   sit(): void {
+    this.leaveCover();
     this.seated = true;
     this.aiming = false;
     this.autoMove = null;
@@ -189,15 +269,20 @@ export class PlayerCharacter {
     this.motor.velocity.x = vx;
     this.motor.velocity.y = vy;
     this.motor.velocity.z = vz;
-    if (vx * vx + vz * vz > 9) {
+    this.lastLandings = this.motor.landings;
+    const speed2 = vx * vx + vz * vz;
+    if (speed2 > PLAYER.ragdollExitSpeed ** 2 && this.startRagdoll(vx, vy, vz)) return;
+    if (speed2 > 9) {
       this.motor.mode = 'air';
       this.stunned = 0.6;
     }
-    this.lastLandings = this.motor.landings;
   }
 
   respawn(): void {
     if (this.seated) this.stand(0, 0, 0, 0);
+    this.endRagdoll();
+    this.downState = 'none';
+    this.motor.collider.setEnabled(true);
     const at = this.respawnPoint();
     revive(this.vitals);
     this.dead = false;
@@ -212,6 +297,10 @@ export class PlayerCharacter {
     if (this.placing) {
       this.tryPlace(dt);
       if (this.placing) return;
+    }
+    if (this.downState !== 'none' && !this.seated) {
+      this.stepDown(dt);
+      return;
     }
     if (this.seated) {
       // The vehicle carries us; only the death timer runs here.
@@ -248,6 +337,8 @@ export class PlayerCharacter {
     } else if (this.stunned > 0) {
       this.stunned = this.motor.grounded ? this.stunned - dt : this.stunned;
       this.aiming = false;
+    } else if (this.controlsEnabled && (this.cover || input.pressed('cover')) && this.stepCover(dt)) {
+      // Cover movement filled the command.
     } else if (this.controlsEnabled) {
       cameraRelativeMove(input.axis('moveX'), input.axis('moveY'), this.view.yaw, this.move);
       cmd.moveX = this.move.x;
@@ -255,7 +346,7 @@ export class PlayerCharacter {
       cmd.jump = input.pressed('jump');
       cmd.crouchToggle = input.pressed('crouch');
       this.aiming = input.down('aim') && motor.mode === 'ground';
-      if (this.aiming) cmd.faceYaw = yawFacingCamera(this.view.yaw);
+      if (this.aiming || this.faceCamera) cmd.faceYaw = yawFacingCamera(this.view.yaw);
       cmd.speed = this.chooseSpeed(input.down('sprint'), input.down('walk'));
     } else {
       this.aiming = false;
@@ -270,6 +361,190 @@ export class PlayerCharacter {
       this.bus.emit('player:enteredWater', { x: p.x, z: p.z });
     }
     if (!this.dead && motor.position.y < PLAYER.killPlaneY) this.kill('fell');
+  }
+
+  /** Leaves cover (standing up if there is room). */
+  leaveCover(): void {
+    if (!this.cover) return;
+    this.cover = null;
+    this.coverReached = false;
+    this.coverPeek = 0;
+    this.motor.setCrouch(false);
+  }
+
+  /**
+   * Cover mode. Pressing cover near a wall snaps to it; then the player slides along it (stopping
+   * at its ends), crouches behind low cover, stands (low) or steps out past an edge (high) to aim,
+   * and leaves by pressing cover again, jumping, sprinting or pulling away from the wall.
+   * Returns false when cover does not apply this step (normal movement runs instead).
+   */
+  private stepCover(dt: number): boolean {
+    const input = this.input;
+    const motor = this.motor;
+    const cmd = this.cmd;
+    const p = motor.position;
+    if (input.pressed('cover')) {
+      if (this.cover) {
+        this.leaveCover();
+        return false;
+      }
+      if (
+        motor.mode !== 'ground' ||
+        !this.coverProbe.find(p.x, p.y, p.z, yawFacingCamera(this.view.yaw), this.coverSpot)
+      )
+        return false;
+      this.cover = this.coverSpot;
+      this.coverReached = false;
+      this.coverPeek = 0;
+      this.coverTimer = 0;
+      this.leaveTimer = 0;
+      this.coverEntries++;
+    }
+    const c = this.cover;
+    if (!c) return false;
+    if (motor.mode !== 'ground' || input.pressed('jump') || (input.down('sprint') && !this.coverReached)) {
+      this.leaveCover();
+      return false;
+    }
+    cameraRelativeMove(input.axis('moveX'), input.axis('moveY'), this.view.yaw, this.move);
+    const wallYaw = Math.atan2(-c.nx, -c.nz);
+    cmd.speed = 'walk';
+    this.coverTimer += dt;
+    if (!this.coverReached) {
+      // Get to the wall.
+      const dx = c.x - p.x;
+      const dz = c.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.14 || this.coverTimer > 1.6) this.coverReached = true;
+      else {
+        cmd.moveX = dx / d;
+        cmd.moveZ = dz / d;
+        cmd.speed = 'run';
+        cmd.faceYaw = wallYaw;
+        this.aiming = false;
+        return true;
+      }
+    }
+    // Along the wall: the right of facing it.
+    const tx = -c.nz;
+    const tz = c.nx;
+    const along = this.move.x * tx + this.move.z * tz;
+    const away = this.move.x * c.nx + this.move.z * c.nz;
+    this.leaveTimer = away > 0.6 ? this.leaveTimer + dt : 0;
+    if (this.leaveTimer > 0.25 || (input.down('sprint') && Math.abs(along) > 0.3)) {
+      this.leaveCover();
+      return false;
+    }
+    this.aiming = input.down('aim');
+    if (this.aiming || this.faceCamera) cmd.faceYaw = yawFacingCamera(this.view.yaw);
+    else cmd.faceYaw = wallYaw;
+    if (c.low) {
+      motor.setCrouch(!this.aiming);
+      this.coverPeek = 0;
+    } else {
+      motor.setCrouch(false);
+      // High cover: aiming at an edge steps out past it.
+      if (this.aiming && this.coverPeek === 0) {
+        if (!this.coverProbe.wallAt(c, c.x, c.y, c.z, 0.5)) this.coverPeek = 1;
+        else if (!this.coverProbe.wallAt(c, c.x, c.y, c.z, -0.5)) this.coverPeek = -1;
+      } else if (!this.aiming) this.coverPeek = 0;
+    }
+    let goX = c.x;
+    let goZ = c.z;
+    if (this.coverPeek !== 0) {
+      goX += tx * this.coverPeek * PLAYER_COVER.peek;
+      goZ += tz * this.coverPeek * PLAYER_COVER.peek;
+    } else if (Math.abs(along) > 0.2 && this.coverProbe.wallAt(c, p.x, p.y, p.z, Math.sign(along) * 0.45)) {
+      // Slide along while the wall goes on.
+      goX = p.x + tx * along;
+      goZ = p.z + tz * along;
+      // Stay against the wall.
+      c.x = p.x;
+      c.z = p.z;
+    }
+    const dx = goX - p.x;
+    const dz = goZ - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 0.06) {
+      const k = Math.min(1, d / 0.3);
+      cmd.moveX = (dx / d) * k;
+      cmd.moveZ = (dz / d) * k;
+    }
+    return true;
+  }
+
+  private startRagdoll(vx: number, vy: number, vz: number): boolean {
+    const visual = this.visual;
+    if (!visual || this.seated || this.motor.mode === 'swim') return false;
+    this.ragdollGroundY = this.motor.position.y;
+    this.ragdoll = new Ragdoll(this.physics, visual.view, visual.height, vx, vy, vz);
+    this.downState = 'ragdoll';
+    this.knockdowns++;
+    this.cover = null;
+    this.autoMove = null;
+    this.aiming = false;
+    this.stunned = 0;
+    this.motor.collider.setEnabled(false);
+    return true;
+  }
+
+  private endRagdoll(): void {
+    this.ragdoll?.dispose();
+    this.ragdoll = null;
+  }
+
+  /** Ragdoll → lying still → getting up (alive) or lying until the respawn (dead). */
+  private stepDown(dt: number): void {
+    const motor = this.motor;
+    if (this.dead) {
+      this.deadTime += dt;
+      if (this.deadTime >= PLAYER.respawnDelay) {
+        this.respawn();
+        return;
+      }
+    }
+    updateStamina(this.vitals, dt, 0);
+    const r = this.ragdoll;
+    if (r) {
+      r.step(dt);
+      r.pelvis(this.pelvisTmp);
+      // The camera and AI follow the body.
+      motor.teleport(
+        this.pelvisTmp.x,
+        Math.min(this.ragdollGroundY, this.pelvisTmp.y - 0.2),
+        this.pelvisTmp.z,
+      );
+      if (this.pelvisTmp.y < PLAYER.killPlaneY && !this.dead) this.kill('fell');
+      if (r.settled) {
+        const root = this.downRoot;
+        root.x = this.pelvisTmp.x;
+        root.z = this.pelvisTmp.z;
+        root.y = Math.min(this.ragdollGroundY, this.pelvisTmp.y - 0.1);
+        root.yaw = r.heading();
+        r.writePose(this.downPose, root.x, root.y, root.z, root.yaw);
+        this.endRagdoll();
+        this.downState = 'down';
+        this.downTimer = PLAYER.downTime;
+        motor.teleport(root.x, root.y, root.z);
+        motor.yaw = root.yaw;
+      }
+      return;
+    }
+    this.downTimer -= dt;
+    if (this.downState === 'down') {
+      if (!this.dead && this.downTimer <= 0) {
+        this.downState = 'getUp';
+        this.downTimer = PLAYER.getUpTime;
+        this.getUps++;
+        motor.collider.setEnabled(true);
+        motor.revive();
+      }
+      return;
+    }
+    if (this.downTimer <= 0) {
+      this.downState = 'none';
+      this.lastLandings = motor.landings;
+    }
   }
 
   private chooseSpeed(sprintHeld: boolean, walkHeld: boolean): MoveSpeed {

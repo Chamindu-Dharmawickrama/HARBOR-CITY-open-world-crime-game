@@ -178,7 +178,10 @@ export class Crowd {
       const ped = this.byNpc.get(npc);
       if (ped) this.forget(ped);
     });
-    deps.bus.on('combat:shot', ({ x, z }) => this.panic(x, z, PANIC_RADIUS));
+    deps.bus.on('combat:shot', ({ x, z, loudness }) =>
+      this.panic(x, z, PANIC_RADIUS * Math.min(1.5, Math.max(0.4, loudness / 80))),
+    );
+    deps.bus.on('combat:explosion', ({ x, z }) => this.panic(x, z, PANIC_RADIUS * 1.4));
     deps.bus.on('vehicle:exploded', ({ x, z }) => this.panic(x, z, PANIC_RADIUS));
   }
 
@@ -216,6 +219,30 @@ export class Crowd {
       this.deps.bus.emit('ped:panicked', { count: n, x, z });
     }
     return n;
+  }
+
+  /** One pedestrian was attacked from (x, z): it runs away (if it is one of the crowd and still up). */
+  scare(npc: NpcCharacter, x: number, z: number): boolean {
+    const p = this.byNpc.get(npc);
+    if (!p || npc.knockedDown || !npc.driven) return false;
+    p.threat.x = x;
+    p.threat.z = z;
+    this.startFleeing(p);
+    return true;
+  }
+
+  /** The pedestrian record of an NPC (if it belongs to the crowd). */
+  pedestrianOf(npc: NpcCharacter): Pedestrian | undefined {
+    return this.byNpc.get(npc);
+  }
+
+  /** Stops managing an NPC (it keeps existing, e.g. to fight back). Returns false if not a pedestrian. */
+  release(npc: NpcCharacter): boolean {
+    const p = this.byNpc.get(npc);
+    if (!p) return false;
+    this.forget(p);
+    npc.driven = false;
+    return true;
   }
 
   /** People (and bodies) traffic must not drive into. */

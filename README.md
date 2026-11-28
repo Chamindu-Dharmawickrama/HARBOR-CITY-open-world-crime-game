@@ -7,8 +7,8 @@ or audio assets.
 
 **Built by [Chamindu Dharmawickrama](https://github.com/Chamindu-Dharmawickrama) using Claude Opus 5.5.**
 
-> **🚧 Work in progress: 5 of 13 milestones done (M0–M4).** The city, on-foot movement, driving, traffic and
-> pedestrians are playable as a sandbox. Combat, police and missions are not in yet. See
+> **🚧 Work in progress: 6 of 13 milestones done (M0–M5).** The city, on-foot movement, driving, traffic,
+> pedestrians and combat are playable as a sandbox. Police and missions are not in yet. See
 > [Project status](#project-status).
 
 | | |
@@ -17,6 +17,8 @@ or audio assets.
 | Meridian (downtown), seen from the harbour | Gantry Point docks |
 | ![Street level with traffic and pedestrians](docs/screenshots/street-traffic.png) | ![Driving with the chase camera](docs/screenshots/driving.png) |
 | Street level: AI traffic, taxis and pedestrians | Driving: chase camera, gear and speed readout |
+| ![A firefight in the combat test arena](docs/screenshots/combat-arena.png) | ![A molotov fire on the docks](docs/screenshots/molotov.png) |
+| The combat test arena: the squad in cover, casings on the deck | Molotov: spreading ground fire and smoke |
 
 <sub>Screenshots are taken by the automated end-to-end tests (Low preset, software renderer). Proper lighting, weather
 and post-processing arrive in milestone M8.</sub>
@@ -99,13 +101,32 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Density follows the time of day and the district, capped by the quality preset.
 - The test suite runs a 10-minute headless simulation of 160 cars: no red-light runs and no junction conflicts.
 
+### Combat
+- Nine weapons with their own handling: fists and a bat (melee combos with a knockdown finisher), a pistol, an SMG, a
+  pump shotgun, an assault rifle, a scoped sniper rifle, frag grenades and molotovs. Fire modes, magazines, reloads,
+  spread that blooms and recovers, learnable recoil patterns, damage falloff and headshot multipliers are all data.
+- Shots are traced against per-bone hitboxes (head, torso, pelvis, arms, legs), so a headshot is a headshot. Bullets
+  leave the gun toward the crosshair, so cover between you and the target stops them.
+- Grenades bounce and go off on a fuse; molotovs break on impact and the fire spreads over the ground. Blasts knock
+  people down, push and damage cars, and set off chain reactions.
+- Effects: muzzle flashes, tracers, bullet holes, ejected casings, sparks and dust by surface, blood, glass, splashes.
+- Ragdolls for everyone, the player included: shots push the body part that was hit, people get back up after a
+  knockdown, and cars now knock the player over.
+- Enemy AI: fighters notice you by distance, light, stance and movement, hear gunshots and footsteps, remember where
+  you were and tell their squad. They take cover, peek and shoot, flank a hiding player, throw grenades at you behind
+  cover, rush when they have the upper hand, fall back when morale breaks, and some surrender. A test arena
+  (`arena` command) shows it all, and a headless test checks cover, flanking and retreat every build.
+- Gamepad lock-on (flick the right stick to switch targets), optional mouse aim assist, a sniper scope, and wall cover
+  for the player (crouch behind low cover, step out from a corner).
+- Punched pedestrians sometimes fight back. Drivers shot at the wheel slump over and their car rolls to a stop.
+
 ### Engine and tooling
 - Fixed 60 Hz simulation with interpolated rendering, a custom entity-component-system and Rapier physics (WASM).
 - Debug overlay with per-system timings, a developer console, a free-fly camera and a GPU benchmark runner.
 
 ## Project status
 
-_Last updated: 27 November 2026. Milestone M4 is done and M5 is next._
+_Last updated: 28 November 2026. Milestone M5 is done and M6 is next._
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -114,8 +135,8 @@ _Last updated: 27 November 2026. Milestone M4 is done and M5 is next._
 | M2 | Player controller, camera, animation | ✅ Done | Character controller, climbing, swimming, procedural animation, camera never clips |
 | M3 | Vehicles | ✅ Done | 13 road vehicles and 2 boats pass the handling harness; stealing, damage, explosions |
 | M4 | Traffic and pedestrians | ✅ Done | Lane AI, traffic signals, crowds, ragdolls; 0 red-light runs in the 10-minute city sim |
-| M5 | Combat, weapons, enemy AI | 🔜 Next | 9 weapons, per-bone hitboxes, enemies that take cover, flank and retreat, gamepad lock-on |
-| M6 | Heat (wanted level) and police | Planned | Witnesses, heat badges 1–6, pursuits, roadblocks, spike strips, helicopter, Fresh Coat, CUFFED |
+| M5 | Combat, weapons, enemy AI | ✅ Done | 9 weapons, per-bone hitboxes, ragdolls, enemies that take cover, flank and retreat, gamepad lock-on |
+| M6 | Heat (wanted level) and police | 🔜 Next | Witnesses, heat badges 1–6, pursuits, roadblocks, spike strips, helicopter, Fresh Coat, CUFFED |
 | M7 | Mission framework, missions 1–3 | Planned | Mission scripting, markers, dialogue subtitles, checkpoints and retry |
 | M8 | Day/night, weather, lighting, post-processing | Planned | Sky, rain and fog, wet roads, cascaded shadows, SSAO, bloom, night neon |
 | M9 | Audio and radio | Planned | Procedural engine sounds, gunshots, ambience, three generated-music radio stations |
@@ -123,10 +144,11 @@ _Last updated: 27 November 2026. Milestone M4 is done and M5 is next._
 | M11 | Missions 4–10 and side activities | Planned | Rest of the story, taxi, courier, street races, Stashes, Mayhem |
 | M12 | Optimisation, polish, final playtest | Planned | Profile-driven optimisation, bug-bash, final playtest |
 
-**Test counts at M4:** 388 unit and physics integration tests, 34 Playwright end-to-end tests.
+**Test counts at M5:** 450 unit and physics integration tests, 40 Playwright end-to-end tests.
 
-**Not in yet:** weapons and combat, police, missions and story, sound, day/night lighting and weather visuals, the map,
-money and saving. For now the game is a sandbox: walk, drive and explore.
+**Not in yet:** police, missions and story, sound, day/night lighting and weather visuals, the map, shops, money and
+saving. For now the game is a sandbox: walk, drive, fight and explore. Weapons come from the console (`give all`)
+until shops and pickups arrive.
 
 ## Getting started
 
@@ -168,7 +190,13 @@ in the browser.
 | Walk (hold) | Z | Tilt the stick gently |
 | Jump / climb a ledge / climb out of water | Space | A |
 | Crouch (toggle) | C or Left Ctrl | B |
-| Aim (over the shoulder) | Right mouse | LT |
+| Aim (over the shoulder; on a gamepad this locks onto a target) | Right mouse | LT |
+| Fire / punch / swing / throw | Left mouse | RT |
+| Reload | R | X |
+| Weapons: melee, pistol, SMG, shotgun, rifle, sniper, thrown | 1–7 (press again to swap within a slot) | |
+| Next / previous weapon | Mouse wheel or ] / [ | D-pad right / left |
+| Switch lock-on target | | Flick the right stick |
+| Take cover at a wall / leave it | Q | RB |
 | Swap aim shoulder | X | Right stick click |
 | Camera distance | V | Back |
 | Pause menu | Esc or P | Start |
@@ -203,6 +231,10 @@ driver out.
 | Vehicle ids | `brisa` `meridian` `cab` `vireo` `brakker` `haul` `courier` `linewalker` `sprint` `interceptor` `medic` `bulwark` `vaultline` `gullwing` `patrol` |
 | Driving pad | `course`, then `tpplayer pad` (200 m pad with ramp), `tpplayer barrier` (crash wall), `tpplayer mooring` (boats) |
 | Traffic and crowds | `traffic on\|off\|clear`, `peds on\|off\|clear`, `time HH:MM [game min/s]`, `lanes` (draws lanes, junction paths, signals and pedestrian routes), `nearsignal`, `gunshot`, `pedtest` |
+| Weapons | `give <id\|all> [rounds]`, `weapon <id>`, `ammo`, `god on\|off`, `aimassist lockon\|soft on\|off`, `combat` (statistics) |
+| Weapon ids | `fists` `bat` `pistol` `smg` `shotgun` `rifle` `sniper` `grenade` `molotov` |
+| Targets and enemies | `dummy [count] [distance]` (people to shoot at), `arena [types…]` (combat test arena with a squad), `enemies <types…\|clear>`, `enemyai on\|off`, `hurtenemies <n> [count]`, `viewplayer <angle\|off>` |
+| Enemy types | `brawler` (bat) `gunman` (pistol) `rifleman` (rifle, grenade) `runner` (SMG, grenade) `enforcer` (shotgun) |
 
 The physics playground (`?scene=playground`) uses the fly camera. Left click throws a box.
 
@@ -233,7 +265,8 @@ src/
 ├── world/       city generation (pure and deterministic), mesh building, chunk streaming
 ├── characters/  character controller, player, NPCs, animation, ragdolls
 ├── vehicles/    vehicle physics, boats, rendering, damage, driving and theft
-├── ai/          traffic simulation, lane network, pedestrians and crowd, density
+├── combat/      weapons, hitboxes, hitscan, melee, projectiles, explosions, fire, effects, player weapons
+├── ai/          traffic simulation, lane network, pedestrians and crowd, density, combat AI
 ├── ui/          HUD, pause menu, controls panel, status screens
 ├── debug/       overlay, console commands, probes, test API
 ├── game/        composition root: wires systems and scenes together
@@ -265,7 +298,7 @@ criteria for each milestone.
 | `npm run test` | Vitest unit tests and physics integration tests (Rapier in Node) |
 | `npm run test:e2e` | Production build, then Playwright smoke tests (screenshots in `test-results/screenshots/`) |
 | `npm run ci` | All of the above: the gate every milestone has to pass |
-| `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|traffic\|playground --vsync`) |
+| `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|traffic\|combat\|playground --vsync`) |
 
 The end-to-end tests play the game through a virtual input device, the same input path a player uses, with no
 shortcuts. GitHub Actions runs `npm run ci` on every push to `main` and on every pull request.
@@ -280,6 +313,9 @@ Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** o
 | City flythrough | RTX 3050 Laptop · High | 90 fps with vsync | M1 |
 | Rush-hour traffic | Radeon 780M · Medium | 90 fps with vsync, 7.9 ms CPU per frame (26 cars, 42 pedestrians) | M4 |
 | Rush-hour traffic | RTX 3050 Laptop · High | 89 fps with vsync (38 cars, 62 pedestrians), 0 frames over 50 ms | M4 |
+| Rush-hour traffic (recheck) | Radeon 780M · Medium | 90 fps with vsync, 8.0 ms CPU per frame, 0 frames over 50 ms | M5 |
+| Arena firefight (squad of four vs the player) | Radeon 780M · Medium | 89.9 fps with vsync, 3.2 ms CPU per frame (combat AI 0.05 ms), 1 frame over 50 ms in 70 s | M5 |
+| Arena firefight | RTX 3050 Laptop · High | 89.8 fps with vsync, 3.0 ms CPU per frame, 1 frame over 50 ms in 70 s | M5 |
 
 ## Known limitations
 
@@ -289,7 +325,9 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
 - Street lamps glow at night (`night` console command), but they do not light the ground until the M8 lighting pass.
 - Buildings are solid and cannot be destroyed. Interiors (shops, safehouses, mission locations) come with later
   milestones.
-- The player on foot is not knocked down by vehicles yet; cars stop against the player. This arrives in M5.
+- Combat AI has no navmesh: fighters plan around obstacles near them and stay on their own level (no ladders or
+  jumps). They fight only the player.
+- No shooting from vehicles yet, and tyres cannot be shot out.
 - The pause menu is mouse-driven. A gamepad opens and closes it, but cannot navigate the controls page yet (M10).
 - City generation is verified identical in Chrome and Node. Other browser engines may differ in rare details for the
   same seed.

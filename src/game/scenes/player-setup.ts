@@ -35,6 +35,8 @@ export interface PlayerSceneContext {
 
 export interface PlayerHandle {
   readonly player: PlayerCharacter;
+  /** The player's ECS entity. */
+  readonly entity: number;
   readonly camera: PlayerCameraSystem;
   readonly presentation: PlayerPresentation;
   readonly spawn: CourseSpot;
@@ -53,6 +55,10 @@ const DEATH_LINES: Record<string, string> = {
   explosion: 'Too close to the fireworks.',
   bail: 'The road won.',
   thrown: 'Over the handlebars.',
+  shot: 'Caught a bullet.',
+  beaten: 'Lost the fist fight.',
+  fire: 'Burned out.',
+  hit: 'Should have looked both ways.',
 };
 
 /**
@@ -157,6 +163,7 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
   const rig = buildCharacter(PLAYER_APPEARANCE, createCharacterMaterial());
   const view = new CharacterView(rig, PLAYER_APPEARANCE.body);
   gfx.scene.add(view.root);
+  player.attachBody(view, PLAYER_APPEARANCE.body.height);
   const presentation = new PlayerPresentation(
     player,
     view,
@@ -404,6 +411,11 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
       waterEntries: m.waterEntries,
       placing: player.placing,
       aiming: player.aiming,
+      cover: player.cover ? (player.cover.low ? 'low' : 'high') : null,
+      coverReached: player.coverReached,
+      coverPeek: player.coverPeek,
+      coverEntries: player.coverEntries,
+      downState: player.downState,
       controlsEnabled: player.controlsEnabled,
       anim: presentation.animator.state,
     };
@@ -448,6 +460,7 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
 
   return {
     player,
+    entity,
     camera: cam,
     presentation,
     spawn,

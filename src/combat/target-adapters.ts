@@ -1,0 +1,197 @@
+import type { RigidBody } from '@dimforge/rapier3d-compat';
+import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
+import type { PlayerCharacter } from '../characters/player/player-character';
+import type { CharacterView } from '../characters/rig/character-view';
+import { ARMOR_ABSORB } from '../characters/stats/vitals';
+import { clamp } from '../core/math';
+import { hitboxBone, HitboxSet } from './hitboxes/hitbox-set';
+import type { CombatHit, CombatTarget, Faction, HitOutcome } from './targets';
+
+/** Velocity a body falls with after a hit: along the shot, plus a little lift. */
+function knockVelocity(hit: CombatHit, scale: number, out: { x: number; y: number; z: number }): void {
+  const push = hit.push * scale;
+  out.x = hit.dx * push;
+  out.y = Math.max(0.4, hit.dy * push + (hit.kind === 'blast' || hit.kind === 'vehicle' ? push * 0.6 : 0.6));
+  out.z = hit.dz * push;
+}
+
+const vel = { x: 0, y: 0, z: 0 };
+
+/**
+ * An NPC as a combat target: armour soaks hits, flinches on light hits, ragdolls when knocked
+ * down or killed (the hit body part gets the bullet's push), slumps when killed at the wheel.
+ */
+export class NpcTarget implements CombatTarget {
+  readonly kind = 'npc' as const;
+  readonly hitboxes: HitboxSet;
+  /** Raised while it fights (lock-on scoring). */
+  threat = 0;
+  /** Called after every hit (the combat AI listens). */
+  onHit: ((hit: CombatHit, outcome: HitOutcome) => void) | null = null;
+
+  constructor(
+    readonly npc: NpcCharacter,
+    private readonly npcs: NpcManager,
+    public faction: Faction,
+  ) {
+    const body = npc.appearance.body;
+    this.hitboxes = new HitboxSet(npc.view, body.height, body.build);
+  }
+
+  get id(): number {
+    return this.npc.entity;
+  }
+  get view(): CharacterView {
+    return this.npc.view;
+  }
+  get height(): number {
+    return this.npc.appearance.body.height;
+  }
+  get alive(): boolean {
+    return this.npc.alive;
+  }
+  get hittable(): boolean {
+    return this.npc.view.root.parent !== null;
+  }
+  get vehicleId(): number {
+    return this.npc.seat ? this.npc.vehicleId : -1;
+  }
+  get body(): RigidBody | null {
+    return this.npc.motor.body;
+  }
+  get down(): boolean {
+    return this.npc.knockedDown;
+  }
+  get speed(): number {
+    return this.npc.motor.speed;
+  }
+  get crouched(): boolean {
+    return this.npc.motor.crouched;
+  }
+
+  applyHit(hit: CombatHit, out: HitOutcome): void {
+    const npc = this.npc;
+    out.dealt = 0;
+    out.killed = false;
+    out.knockedDown = false;
+    if (!npc.alive) {
+      // A body: shots and blasts still move it.
+      if (npc.ragdoll) {
+        knockVelocity(hit, 0.6, vel);
+        npc.ragdoll.pushPart(hitboxBone(Math.max(0, hit.hitbox)), vel.x, vel.y * 0.3, vel.z);
+      }
+      return;
+    }
+    let amount = hit.damage;
+    if (npc.armor > 0 && hit.kind !== 'fire') {
+      const absorbed = Math.min(npc.armor, amount * ARMOR_ABSORB);
+      npc.armor -= absorbed;
+      amount -= absorbed;
+      out.dealt += absorbed;
+    }
+    const dealt = Math.min(npc.health, amount);
+    npc.health -= dealt;
+    out.dealt += dealt;
+    const killed = npc.health <= 0;
+    out.killed = killed;
+    if (npc.seat) {
+      // In a vehicle: no ragdoll inside the cabin.
+      if (killed) npc.slump();
+      else npc.animator.flinch(1);
+    } else if (killed || hit.knockdown) {
+      knockVelocity(hit, killed ? 1 : 0.8, vel);
+      this.npcs.knockDown(npc, vel.x, vel.y, vel.z);
+      if (npc.ragdoll && hit.hitbox >= 0)
+        npc.ragdoll.pushPart(hitboxBone(hit.hitbox), hit.dx * hit.push * 1.5, 0, hit.dz * hit.push * 1.5);
+      out.knockedDown = true;
+    } else {
+      npc.animator.flinch(clamp(dealt / 30, 0.35, 1));
+      // Heavy blows rock fighters on their own feet back a step.
+      if (dealt >= 25 && hit.kind !== 'fire') npc.stagger(hit.dx, hit.dz, 0.25 + Math.min(0.3, dealt / 200));
+    }
+    this.onHit?.(hit, out);
+  }
+}
+
+/** The player as a combat target (armour through the player's vitals; knockdowns ragdoll). */
+export class PlayerTarget implements CombatTarget {
+  readonly kind = 'player' as const;
+  readonly faction = 'player' as const;
+  readonly hitboxes: HitboxSet;
+  threat = 1;
+  /** Damage taken from enemies is scaled by this (difficulty). */
+  incomingScale = 1;
+
+  constructor(
+    private readonly player: PlayerCharacter,
+    readonly view: CharacterView,
+    readonly id: number,
+    private readonly build: { height: number; build: number },
+    private readonly vehicleOf: () => number,
+  ) {
+    this.hitboxes = new HitboxSet(view, build.height, build.build);
+  }
+
+  get height(): number {
+    return this.build.height;
+  }
+  get alive(): boolean {
+    return this.player.alive;
+  }
+  get hittable(): boolean {
+    return !this.player.placing && this.view.root.visible !== false;
+  }
+  get vehicleId(): number {
+    return this.player.seated ? this.vehicleOf() : -1;
+  }
+  get body(): RigidBody | null {
+    return this.player.motor.body;
+  }
+  get down(): boolean {
+    return this.player.knockedDown;
+  }
+  get speed(): number {
+    return this.player.motor.speed;
+  }
+  get crouched(): boolean {
+    return this.player.motor.crouched;
+  }
+
+  applyHit(hit: CombatHit, out: HitOutcome): void {
+    const player = this.player;
+    out.dealt = 0;
+    out.killed = false;
+    out.knockedDown = false;
+    if (!player.alive) {
+      if (player.ragdoll) {
+        knockVelocity(hit, 0.6, vel);
+        player.ragdoll.pushPart(hitboxBone(Math.max(0, hit.hitbox)), vel.x, vel.y * 0.3, vel.z);
+      }
+      return;
+    }
+    const scale = hit.attackerFaction === 'player' ? 1 : this.incomingScale;
+    const before = player.vitals.health + player.vitals.armor;
+    knockVelocity(hit, 1, vel);
+    const cause =
+      hit.kind === 'blast'
+        ? 'explosion'
+        : hit.kind === 'fire'
+          ? 'fire'
+          : hit.kind === 'melee'
+            ? 'beaten'
+            : hit.kind === 'vehicle'
+              ? 'hit'
+              : 'shot';
+    player.damage(hit.damage * scale, cause, hit.kind === 'fire');
+    out.dealt = before - (player.vitals.health + player.vitals.armor);
+    out.killed = !player.alive;
+    if (out.killed) {
+      // The death ragdoll falls with the hit.
+      player.ragdoll?.push(vel.x, vel.y * 0.5, vel.z);
+      if (player.ragdoll && hit.hitbox >= 0)
+        player.ragdoll.pushPart(hitboxBone(hit.hitbox), hit.dx * hit.push, 0, hit.dz * hit.push);
+    } else if (hit.knockdown) out.knockedDown = player.knockdown(vel.x, vel.y, vel.z);
+    else if (out.dealt >= 30 && (hit.kind === 'bullet' || hit.kind === 'melee'))
+      player.stagger(hit.dx, hit.dz, Math.min(1, out.dealt / 50));
+  }
+}

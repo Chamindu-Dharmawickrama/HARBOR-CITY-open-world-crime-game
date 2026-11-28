@@ -73,6 +73,8 @@ export class OrbitCamera {
   freeDistance = 0;
   /** True when the last update shortened the boom because of geometry. */
   blocked = false;
+  /** Aim FOV override (a scope), or null for the default. */
+  aimFovOverride: number | null = null;
   readonly position = new THREE.Vector3();
   readonly pivot = new THREE.Vector3();
   private readonly sx: SpringState = { value: 0, velocity: 0 };
@@ -192,7 +194,7 @@ export class OrbitCamera {
     camera.position.copy(this.position);
     this.euler.set(this.pitch, this.yaw, 0, 'YXZ');
     camera.quaternion.setFromEuler(this.euler);
-    const fov = ORBIT.followFov + (ORBIT.aimFov - ORBIT.followFov) * aim;
+    const fov = ORBIT.followFov + ((this.aimFovOverride ?? ORBIT.aimFov) - ORBIT.followFov) * aim;
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov;
       camera.updateProjectionMatrix();

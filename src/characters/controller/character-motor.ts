@@ -198,6 +198,12 @@ export class CharacterMotor {
     this.commit();
   }
 
+  /** Crouches or stands (standing needs headroom). Returns true when the stance is as requested. */
+  setCrouch(crouched: boolean): boolean {
+    this.setCrouched(crouched);
+    return this.crouched === crouched;
+  }
+
   kill(): void {
     this.mode = 'dead';
     this.climb = null;

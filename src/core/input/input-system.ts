@@ -42,6 +42,8 @@ export class InputSystem {
   private bindings: BindingMap;
   private readonly axisValues = new Float32Array(AXIS_ACTIONS.length);
   private readonly buttonDown = new Uint8Array(BUTTON_ACTIONS.length);
+  /** Held through a gamepad binding (lock-on aims only for pad aiming). */
+  private readonly buttonOnPad = new Uint8Array(BUTTON_ACTIONS.length);
   private readonly framePressed = new Uint8Array(BUTTON_ACTIONS.length);
   private readonly frameReleased = new Uint8Array(BUTTON_ACTIONS.length);
   private readonly pendingPressed = new Uint8Array(BUTTON_ACTIONS.length);
@@ -88,19 +90,24 @@ export class InputSystem {
     for (let b = 0; b < BUTTON_ACTIONS.length; b++) {
       const action = BUTTON_ACTIONS[b];
       let down = false;
+      let onPad = false;
       let pressedEdge = false;
       for (let s = 0; s < this.sources.length; s++) {
         const raw = (this.sources[s] as InputSource).raw;
         for (const binding of this.bindings[action]) {
-          if (this.bindingValue(s, binding) * Math.sign(binding.scale || 1) >= PAD_BUTTON_THRESHOLD)
+          if (this.bindingValue(s, binding) * Math.sign(binding.scale || 1) >= PAD_BUTTON_THRESHOLD) {
             down = true;
+            if (binding.kind === 'padButton' || binding.kind === 'padAxis') onPad = true;
+          }
           if (this.bindingPressedSinceLast(raw, binding)) pressedEdge = true;
         }
       }
       if (!this.enabled) {
         down = false;
+        onPad = false;
         pressedEdge = false;
       }
+      this.buttonOnPad[b] = onPad ? 1 : 0;
       const wasDown = this.buttonDown[b] === 1;
       const pressed = pressedEdge || (down && !wasDown);
       const released = wasDown && !down;
@@ -151,6 +158,11 @@ export class InputSystem {
 
   down(action: ButtonAction): boolean {
     return this.buttonDown[BUTTON_INDEX.get(action) as number] === 1;
+  }
+
+  /** True while the action is held through a gamepad control. */
+  downOnPad(action: ButtonAction): boolean {
+    return this.buttonOnPad[BUTTON_INDEX.get(action) as number] === 1;
   }
 
   /** True during the one fixed step that follows a press. */
@@ -208,6 +220,8 @@ export class InputSystem {
         return (raw.padButtons[binding.index] ?? 0) * binding.scale;
       case 'padAxis':
         return (this.processedAxes[sourceIndex][binding.index] ?? 0) * binding.scale;
+      case 'mouseWheel':
+        return 0;
     }
   }
 
@@ -221,6 +235,8 @@ export class InputSystem {
         return (raw.padPresses[binding.index] ?? 0) > 0;
       case 'padAxis':
         return false;
+      case 'mouseWheel':
+        return raw.wheelDelta * binding.direction > 0;
     }
   }
 }

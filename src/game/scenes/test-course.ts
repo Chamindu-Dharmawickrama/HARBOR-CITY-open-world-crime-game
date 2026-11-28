@@ -220,17 +220,24 @@ export function findOpenWater(
   x: number,
   z: number,
   keepOut: readonly { x: number; z: number; radius: number }[],
+  footprint: { x0: number; x1: number; z0: number; z1: number } = {
+    x0: FOOT_X0,
+    x1: FOOT_X1,
+    z0: FOOT_Z0,
+    z1: FOOT_Z1,
+  },
 ): { x: number; z: number } {
   const margin = 14;
+  const { x0: FX0, x1: FX1, z0: FZ0, z1: FZ1 } = footprint;
   const clear = (ox: number, oz: number): boolean => {
-    for (let px = ox + FOOT_X0 - margin; px <= ox + FOOT_X1 + margin; px += 4) {
-      for (let pz = oz + FOOT_Z0 - margin; pz <= oz + FOOT_Z1 + margin; pz += 4) {
+    for (let px = ox + FX0 - margin; px <= ox + FX1 + margin; px += 4) {
+      for (let pz = oz + FZ0 - margin; pz <= oz + FZ1 + margin; pz += 4) {
         if (terrain.isLand(px, pz)) return false;
       }
     }
     for (const k of keepOut) {
-      const cx = Math.max(ox + FOOT_X0 - margin, Math.min(k.x, ox + FOOT_X1 + margin));
-      const cz = Math.max(oz + FOOT_Z0 - margin, Math.min(k.z, oz + FOOT_Z1 + margin));
+      const cx = Math.max(ox + FX0 - margin, Math.min(k.x, ox + FX1 + margin));
+      const cz = Math.max(oz + FZ0 - margin, Math.min(k.z, oz + FZ1 + margin));
       if ((cx - k.x) ** 2 + (cz - k.z) ** 2 < k.radius * k.radius) return false;
     }
     return true;
@@ -239,10 +246,10 @@ export function findOpenWater(
     const steps = Math.max(1, Math.round((2 * Math.PI * r) / 40));
     for (let i = 0; i < steps; i++) {
       const a = (i / steps) * Math.PI * 2;
-      const ox = x + Math.cos(a) * r - (FOOT_X0 + FOOT_X1) / 2;
-      const oz = z + Math.sin(a) * r - (FOOT_Z0 + FOOT_Z1) / 2;
+      const ox = x + Math.cos(a) * r - (FX0 + FX1) / 2;
+      const oz = z + Math.sin(a) * r - (FZ0 + FZ1) / 2;
       if (clear(ox, oz)) return { x: ox, z: oz };
     }
   }
-  throw new Error('findOpenWater: no open water found for the test course');
+  throw new Error('findOpenWater: no open water found');
 }

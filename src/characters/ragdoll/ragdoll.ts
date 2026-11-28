@@ -255,6 +255,41 @@ export class Ragdoll {
       const v = b.linvel();
       b.setLinvel({ x: v.x + dvx, y: v.y + dvy, z: v.z + dvz }, true);
     }
+    this.stillTime = 0;
+  }
+
+  /**
+   * Adds a velocity change to the part that carries `bone` (a bullet or a punch), the joints pass
+   * some of it to the rest of the body.
+   */
+  pushPart(bone: BoneName, dvx: number, dvy: number, dvz: number): void {
+    let b = partOfBone[BONE_INDEX[bone]];
+    // Bones without a part of their own (chest, hands, feet) ride on an ancestor's part.
+    let name: BoneName | null = bone;
+    while (b < 0 && name) {
+      name = BONE_PARENT[name];
+      if (name) b = partOfBone[BONE_INDEX[name]];
+    }
+    const body = this.bodies[b < 0 ? 1 : b];
+    if (!body) return;
+    const v = body.linvel();
+    body.setLinvel({ x: v.x + dvx, y: v.y + dvy, z: v.z + dvz }, true);
+    this.stillTime = 0;
+  }
+
+  /** Index of the part nearest to a world point (for impulses at a contact). */
+  nearestPart(x: number, y: number, z: number): number {
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const t = this.bodies[i].translation();
+      const d = (t.x - x) ** 2 + (t.y - y) ** 2 + (t.z - z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
   }
 
   /** Tracks how long the ragdoll has been at rest. */

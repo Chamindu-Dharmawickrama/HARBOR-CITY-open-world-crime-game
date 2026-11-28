@@ -23,6 +23,17 @@ export const CONTROL_ROWS: readonly ControlRow[] = [
   { action: 'crouch', sign: 1, label: 'Crouch' },
   { action: 'aim', sign: 1, label: 'Aim' },
   { action: 'fire', sign: 1, label: 'Fire / use' },
+  { action: 'reload', sign: 1, label: 'Reload' },
+  { action: 'cover', sign: 1, label: 'Take cover' },
+  { action: 'nextWeapon', sign: 1, label: 'Next weapon' },
+  { action: 'prevWeapon', sign: 1, label: 'Previous weapon' },
+  { action: 'slot1', sign: 1, label: 'Melee (slot 1)' },
+  { action: 'slot2', sign: 1, label: 'Pistol (slot 2)' },
+  { action: 'slot3', sign: 1, label: 'SMG (slot 3)' },
+  { action: 'slot4', sign: 1, label: 'Shotgun (slot 4)' },
+  { action: 'slot5', sign: 1, label: 'Rifle (slot 5)' },
+  { action: 'slot6', sign: 1, label: 'Sniper (slot 6)' },
+  { action: 'slot7', sign: 1, label: 'Thrown (slot 7)' },
   { action: 'swapShoulder', sign: 1, label: 'Swap shoulder' },
   { action: 'cameraMode', sign: 1, label: 'Camera distance' },
   { action: 'pause', sign: 1, label: 'Pause / menu' },
@@ -49,7 +60,9 @@ export type SlotDevice = 'kbm' | 'pad';
 export const SLOTS_PER_DEVICE: Readonly<Record<SlotDevice, number>> = { kbm: 2, pad: 1 };
 
 export function deviceOf(binding: Binding): SlotDevice {
-  return binding.kind === 'key' || binding.kind === 'mouseButton' ? 'kbm' : 'pad';
+  return binding.kind === 'key' || binding.kind === 'mouseButton' || binding.kind === 'mouseWheel'
+    ? 'kbm'
+    : 'pad';
 }
 
 /**
@@ -70,6 +83,7 @@ export function rowSlots(map: BindingMap, row: ControlRow, device: SlotDevice): 
 export type CapturedControl =
   | { kind: 'key'; code: string }
   | { kind: 'mouseButton'; button: number }
+  | { kind: 'mouseWheel'; direction: 1 | -1 }
   | { kind: 'padButton'; index: number }
   /** `direction` is the sign the axis was pushed (pad Y axes are +down). */
   | { kind: 'padAxis'; index: number; direction: 1 | -1 };
@@ -80,6 +94,8 @@ export function bindingFor(row: ControlRow, control: CapturedControl): Binding {
       return { kind: 'key', code: control.code, scale: row.sign };
     case 'mouseButton':
       return { kind: 'mouseButton', button: control.button, scale: row.sign };
+    case 'mouseWheel':
+      return { kind: 'mouseWheel', direction: control.direction, scale: row.sign };
     case 'padButton':
       return { kind: 'padButton', index: control.index, scale: row.sign };
     case 'padAxis':
