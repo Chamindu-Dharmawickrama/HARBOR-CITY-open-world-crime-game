@@ -269,6 +269,19 @@ describe('tactics', () => {
     expect(pick({ sinceSeen: 12, targetHidden: 0, coverAvailable: false, morale: 0.7 })).toBe('search');
   });
 
+  it('arrest orders: close in to arrest (never shoot, cover or grenade); search when the target is gone', () => {
+    const exposed = { targetVisible: true, coverAvailable: true, suppressed: 0.6, morale: 0.8, grenades: 2 };
+    expect(pick({ ...exposed, arrest: true })).toBe('arrest');
+    expect(pick({ ...exposed, arrest: true, inCover: true, targetHidden: 9, flankAvailable: true })).toBe(
+      'arrest',
+    );
+    expect(pick({ arrest: true, sinceSeen: 8, morale: 0.8 })).toBe('search');
+    // Nerve gone: run, even under arrest orders.
+    expect(pick({ ...exposed, arrest: true, morale: 0.25 })).toBe('retreat');
+    // The same fighter without the orders takes cover.
+    expect(pick(exposed)).toBe('cover');
+  });
+
   it('sticks with the current tactic when scores are close', () => {
     const c = {
       ...emptyTacticContext(),

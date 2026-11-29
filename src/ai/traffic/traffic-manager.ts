@@ -56,7 +56,8 @@ export interface TrafficDeps {
   bus: EventBus<GameEvents>;
   catalogue: readonly VehicleDef[];
   rules: TrafficRules;
-  appearance: (rng: Rng) => CharacterAppearance;
+  /** Look of the driver of a car of this model. */
+  appearance: (rng: Rng, def: VehicleDef) => CharacterAppearance;
   seed: number;
   view: () => TrafficView;
   /** Desired number of cars right now (density for the hour and district, already capped). */
@@ -495,6 +496,22 @@ export class TrafficManager {
     e.sim.controls.allowReverse = true;
   }
 
+  /**
+   * Hands a traffic car (with its driver, seated if near) to another controller — a patrol car
+   * joining a police pursuit. It keeps driving where it is. False if it is not traffic.
+   */
+  handOver(vehicle: VehicleInstance): boolean {
+    const e = this.byVehicle.get(vehicle);
+    if (!e) return false;
+    if (e.mode === 'kinematic' && !this.promote(e)) return false;
+    if (!vehicle.occupant) this.seatDriver(e);
+    this.forget(e);
+    vehicle.owner = 'free';
+    vehicle.hazard = false;
+    this.counters.released++;
+    return true;
+  }
+
   /** Its driver was killed at the wheel: the car leaves traffic and rolls to a stop. */
   driverKilled(vehicle: VehicleInstance): boolean {
     const e = this.byVehicle.get(vehicle);
@@ -555,7 +572,7 @@ export class TrafficManager {
     if (v.occupant) return;
     const t = v.sim.body.translation();
     const rng = new Rng(`${this.deps.seed}:traffic-driver:${v.id}`);
-    const npc = this.deps.npcs.spawn(this.deps.appearance(rng), t.x, t.y + 1, t.z);
+    const npc = this.deps.npcs.spawn(this.deps.appearance(rng, v.def), t.x, t.y + 1, t.z);
     npc.sit(
       {
         anchor: v.view.mesh,

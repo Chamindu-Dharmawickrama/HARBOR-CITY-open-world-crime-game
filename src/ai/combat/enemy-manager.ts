@@ -82,6 +82,10 @@ export interface EnemyManagerDeps {
   targetOf: (npc: NpcCharacter) => NpcTarget | undefined;
   weapon: (id: string) => WeaponDef | undefined;
   appearance: (def: EnemyDef, rng: Rng) => CharacterAppearance;
+  /** Side the fighters are on (default 'enemy'; the police use their own manager). */
+  faction?: Faction;
+  /** System names in the profiler (default 'enemies' / 'enemyWeapons'). */
+  name?: string;
 }
 
 /**
@@ -154,7 +158,7 @@ export class EnemyManager {
 
   /** Spawns one fighter standing at (x, y, z) facing `yaw`, guarding there until it notices trouble. */
   spawn(def: EnemyDef, x: number, y: number, z: number, yaw: number, squad: Squad, patrol = true): Enemy {
-    const rng = new Rng(`${this.deps.seed}:enemy:${this.totals.spawned}`);
+    const rng = new Rng(`${this.deps.seed}:${this.deps.name ?? 'enemy'}:${this.totals.spawned}`);
     const npc = this.deps.npcs.spawn(this.deps.appearance(def, rng), x, y, z);
     npc.motor.yaw = yaw;
     npc.maxHealth = def.health;
@@ -201,7 +205,7 @@ export class EnemyManager {
     const target = this.deps.targetOf(npc);
     const wdef = this.deps.weapon(def.weapon);
     if (!target || !wdef) throw new Error(`EnemyManager: cannot arm ${def.id}`);
-    target.faction = 'enemy' satisfies Faction;
+    target.faction = this.deps.faction ?? 'enemy';
     const enemy = new Enemy(def, npc, target, new WeaponState(wdef), this.world, rng, this.deps.foe);
     enemy.grenadeDef = this.deps.weapon('grenade') ?? null;
     enemy.squad = squad;
@@ -221,7 +225,7 @@ export class EnemyManager {
 
   createFixedSystem(): FixedSystem {
     return {
-      name: 'enemies',
+      name: this.deps.name ?? 'enemies',
       phase: 'ai',
       fixedUpdate: (ctx) => {
         if (!this.enabled) return;
@@ -251,7 +255,7 @@ export class EnemyManager {
   /** Render (after NPC animation): weapons in hands. */
   createRenderSystem(): RenderSystem {
     return {
-      name: 'enemyWeapons',
+      name: `${this.deps.name ?? 'enemy'}Weapons`,
       phase: 'animation',
       renderUpdate: () => {
         for (const e of this.enemies) {

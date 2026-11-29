@@ -38,7 +38,8 @@ describe('population content', () => {
         const def = ALL_VEHICLES.find((d) => d.id === id);
         expect(def, id).toBeDefined();
         expect(def?.kind).toBe('car');
-        expect(def?.lightBar ?? false).toBe(false);
+        // Patrol cruisers drive in traffic (M6); no other emergency vehicles do.
+        if (def?.lightBar) expect(def.class, id).toBe('police');
       }
     }
   });

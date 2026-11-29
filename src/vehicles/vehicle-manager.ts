@@ -25,7 +25,8 @@ export interface VehicleInstance {
   readonly sim: VehicleSim;
   readonly view: VehicleView;
   readonly entity: Entity;
-  readonly colour: number;
+  /** Paint colour (changed by a Fresh Coat respray). */
+  colour: number;
   /** Locked parked cars need a window smash and a hotwire. */
   locked: boolean;
   driver: DriverKind;
@@ -163,6 +164,13 @@ export class VehicleManager {
     this.world.destroy(v.entity);
     v.view.dispose();
     v.sim.dispose();
+  }
+
+  /** Repaints a vehicle (and knocks the dents out). */
+  repaint(v: VehicleInstance, colour: number): void {
+    if (v.wrecked) return;
+    v.view.repaint(buildVehicleModel(v.def, colour).geometry);
+    v.colour = colour;
   }
 
   byCollider(handle: number): VehicleInstance | undefined {

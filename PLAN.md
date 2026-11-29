@@ -51,6 +51,14 @@ and the current milestone status.
 | Perception | Awareness meter filled by sight (rate by distance, light, stance, movement, peripheral vision; LOS ray every ~0.1 s), raised by gunshots, explosions and footsteps; memory of the last known position; squads share sightings | Time-to-notice is testable without rendering (M5) |
 | Effects lights | One shared point light for muzzle flashes and grenade blasts (always in the scene, intensity 0 when idle) | Adding/removing lights changes the shader light count and recompiles programs (M5) |
 | Player ragdoll | The player falls as a ragdoll when killed (not while swimming or seated), when knocked down by blasts, vehicles or heavy hits, and when bailing out above 7 m/s; it gets up by blending from the lying pose | Same ragdoll code as the NPCs; the camera follows the pelvis (M5) |
+| Heat | Heat points per witnessed crime (catalogue in `content/crimes.ts`); levels at 1 / 100 / 250 / 500 / 900 / 1500 heat; crimes carry a minimum level. Evasion: unseen (0.75 s sight memory) outside a search circle around the last known position (70–260 m by level) for 10–33 s drops one level; hiding (crouched and still, or in a parked car with the engine off) counts 1.8× and also runs inside the circle at 0.6×; getting into another vehicle unseen is worth 45 % of a step | Pure state machine, unit-tested; the level always steps down one badge at a time (M6) |
+| Witnesses | One check per crime (the same crime within 1.5 s merges): M5 `noticeRate` × 1.6 for officers / × 1.3 for cameras must reach 0.12 per second, plus a hitscan line-of-sight ray; loud crimes (shots, blasts) ignore facing. Officers see it at once; cameras report after 1.5 s; civilians call after 3.2 s + time to notice + up to 1.6 s, unless knocked down or killed first | Reuses the combat perception model; "no witness, no heat" is checked headless and in the browser (M6) |
+| Officers on foot | A second `EnemyManager` (faction `police`) with police `EnemyDef`s; a new utility tactic `arrest` (walk up with the weapon raised, never fire) wins while the rules of engagement say arrest: level 1 always, level 2 unless the player holds a firearm, from level 3 they shoot; hurting an officer makes them shoot for 25–40 s at any level | Cover, flanking, hearing and squads come straight from M5 (M6) |
+| Police driving | Own pursuit driver on the raycast vehicles: A* over the directed lane graph (cost = length / speed limit), pure pursuit with corner-speed planning; off the lanes toward a target in sight (lead on its velocity); PIT = line the front bumper up with the target's rear axle, then a 1 s turn-in; boxing roles (ahead / alongside); ramming for armoured trucks; obstacle rays; backs out when stuck | Traffic's lane model cannot leave its lane; a headless Rapier test checks catch-up, PIT spin-out and stopping short of a target on foot (M6) |
+| Police units | Spawned 80–150 m out of view, inside the collider ring, around where the police think the player is (the last known position when unseen); a traffic patrol cruiser nearby joins first. Cars stop within 20 m of a player on foot or stopped and deploy their crew. Caps: Low 3 cars / 6 officers, Medium 5 / 10, High 6 / 14; 2 helicopters | Never cars without ground colliders; never spawns that "know" where an unseen player went (M6) |
+| Helicopter | AI only, kinematic (no body): orbits 38 m from the point of interest at max(ground + 42 m, rooftops + 22 m) from a 32 m skyline grid; the beam spot moves at 30–48 m/s toward the player while seen and sweeps the search circle otherwise; one real `SpotLight` (always in the scene) follows the nearest beam, the cones are additive meshes | One light, no shader recompiles; cheap to fly (M6) |
+| Spike strips | Wheel centres tested against each strip's box every tick (only near a strip); a burst sets the M3 `wheel.flat` (grip 0.45, radius 0.82) plus 9× rolling drag | A car on spikes slows down and steers badly but stays drivable (M6) |
+| CUFFED / FLATLINED | CUFFED: fine $150 × level, weapons confiscated, released at the nearest HCPD station; FLATLINED: $250 bill, armour lost, nearest hospital; both clear the heat. A minimal `Wallet` starts at $1000 until the M10 economy | Penalties are pure functions; the M7 mission runner will listen to `player:arrested` / `player:died` (M6) |
 
 ## 1. Product summary
 
@@ -445,15 +453,15 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - City-wide, beyond ~200 simultaneous cars two ring-road junction clusters saturate (waits over a minute); the in-game caps (≤ 45 cars around the camera) stay below that.
 - Traffic has no motorbikes, no parking/unparking manoeuvres and does not reverse out of jams; cars stuck for 40 s are removed once out of view (gridlock detector).
 - Far (kinematic) traffic does not collide with other far traffic; it follows its lane model, which keeps the gaps.
-- Pedestrians stay on the sidewalk graph (fleeing included; panicking people cross against the lights); they do not wander into park interiors. Some people punched by the player fight back with their fists (dock workers and the night crowd most often) and calm down once the player is gone; witness reports come with M6.
+- Pedestrians stay on the sidewalk graph (fleeing included; panicking people cross against the lights); they do not wander into park interiors. Some people punched by the player fight back with their fists (dock workers and the night crowd most often) and calm down once the player is gone; witnesses call the police (M6).
 - Getting up after a ragdoll is a blend from the lying pose to standing (no dedicated get-up clip).
 - The horn/siren key toggles light bars and raises a `vehicle:horn` event; all vehicle sound arrives with M9.
 - The manual gearbox (E/Q) is switched on with the `gearbox` console command until the M10 settings menu.
 - Wheels can be torn off cars, not bikes; torn-off wheels are loose debris for 30 s.
 - Combat AI moves without a navmesh: a grid A* around obstacles near the fighter (probes cached 8 s), so it stays on its own level — no ladders, jumps or climbing, and long detours around whole city blocks are not planned (it moves on from where it gets stuck).
-- Enemies fight the player only (civilians are hit by stray bullets, never targeted); police join in M6. Enemy fighters do not drop their weapons; weapons and ammo come from the `give` command until shops and pickups (M10).
+- Gangs and the police fight the player only (never each other; civilians are hit by stray bullets, never targeted). Enemy fighters do not drop their weapons; weapons and ammo come from the `give` command until shops and pickups (M10).
 - Hitboxes come from the last rendered pose (at most one frame old); far characters animate every few frames, so their limbs can be slightly off. Beyond 100 m a character is one capsule.
-- Bullets do not pass through walls or vehicle bodies (only through vehicle windows to the people inside); tyres cannot be shot out (spike strips arrive in M6). Melee hits one person per strike.
+- Bullets do not pass through walls or vehicle bodies (only through vehicle windows to the people inside); tyres cannot be shot out (spike strips burst them). Melee hits one person per strike.
 - Bullet holes go on static world surfaces only (not on vehicles, props or people), in a ring buffer of 64 / 160 / 256 by preset.
 - No shooting from vehicles (drive-bys) or while swimming or climbing; the weapon is put away.
 - Player cover is wall-based (ray probes): slide along a wall, crouch behind low cover, stand or step out past a high cover edge to shoot. There is no blind fire and no automatic hop between covers.
@@ -462,5 +470,16 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - One point light is shared by every muzzle flash and grenade blast (the newest flash wins, a blast holds it).
 - A driver killed at the wheel slumps in the seat and the car rolls to a stop; pulling the body out drops it as a ragdoll.
 - Weapon sounds arrive with the audio milestone (M9); gunshots already alarm people and the AI through events.
+- Police helicopters are AI only: no collision, they cannot be shot down, and the marksman's shots come from the helicopter itself (no visible sniper).
+- Spike strips are laid by roadblocks only (and the `spikes` command); far, kinematic traffic is not affected by them.
+- Officers who get out of a car stay on foot (they do not get back in); deployed and roadblock cars are left behind and cleared once out of view. Officers on foot use the M5 local planner, so they do not chase across whole city blocks — new crews come by car instead.
+- PIT attempts happen when a cruiser is lined up beside the target on a straight; cruisers do not plan a PIT through a corner. Boxing works on targets slower than 18 m/s.
+- Fresh Coat is a marked bay on the street (a glowing column and ring at one street per island), not a garage building; driving in slowly resprays the car and also knocks out dents and fixes flat tyres. Shops, interiors and the map blips come with M10.
+- Police stations and hospitals are respawn points on the sidewalk; there are no station or hospital buildings or blips until the M10 map.
+- Security cameras watch some downtown street corners (one building in five); they cannot be shot out.
+- No minimap yet: the search area is shown by blinking badges and an evasion bar instead of a circle on a map (M10).
+- Being cuffed has no cuffing animation: the player raises their hands until the screen fades; arrests in a vehicle pull the player out at once.
+- The police bench (heat 5) has 2–3 frames over 50 ms: in the first second as every unit spawns at once, and a ~100 ms renderer stall (a shader compiled on first use that the load-time warm-up does not cover yet). Profile in M12 with the known combat-bench GPU frame.
+- Money is a number in the HUD with a $1000 start until M10 (no pickups, shops or saves yet); fines and bills never take it below $0.
 
 (Updated as the build goes.)

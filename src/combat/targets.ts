@@ -3,8 +3,8 @@ import type { CharacterView } from '../characters/rig/character-view';
 import type { HitboxSet } from './hitboxes/hitbox-set';
 import type { HitZone } from './weapons/weapon-def';
 
-/** Sides in a fight. Civilians are everyone's bystanders; police join in M6. */
-export type Faction = 'player' | 'civilian' | 'enemy';
+/** Sides in a fight. Civilians are everyone's bystanders; gangs and the police fight the player. */
+export type Faction = 'player' | 'civilian' | 'enemy' | 'police';
 
 export type HitKind = 'bullet' | 'melee' | 'blast' | 'fire' | 'vehicle';
 
@@ -125,6 +125,6 @@ export function targetFeet(t: CombatTarget): { x: number; y: number; z: number }
 export function hostile(a: Faction | null, b: Faction): boolean {
   if (a === null) return true;
   if (a === 'player') return b !== 'player';
-  if (a === 'enemy') return b === 'player';
+  if (a === 'enemy' || a === 'police') return b === 'player';
   return false;
 }

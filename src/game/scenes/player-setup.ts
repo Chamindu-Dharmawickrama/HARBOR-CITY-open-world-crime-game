@@ -46,6 +46,9 @@ export interface PlayerHandle {
   readonly placePlayer: (spot: CourseSpot) => void;
   /** Whether the debug fly camera is active. */
   readonly flying: () => boolean;
+  /** Where the player comes back after FLATLINED (default: the spawn point). */
+  readonly setRespawnPoint: (point: () => CourseSpot) => void;
+  readonly status: StatusScreen;
 }
 
 const DEATH_LINES: Record<string, string> = {
@@ -146,16 +149,9 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
       return camera?.pitch ?? 0;
     },
   };
-  const player = new PlayerCharacter(
-    physics,
-    env,
-    input,
-    bus,
-    cameraView,
-    spawn.x,
-    spawn.y,
-    spawn.z,
-    () => spawn,
+  let respawnPoint: () => CourseSpot = () => spawn;
+  const player = new PlayerCharacter(physics, env, input, bus, cameraView, spawn.x, spawn.y, spawn.z, () =>
+    respawnPoint(),
   );
   const entity = world.create();
   world.add(entity, Transform);
@@ -467,5 +463,9 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
     course: ensureCourse,
     placePlayer,
     flying: () => flying,
+    setRespawnPoint: (point) => {
+      respawnPoint = point;
+    },
+    status,
   };
 }

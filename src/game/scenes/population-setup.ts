@@ -20,6 +20,7 @@ import type { PropManager } from '../../world/props/prop-manager';
 import type { Engine } from '../engine';
 import type { PlayerHandle } from './player-setup';
 import type { VehicleWorld } from './vehicle-setup';
+import { trafficDriverAppearance } from './police-looks';
 
 export interface Population {
   readonly net: LaneNetwork;
@@ -178,7 +179,7 @@ export function setupPopulation(
       bus,
       catalogue: ALL_VEHICLES,
       rules: TRAFFIC_RULES,
-      appearance: randomAppearance,
+      appearance: trafficDriverAppearance,
       seed: params.seed,
       view: readView,
       target: carTarget,

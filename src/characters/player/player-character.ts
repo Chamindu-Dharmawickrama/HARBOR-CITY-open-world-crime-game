@@ -133,6 +133,8 @@ export class PlayerCharacter {
   faceCamera = false;
   /** Takes no damage (developer / test fixture). */
   invulnerable = false;
+  /** Arrested (CUFFED): stands still with hands raised until released at the station. */
+  cuffed = false;
   /** The wall the player is in cover at (or moving to), and whether it has been reached. */
   cover: CoverSpot | null = null;
   coverReached = false;
@@ -278,12 +280,23 @@ export class PlayerCharacter {
     }
   }
 
-  respawn(): void {
+  /** Arrested: no more control until `respawn` (the police take over). */
+  cuff(): void {
+    if (this.dead || this.cuffed) return;
+    this.leaveCover();
+    this.cuffed = true;
+    this.aiming = false;
+    this.autoMove = null;
+  }
+
+  /** Back on the street at `at` (default: the respawn point) with full health. */
+  respawn(at?: { x: number; y: number; z: number; yaw: number }): void {
     if (this.seated) this.stand(0, 0, 0, 0);
     this.endRagdoll();
     this.downState = 'none';
+    this.cuffed = false;
     this.motor.collider.setEnabled(true);
-    const at = this.respawnPoint();
+    at ??= this.respawnPoint();
     revive(this.vitals);
     this.dead = false;
     this.deadTime = 0;
@@ -327,6 +340,8 @@ export class PlayerCharacter {
         this.respawn();
         return;
       }
+    } else if (this.cuffed) {
+      this.aiming = false;
     } else if (this.autoMove) {
       const a = this.autoMove;
       cmd.moveX = a.x;

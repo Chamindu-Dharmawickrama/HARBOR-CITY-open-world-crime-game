@@ -516,7 +516,8 @@ export class RaycastVehicle implements VehicleSim {
         const frictionTorque = effectiveMu(d.tire, load) * load * grip * radius * 0.98;
         brakeTorque = absModulate(Math.min(brakeTorque, frictionTorque), w.slipRatio, Math.abs(vLong));
       }
-      const rolling = d.aero.rollingResistance * load * radius;
+      // A flat tyre drags like a brake on the rim (spike strips stop a car within a few hundred metres).
+      const rolling = d.aero.rollingResistance * (w.flat ? 9 : 1) * load * radius;
 
       // Implicit wheel-spin substeps.
       const h = dt / SUBSTEPS;

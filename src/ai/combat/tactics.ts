@@ -3,7 +3,7 @@ import { MORALE } from './morale';
 
 /** What a fighter can do in a fight (chosen by utility inside the combat state). */
 export type Tactic =
-  'cover' | 'peek' | 'flank' | 'grenade' | 'rush' | 'search' | 'shoot' | 'retreat' | 'surrender';
+  'cover' | 'peek' | 'flank' | 'grenade' | 'rush' | 'search' | 'shoot' | 'retreat' | 'surrender' | 'arrest';
 
 export const TACTICS: readonly Tactic[] = [
   'cover',
@@ -15,6 +15,7 @@ export const TACTICS: readonly Tactic[] = [
   'shoot',
   'retreat',
   'surrender',
+  'arrest',
 ];
 
 /** Everything the utility scores look at (filled by the brain each decision). */
@@ -47,6 +48,8 @@ export interface TacticContext {
   aggressive: boolean;
   melee: boolean;
   surrenders: boolean;
+  /** Under orders to arrest, not to shoot (police at low heat): close in with the weapon raised. */
+  arrest: boolean;
 }
 
 export function emptyTacticContext(): TacticContext {
@@ -71,6 +74,7 @@ export function emptyTacticContext(): TacticContext {
     aggressive: false,
     melee: false,
     surrenders: true,
+    arrest: false,
   };
 }
 
@@ -81,6 +85,21 @@ export function scoreTactics(c: TacticContext, out: Record<Tactic, number>): voi
   out.surrender = broken && c.surrenders && c.distance < 16 && c.targetVisible ? 3 : 0;
   out.retreat = breaking ? 1.6 + (MORALE.retreat - c.morale) * 4 + (1 - c.health) * 0.5 : 0;
   if (broken && !c.surrenders) out.retreat += 1;
+  out.arrest = 0;
+  // Arrest orders: walk up to the target with the weapon raised; nothing else (except running
+  // away when the nerve breaks).
+  if (c.arrest) {
+    out.arrest = breaking ? 0 : 2.4;
+    out.surrender = 0;
+    out.cover = 0;
+    out.peek = 0;
+    out.flank = 0;
+    out.grenade = 0;
+    out.rush = 0;
+    out.shoot = 0;
+    out.search = !c.targetVisible && c.sinceSeen > 4 && !breaking ? 2.6 : 0;
+    return;
+  }
   // Melee fighters just close in.
   if (c.melee) {
     out.rush = breaking ? 0 : 2.2;
@@ -143,5 +162,16 @@ export function chooseTactic(
 }
 
 export function emptyScores(): Record<Tactic, number> {
-  return { cover: 0, peek: 0, flank: 0, grenade: 0, rush: 0, search: 0, shoot: 0, retreat: 0, surrender: 0 };
+  return {
+    cover: 0,
+    peek: 0,
+    flank: 0,
+    grenade: 0,
+    rush: 0,
+    search: 0,
+    shoot: 0,
+    retreat: 0,
+    surrender: 0,
+    arrest: 0,
+  };
 }

@@ -407,6 +407,8 @@ export function setupDriving(
       rpm: v.sim.telemetry.rpm,
       engineOn: v.sim.engineOn,
       engineHealth: v.engineHealth,
+      colour: v.colour,
+      flats: v.sim instanceof RaycastVehicle ? v.sim.wheels.filter((w) => w.flat).length : 0,
       onFire: v.onFire,
       wrecked: v.wrecked,
       glass: v.view.glass,

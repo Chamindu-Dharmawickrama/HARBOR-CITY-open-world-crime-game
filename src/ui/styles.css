@@ -720,3 +720,114 @@ body {
   box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
   pointer-events: none;
 }
+
+/* ---- heat badges, cash, cuffing (M6) ---------------------------------------------------------- */
+.hc-heat {
+  position: absolute;
+  top: 132px;
+  right: 22px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  width: 210px;
+  pointer-events: none;
+  font-family: var(--hc-mono);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.hc-heat-badges {
+  display: flex;
+  gap: 5px;
+}
+
+.hc-badge {
+  width: 18px;
+  height: 21px;
+  background: rgba(10, 14, 20, 0.55);
+  clip-path: polygon(50% 0, 100% 18%, 92% 66%, 50% 100%, 8% 66%, 0 18%);
+  transition: background 0.25s ease;
+}
+
+.hc-badge-on {
+  background: linear-gradient(180deg, #8fc2ff, #2f6fd6);
+}
+
+.hc-badge-search {
+  animation: hc-badge-blink 0.9s steps(2, start) infinite;
+}
+
+@keyframes hc-badge-blink {
+  50% {
+    background: rgba(10, 14, 20, 0.55);
+  }
+}
+
+.hc-heat-evade {
+  width: 133px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(6, 9, 13, 0.6);
+  overflow: hidden;
+}
+
+.hc-heat-evade[hidden],
+.hc-heat-calls[hidden],
+.hc-cuffing[hidden],
+.hc-police-toast[hidden] {
+  display: none;
+}
+
+.hc-heat-evade-fill {
+  height: 100%;
+  width: 0;
+  background: #8fc2ff;
+}
+
+.hc-money {
+  color: #9fe3a6;
+  font: 700 19px var(--hc-mono);
+  letter-spacing: 0.04em;
+}
+
+.hc-heat-calls {
+  color: #ffd27a;
+  font-size: 12px;
+  animation: hc-pulse 1.1s ease-in-out infinite;
+}
+
+.hc-cuffing {
+  position: absolute;
+  left: 50%;
+  top: 66%;
+  transform: translateX(-50%);
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #8fc2ff;
+  font: 700 13px var(--hc-mono);
+  letter-spacing: 0.22em;
+  pointer-events: none;
+}
+
+.hc-cuffing .hc-progress-fill {
+  background: #5ea2ff;
+}
+
+.hc-police-toast {
+  position: absolute;
+  top: 214px;
+  right: 22px;
+  z-index: 20;
+  max-width: 300px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--hc-panel);
+  color: var(--hc-fg);
+  font: 13px var(--hc-mono);
+  text-align: right;
+  pointer-events: none;
+}

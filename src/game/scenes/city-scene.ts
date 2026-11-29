@@ -35,7 +35,9 @@ import { setupPopulation } from './population-setup';
 import { setupDriving, setupVehicles } from './vehicle-setup';
 import { setupCombat } from './combat-setup';
 import { setupEnemies } from './enemy-setup';
+import { setupPolice } from './police-setup';
 import { createCombatBench } from './combat-bench';
+import { createPoliceBench } from './police-bench';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
 import type { TrafficManager } from '../../ai/traffic/traffic-manager';
 
@@ -314,7 +316,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       population.traffic,
       population.crowd,
     );
-    setupEnemies(
+    const enemies = setupEnemies(
       engine,
       {
         terrain: model.terrain,
@@ -328,7 +330,19 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       combat,
       population.crowd,
     );
+    setupPolice(
+      engine,
+      model,
+      city.waterLevel,
+      vehicleWorld,
+      playerHandle,
+      driving,
+      combat,
+      enemies,
+      population,
+    );
     if (params.bench === 'combat') scheduler.addRender(createCombatBench(engine));
+    if (params.bench === 'police') scheduler.addRender(createPoliceBench(engine));
   }
   if (params.bench === 'traffic') scheduler.addRender(createTrafficChaseCamera(camera, population.traffic));
 

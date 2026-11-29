@@ -68,6 +68,22 @@ export interface GameEvents {
   'enemy:retreating': { enemy: number; x: number; z: number };
   'ped:hitByVehicle': { vehicle: number; speed: number; killed: boolean };
   'ped:panicked': { count: number; x: number; z: number };
+  /** The player broke the law (`crime` is a crime id from content/crimes.ts), witnessed or not. */
+  'crime:committed': { crime: string; x: number; z: number };
+  /** Someone saw it: police and cameras at once, civilians after their phone call. */
+  'crime:witnessed': { crime: string; by: string; x: number; z: number };
+  /** A civilian witness started calling it in (`delay` seconds until the report). */
+  'crime:calling': { crime: string; witness: number; delay: number };
+  'crime:reported': { crime: string; by: string; x: number; z: number };
+  /** A witness was stopped before the call went through. */
+  'crime:callStopped': { crime: string; witness: number };
+  /** The heat level (badges) changed. */
+  'wanted:changed': { level: number; previous: number; reason: string };
+  'player:arrested': { level: number; x: number; y: number; z: number };
+  /** Money taken from (negative) or given to the player. */
+  'player:money': { amount: number; balance: number; reason: string };
+  'vehicle:resprayed': { vehicle: number; colour: number; heatCleared: boolean };
+  'vehicle:tyreBurst': { vehicle: number; wheel: number; byPlayer: boolean };
   'menu:opened': { menu: string };
   'menu:closed': { menu: string };
 }

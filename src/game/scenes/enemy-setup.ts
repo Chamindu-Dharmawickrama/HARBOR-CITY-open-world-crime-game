@@ -27,6 +27,14 @@ export interface EnemySceneContext {
   courseNear: { x: number; z: number };
 }
 
+export interface EnemyHandle {
+  readonly manager: EnemyManager;
+  /** Cover points (buildings, arena, stopped vehicles) within a radius. */
+  readonly coverNear: (x: number, z: number, radius: number, out: CoverPoint[]) => void;
+  /** Daylight 0..1 (sight ranges). */
+  readonly light: () => number;
+}
+
 /** Hostile fighters: cover from buildings and vehicles, the test arena, spawn commands, probes. */
 export function setupEnemies(
   engine: Engine,
@@ -35,7 +43,7 @@ export function setupEnemies(
   handle: PlayerHandle,
   combat: CombatHandle,
   crowd: Crowd | null,
-): EnemyManager {
+): EnemyHandle {
   const { gfx, physics, scheduler, commands, probes, bus, params, timeOfDay } = engine;
   // ---- cover: building corners (static) + parked or stopped vehicles (rebuilt per query) ---------
   const cover = new CoverIndex(16);
@@ -303,5 +311,5 @@ export function setupEnemies(
     const c = manager.counters();
     return `enemies ${c.fighting}/${manager.enemies.length}  cover ${c.inCover}  flanks ${c.flanksCompleted}/${c.flanksStarted}  retreats ${c.retreats}  grenades ${c.grenades}  surrendered ${manager.totals.surrendered}`;
   });
-  return manager;
+  return { manager, coverNear, light };
 }

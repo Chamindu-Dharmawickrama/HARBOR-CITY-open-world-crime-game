@@ -132,6 +132,12 @@ export class PlayerVehicleController {
     this.beginDriving(false);
   }
 
+  /** Pulled out at once (arrests, scripted exits): the player stands beside the vehicle. */
+  forceExit(): void {
+    if (this.phase === 'foot') return;
+    this.leave(false, true);
+  }
+
   fixedUpdate(ctx: FixedContext): void {
     const dt = ctx.dt;
     const player = this.player;

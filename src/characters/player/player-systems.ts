@@ -86,6 +86,8 @@ export class PlayerPresentation implements RenderSystem {
   aimStyle: AimStyle = 'unarmed';
   carry: CarryStyle = 'none';
   raiseWeapon = false;
+  /** Hands up (CUFFED). */
+  handsUp = false;
   private lastGetUps = 0;
   private readonly pelvis = { x: 0, y: 0, z: 0 };
 
@@ -181,6 +183,7 @@ export class PlayerPresentation implements RenderSystem {
     input.aimPitch = this.camera.pitch;
     input.aimStyle = this.aimStyle;
     input.carry = this.carry;
+    input.handsUp = this.handsUp;
     // Idle head look toward where the camera points (never over the shoulder).
     const rel = wrapAngle(yawFacingCamera(this.camera.yaw) - this.yaw);
     const lookTarget = !player.aiming && Math.abs(rel) < 1.9 && motor.speed < 3 ? clamp(rel, -1.1, 1.1) : 0;

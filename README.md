@@ -1,14 +1,14 @@
 # HARBOR CITY
 
 **An original open-world crime game that runs in the browser.** Explore a procedurally generated harbour city on
-foot, by car, by motorbike and by boat, among AI traffic and crowds of pedestrians. Built with TypeScript, Three.js and
+foot, by car, by motorbike and by boat, among AI traffic and crowds of pedestrians — and run from the police. Built with TypeScript, Three.js and
 Rapier physics. Every building, vehicle, character and animation is generated in code; the game uses no external art
 or audio assets.
 
 **Built by [Chamindu Dharmawickrama](https://github.com/Chamindu-Dharmawickrama) using Claude Opus 5.5.**
 
-> **🚧 Work in progress: 6 of 13 milestones done (M0–M5).** The city, on-foot movement, driving, traffic,
-> pedestrians and combat are playable as a sandbox. Police and missions are not in yet. See
+> **🚧 Work in progress: 7 of 13 milestones done (M0–M6).** The city, on-foot movement, driving, traffic,
+> pedestrians, combat and the police are playable as a sandbox. Missions are not in yet. See
 > [Project status](#project-status).
 
 | | |
@@ -120,13 +120,32 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   for the player (crouch behind low cover, step out from a corner).
 - Punched pedestrians sometimes fight back. Drivers shot at the wheel slump over and their car rolls to a stop.
 
+### Heat and police
+- Crimes need witnesses. Shooting, assault, murder, car theft, carjacking, hit-and-run, explosions, arson and
+  attacking officers all have a heat value, but nothing happens unless someone sees it: officers report at once,
+  security cameras on downtown corners after a moment, and passers-by pull out a phone and call it in a few seconds
+  later — unless you stop them first. No witnesses, no heat.
+- Six heat badges, each sending more of the Harbor City Police Department (HCPD): patrol officers on foot and in
+  cruisers; pursuit cruisers that ram, PIT and box you in; roadblocks with spike strips on the road ahead of you; SWAT
+  vans and a helicopter with a searchlight; a second helicopter with a marksman; and armoured trucks with soldiers.
+  Patrol cars already driving in traffic join the chase, and traffic pulls over for the sirens.
+- At low heat officers walk up with their guns raised to arrest you; from three badges (or once you draw a gun or hurt
+  one of them) they shoot. Officers use the same combat AI as the gangs: cover, flanking, radio calls.
+- Losing them: the police know where you are only while they can see you. Out of sight, they search an area around
+  where they last saw you; stay out of it and the badges drop one at a time. Hiding (crouched and still, or in a parked
+  car with the engine off) and switching cars unseen speed it up. A **Fresh Coat** respray (one bay per island, marked
+  by a glowing column) clears the heat for $200 — if nobody saw you pull in.
+- **CUFFED**: stand still or get stopped near officers at low heat (or get knocked down at any heat) and you are
+  arrested: a fine of $150 per badge, weapons confiscated, released at the nearest HCPD station. **FLATLINED**: you
+  wake up at the nearest hospital with a $250 bill and no armour. Your cash is shown under the badges.
+
 ### Engine and tooling
 - Fixed 60 Hz simulation with interpolated rendering, a custom entity-component-system and Rapier physics (WASM).
 - Debug overlay with per-system timings, a developer console, a free-fly camera and a GPU benchmark runner.
 
 ## Project status
 
-_Last updated: 28 November 2026. Milestone M5 is done and M6 is next._
+_Last updated: 29 November 2026. Milestone M6 is done and M7 is next._
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -136,19 +155,19 @@ _Last updated: 28 November 2026. Milestone M5 is done and M6 is next._
 | M3 | Vehicles | ✅ Done | 13 road vehicles and 2 boats pass the handling harness; stealing, damage, explosions |
 | M4 | Traffic and pedestrians | ✅ Done | Lane AI, traffic signals, crowds, ragdolls; 0 red-light runs in the 10-minute city sim |
 | M5 | Combat, weapons, enemy AI | ✅ Done | 9 weapons, per-bone hitboxes, ragdolls, enemies that take cover, flank and retreat, gamepad lock-on |
-| M6 | Heat (wanted level) and police | 🔜 Next | Witnesses, heat badges 1–6, pursuits, roadblocks, spike strips, helicopter, Fresh Coat, CUFFED |
-| M7 | Mission framework, missions 1–3 | Planned | Mission scripting, markers, dialogue subtitles, checkpoints and retry |
+| M6 | Heat (wanted level) and police | ✅ Done | Witnesses, six heat badges, pursuits with PIT and boxing, roadblocks, spike strips, searchlight helicopter, evasion, Fresh Coat, CUFFED / FLATLINED |
+| M7 | Mission framework, missions 1–3 | 🔜 Next | Mission scripting, markers, dialogue subtitles, checkpoints and retry |
 | M8 | Day/night, weather, lighting, post-processing | Planned | Sky, rain and fog, wet roads, cascaded shadows, SSAO, bloom, night neon |
 | M9 | Audio and radio | Planned | Procedural engine sounds, gunshots, ambience, three generated-music radio stations |
 | M10 | HUD, menus, map, economy, save/load | Planned | Minimap with GPS, full map, shops, safehouses, garages, IndexedDB saves |
 | M11 | Missions 4–10 and side activities | Planned | Rest of the story, taxi, courier, street races, Stashes, Mayhem |
 | M12 | Optimisation, polish, final playtest | Planned | Profile-driven optimisation, bug-bash, final playtest |
 
-**Test counts at M5:** 450 unit and physics integration tests, 40 Playwright end-to-end tests.
+**Test counts at M6:** 489 unit and physics integration tests, 47 Playwright end-to-end tests.
 
-**Not in yet:** police, missions and story, sound, day/night lighting and weather visuals, the map, shops, money and
-saving. For now the game is a sandbox: walk, drive, fight and explore. Weapons come from the console (`give all`)
-until shops and pickups arrive.
+**Not in yet:** missions and story, sound, day/night lighting and weather visuals, the map, shops, earning money and
+saving. For now the game is a sandbox: walk, drive, fight, run from the police and explore. Weapons come from the
+console (`give all`) until shops and pickups arrive.
 
 ## Getting started
 
@@ -235,6 +254,7 @@ driver out.
 | Weapon ids | `fists` `bat` `pistol` `smg` `shotgun` `rifle` `sniper` `grenade` `molotov` |
 | Targets and enemies | `dummy [count] [distance]` (people to shoot at), `arena [types…]` (combat test arena with a squad), `enemies <types…\|clear>`, `enemyai on\|off`, `hurtenemies <n> [count]`, `viewplayer <angle\|off>` |
 | Enemy types | `brawler` (bat) `gunman` (pistol) `rifleman` (rifle, grenade) `runner` (SMG, grenade) `enforcer` (shotgun) |
+| Heat and police | `heat <0..6>`, `police on\|off\|clear\|hold on\|off`, `crime <id>` (commit a crime where you stand; witnesses decide), `money [n]`, `services` (stations, hospitals, Fresh Coat), `freshcoat [distance] [district]` (line your car up at a bay), `roadblock [distance]`, `spikes [distance]` |
 
 The physics playground (`?scene=playground`) uses the fly camera. Left click throws a box.
 
@@ -298,7 +318,7 @@ criteria for each milestone.
 | `npm run test` | Vitest unit tests and physics integration tests (Rapier in Node) |
 | `npm run test:e2e` | Production build, then Playwright smoke tests (screenshots in `test-results/screenshots/`) |
 | `npm run ci` | All of the above: the gate every milestone has to pass |
-| `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|traffic\|combat\|playground --vsync`) |
+| `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|traffic\|combat\|police\|playground --vsync`) |
 
 The end-to-end tests play the game through a virtual input device, the same input path a player uses, with no
 shortcuts. GitHub Actions runs `npm run ci` on every push to `main` and on every pull request.
@@ -316,6 +336,12 @@ Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** o
 | Rush-hour traffic (recheck) | Radeon 780M · Medium | 90 fps with vsync, 8.0 ms CPU per frame, 0 frames over 50 ms | M5 |
 | Arena firefight (squad of four vs the player) | Radeon 780M · Medium | 89.9 fps with vsync, 3.2 ms CPU per frame (combat AI 0.05 ms), 1 frame over 50 ms in 70 s | M5 |
 | Arena firefight | RTX 3050 Laptop · High | 89.8 fps with vsync, 3.0 ms CPU per frame, 1 frame over 50 ms in 70 s | M5 |
+| Rush-hour traffic (recheck, patrol cars in traffic) | Radeon 780M · Medium | 89.8 fps with vsync, 6.9 ms CPU per frame, 0 frames over 50 ms | M6 |
+| Rush-hour traffic (recheck) | RTX 3050 Laptop · High | 90.0 fps with vsync, 7.2 ms CPU per frame (38 cars, 70 pedestrians), 0 frames over 50 ms | M6 |
+| Arena firefight (recheck) | Radeon 780M · Medium | 89.9 fps with vsync, 3.1 ms CPU per frame, the same single frame over 50 ms (t ≈ 31.7 s) | M6 |
+| Arena firefight (recheck) | RTX 3050 Laptop · High | 89.9 fps with vsync, 3.1 ms CPU per frame, the same single frame over 50 ms | M6 |
+| Police at heat 5, at night (cruisers, SWAT, officers, two searchlight helicopters) | Radeon 780M · Medium | 89.7 fps with vsync, 8.5 ms CPU per frame (police AI 0.4 ms), 2 frames over 50 ms, both in the first second as the units arrive | M6 |
+| Police at heat 5, at night | RTX 3050 Laptop · High | 89.5 fps with vsync, 7.9 ms CPU per frame, 3 frames over 50 ms | M6 |
 
 ## Known limitations
 
@@ -326,8 +352,10 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
 - Buildings are solid and cannot be destroyed. Interiors (shops, safehouses, mission locations) come with later
   milestones.
 - Combat AI has no navmesh: fighters plan around obstacles near them and stay on their own level (no ladders or
-  jumps). They fight only the player.
-- No shooting from vehicles yet, and tyres cannot be shot out.
+  jumps). Gangs and the police fight only the player, not each other.
+- No shooting from vehicles yet, and tyres cannot be shot out (spike strips burst them).
+- Police helicopters are AI only and cannot be shot down. Fresh Coat is a marked bay on the street rather than a garage,
+  and stations and hospitals are respawn points without buildings or map blips until M10.
 - The pause menu is mouse-driven. A gamepad opens and closes it, but cannot navigate the controls page yet (M10).
 - City generation is verified identical in Chrome and Node. Other browser engines may differ in rare details for the
   same seed.

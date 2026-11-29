@@ -107,6 +107,8 @@ export class VehicleView {
         continue;
       }
       bone.position.set(rest.x, w.hy - w.suspensionLength, rest.z);
+      // A flat tyre: the wheel sits a little smaller on its rim.
+      bone.scale.setScalar(w.flat ? 0.86 : 1);
       steerQ.setFromAxisAngle(Y, w.steer);
       tmpQ.setFromAxisAngle(X, w.rotation);
       bone.quaternion.multiplyQuaternions(steerQ, tmpQ);
@@ -173,6 +175,14 @@ export class VehicleView {
       this.geometryOwned = true;
     }
     return this.mesh.geometry;
+  }
+
+  /** New paint (Fresh Coat): swaps in the shared geometry of the new colour; dents are gone. */
+  repaint(geometry: THREE.BufferGeometry): void {
+    if (this.geometryOwned) this.mesh.geometry.dispose();
+    this.geometryOwned = false;
+    this.mesh.geometry = geometry;
+    if (!this.burnt) this.setGlass('intact');
   }
 
   get hasOwnGeometry(): boolean {

@@ -61,6 +61,8 @@ export interface EnemyCounters {
 const WALK_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.PROP | Group.VEHICLE);
 const DECIDE_EVERY = 0.55;
 const ARRIVE = 0.45;
+/** How close an arresting officer walks up to the target (m). */
+export const ARREST_REACH = 1.15;
 
 /**
  * One hostile fighter: perception of its target, morale, a hierarchical state machine (idle →
@@ -93,6 +95,11 @@ export class Enemy implements NpcController {
   exposed = false;
   grenades: number;
   squad: SquadLink | null = null;
+  /**
+   * Rules of engagement: false = arrest orders (police at low heat) — close in with the weapon
+   * raised, never fire. Switching re-decides at once.
+   */
+  lethal = true;
   /** Spawn guard position (idle state returns here). */
   readonly home = { x: 0, z: 0, yaw: 0 };
   private readonly weapon: WeaponState;
@@ -233,6 +240,36 @@ export class Enemy implements NpcController {
     if (!this.fighting) return;
     this.awareness.alert(x, y, z);
     this.enterCombat();
+  }
+
+  /** Changes the rules of engagement (see `lethal`). */
+  setLethal(lethal: boolean): void {
+    if (this.lethal === lethal) return;
+    this.lethal = lethal;
+    if (this.state === 'combat') this.decideTimer = 0;
+  }
+
+  /**
+   * Stands down where it is: forgets the target, stops, lowers the weapon and guards this spot
+   * (police when the heat is gone).
+   */
+  calmDown(): void {
+    if (!this.fighting) return;
+    if (this.tactic === 'flank' && this.squad) this.squad.flankers = Math.max(0, this.squad.flankers - 1);
+    this.state = 'idle';
+    this.tactic = null;
+    this.awareness.reset();
+    this.stop();
+    this.cover = null;
+    this.inCover = false;
+    this.exposed = false;
+    this.wantCrouch = false;
+    this.patrol.length = 0;
+    const p = this.npc.motor.position;
+    this.home.x = p.x;
+    this.home.z = p.z;
+    this.home.yaw = this.npc.motor.yaw;
+    this.npc.aim.aiming = false;
   }
 
   allyDown(distance: number, surrendered: boolean): void {
@@ -494,6 +531,9 @@ export class Enemy implements NpcController {
       case 'search':
         this.stepSearch(dt);
         break;
+      case 'arrest':
+        this.stepArrest();
+        break;
       case 'shoot':
         this.stop();
         this.wantCrouch = this.def.melee ? false : this.sinceHit > 2;
@@ -538,6 +578,7 @@ export class Enemy implements NpcController {
     c.aggressive = this.def.aggressive;
     c.melee = this.def.melee;
     c.surrenders = this.def.surrenders;
+    c.arrest = !this.lethal;
     c.allyNearTarget = false;
     if (a.known)
       for (const m of this.squad?.members ?? []) {
@@ -618,6 +659,12 @@ export class Enemy implements NpcController {
         this.inCover = false;
         this.searchTimer = 0;
         if (a.known) this.goTo(a.last.x, a.last.z, 'run');
+        return;
+      case 'arrest':
+        this.cover = null;
+        this.inCover = false;
+        this.exposed = false;
+        this.wantCrouch = false;
         return;
       case 'surrender':
         this.surrender();
@@ -739,7 +786,7 @@ export class Enemy implements NpcController {
         this.throwVel.y,
         this.throwVel.z,
         this.target.id,
-        'enemy',
+        this.target.faction,
       );
       this.grenades--;
       this.counters.grenades++;
@@ -763,6 +810,23 @@ export class Enemy implements NpcController {
       this.goTo(p.x + Math.sin(yaw) * step, p.z + Math.cos(yaw) * step, d > 8 ? 'sprint' : 'run');
     } else this.stop();
     void foe;
+  }
+
+  /** Arrest orders: walk up to arm's length of the target, weapon raised, and hold there. */
+  private stepArrest(): void {
+    const a = this.awareness;
+    this.wantCrouch = false;
+    if (!a.known) return;
+    const p = this.npc.motor.position;
+    const d = Math.hypot(a.last.x - p.x, a.last.z - p.z);
+    const keep = ARREST_REACH;
+    if (d > keep + 0.35) {
+      const yaw = this.yawTo(a.last.x, a.last.z);
+      const step = Math.min(d - keep, 14);
+      const speed: MoveSpeed = d > 12 ? 'sprint' : d > 4 ? 'run' : 'walk';
+      if (!this.goTo(p.x + Math.sin(yaw) * step, p.z + Math.cos(yaw) * step, speed))
+        this.goTo(a.last.x, a.last.z, speed);
+    } else this.stop();
   }
 
   private stepSearch(dt: number): void {
@@ -832,12 +896,18 @@ export class Enemy implements NpcController {
       combat &&
       a.visible &&
       exposedEnough &&
+      this.lethal &&
       this.tactic !== 'grenade' &&
       this.tactic !== 'surrender' &&
+      this.tactic !== 'arrest' &&
       (this.tactic !== 'retreat' || this.rng.chance(0.3));
     npc.aim.aiming =
       this.state === 'investigate' ||
-      (combat && (canShoot || this.tactic === 'peek' || this.tactic === 'shoot'));
+      (combat &&
+        (canShoot ||
+          this.tactic === 'peek' ||
+          this.tactic === 'shoot' ||
+          (this.tactic === 'arrest' && a.known && a.sinceSeen < 3)));
     npc.aim.handsUp = this.state === 'surrendered';
     if (foe) {
       const p = npc.motor.position;
@@ -890,7 +960,7 @@ export class Enemy implements NpcController {
       const p = npc.motor.position;
       this.world.combat.melee.swing({
         attacker: this.target,
-        faction: 'enemy',
+        faction: this.target.faction,
         x: p.x,
         y: p.y,
         z: p.z,
@@ -934,7 +1004,7 @@ export class Enemy implements NpcController {
     const req = this.shot;
     req.weapon = def;
     req.shooter = this.target;
-    req.faction = 'enemy';
+    req.faction = this.target.faction;
     req.ox = ox;
     req.oy = oy;
     req.oz = oz;
