@@ -15,8 +15,11 @@ import type { VehicleSim, WaterQuery } from './sim/vehicle-sim';
 import type { VehicleDef } from './vehicle-def';
 
 export type DriverKind = 'none' | 'player' | 'npc';
-/** Who keeps the vehicle in the world: parked-car streaming, the traffic system, or nobody (spawned). */
-export type VehicleOwner = 'parked' | 'traffic' | 'free';
+/**
+ * Who keeps the vehicle in the world: parked-car streaming, the traffic system, a story mission
+ * (never despawned by distance), or nobody (spawned).
+ */
+export type VehicleOwner = 'parked' | 'traffic' | 'free' | 'mission';
 
 /** One vehicle in the world: simulation, view, ECS entity and gameplay state. */
 export interface VehicleInstance {

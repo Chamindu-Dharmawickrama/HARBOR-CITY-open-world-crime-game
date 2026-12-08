@@ -84,6 +84,20 @@ export interface GameEvents {
   'player:money': { amount: number; balance: number; reason: string };
   'vehicle:resprayed': { vehicle: number; colour: number; heatCleared: boolean };
   'vehicle:tyreBurst': { vehicle: number; wheel: number; byPlayer: boolean };
+  /** A story mission started (or restarted from its first step). */
+  'mission:started': { mission: string; title: string };
+  /** A new objective is active (`text` is what the HUD shows; '' for none). */
+  'mission:objective': { mission: string; step: string; text: string };
+  /** A checkpoint was reached: a retry starts from `step`. */
+  'mission:checkpoint': { mission: string; step: string };
+  'mission:passed': { mission: string; reward: number };
+  'mission:failed': { mission: string; reason: string };
+  /** The player retried a failed mission from its last checkpoint. */
+  'mission:retried': { mission: string; step: string };
+  /** The player walked away from a failed mission. */
+  'mission:abandoned': { mission: string };
+  /** A subtitle line started (speaker is a character id; the M9 babble voice listens). */
+  'dialogue:line': { speaker: string; text: string; seconds: number };
   'menu:opened': { menu: string };
   'menu:closed': { menu: string };
 }

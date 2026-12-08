@@ -1,0 +1,96 @@
+import type { ActorDef, ActorKind, DriveStyle } from './mission-def';
+
+/** A place resolved in the generated city. */
+export interface MissionPlace {
+  readonly id: string;
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  /** Facing (people), street direction (lanes, kerb spots). */
+  readonly yaw: number;
+}
+
+/** What the runner knows of the player each tick. */
+export interface MissionPlayer {
+  x: number;
+  y: number;
+  z: number;
+  alive: boolean;
+  cuffed: boolean;
+  /** Sitting in (driving) any vehicle. */
+  inVehicle: boolean;
+  /** Actor id of the mission vehicle the player is in (null: none, or not a mission vehicle). */
+  vehicle: string | null;
+  /** m/s (the vehicle's while driving). */
+  speed: number;
+}
+
+/** What the runner knows of one actor. */
+export interface ActorStatus {
+  readonly kind: ActorKind;
+  /** In the world now (false while waiting for streamed ground, and after it is gone). */
+  present: boolean;
+  /** Was in the world and has been removed (cleaned up, despawned). */
+  gone: boolean;
+  /** Position (the place it waits for while not present yet). */
+  x: number;
+  y: number;
+  z: number;
+  /** People: alive; vehicles: not wrecked. Pending actors count as alive. */
+  alive: boolean;
+  /** 0..1: health (people) or engine health (vehicles). */
+  health: number;
+  speed: number;
+  /** Vehicles: who drives it. */
+  driver: 'none' | 'npc' | 'player';
+  /** Vehicles: the NPC at the wheel is alive (false without one). */
+  driverAlive: boolean;
+  /** Enemies: gave up or ran far away. */
+  surrendered: boolean;
+  fled: boolean;
+  /** Pickups. */
+  collected: boolean;
+}
+
+export interface DriveOrder {
+  readonly to: MissionPlace;
+  readonly speed: number;
+  readonly style: DriveStyle;
+}
+
+/**
+ * The game as seen by the mission runner: queries and actions on actors (by mission actor id),
+ * the player and the police. The game implements it with real vehicles, NPCs and fighters
+ * (`MissionStage`); tests implement it with a script.
+ */
+export interface MissionWorld {
+  player(): MissionPlayer;
+  /** Current heat level (0..6). */
+  heat(): number;
+  place(id: string): MissionPlace | undefined;
+  /** Null for actors that were never spawned in this attempt. */
+  actor(id: string): ActorStatus | null;
+
+  /** Puts an actor in the world (it may wait for streamed ground before it appears). */
+  spawn(def: ActorDef, place: MissionPlace): void;
+  remove(id: string): void;
+  drive(vehicle: string, order: DriveOrder): void;
+  stop(vehicle: string): void;
+  bail(vehicle: string): void;
+  attack(actors: readonly string[]): void;
+  give(weapon: string, ammo: number): void;
+  help(text: string, seconds: number): void;
+  raiseHeat(level: number): void;
+  /** Teleports the player (on foot) to a place, or seats them in a vehicle actor once it exists. */
+  placePlayer(place: MissionPlace, vehicle: string | null): void;
+  /** Clears the heat (a retry starts clean). */
+  clearHeat(): void;
+  pay(amount: number): void;
+  /** The mission failed: AI drivers stop where they are (actors stay until a retry or abandon). */
+  halt(): void;
+  /** Removes every actor (retry, restart); a player sitting in a mission vehicle gets out first. */
+  clear(): void;
+  /** The mission is over: actors stay as ordinary world things (drivers stop, people walk off). */
+  release(): void;
+}

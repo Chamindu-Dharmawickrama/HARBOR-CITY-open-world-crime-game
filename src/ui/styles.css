@@ -831,3 +831,169 @@ body {
   text-align: right;
   pointer-events: none;
 }
+
+/* ---- missions (M7) -------------------------------------------------------------------------- */
+
+.hc-objective {
+  position: absolute;
+  left: 22px;
+  top: 34%;
+  z-index: 20;
+  max-width: 330px;
+  padding: 8px 12px 8px 14px;
+  border-left: 3px solid var(--hc-accent);
+  border-radius: 0 4px 4px 0;
+  background: var(--hc-panel);
+  pointer-events: none;
+}
+
+.hc-objective-text {
+  color: var(--hc-fg);
+  font: 600 15px var(--hc-sans);
+  line-height: 1.35;
+}
+
+.hc-objective-warning {
+  margin-top: 5px;
+  color: #ff8a6b;
+  font: 13px var(--hc-mono);
+}
+
+.hc-objective-timer {
+  margin-top: 5px;
+  color: var(--hc-accent);
+  font: 700 18px var(--hc-mono);
+}
+
+.hc-subtitle {
+  position: absolute;
+  left: 50%;
+  bottom: 118px;
+  z-index: 21;
+  transform: translateX(-50%);
+  max-width: min(760px, 86vw);
+  padding: 7px 14px;
+  border-radius: 4px;
+  background: rgba(6, 9, 13, 0.72);
+  color: var(--hc-fg);
+  font: 17px var(--hc-sans);
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}
+
+.hc-subtitle-speaker {
+  font-weight: 700;
+}
+
+.hc-mission-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 168px;
+  z-index: 21;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border: 1px solid rgba(255, 181, 71, 0.5);
+  border-radius: 4px;
+  background: rgba(6, 9, 13, 0.78);
+  color: var(--hc-fg);
+  font: 14px var(--hc-mono);
+  pointer-events: none;
+}
+
+.hc-mission-hint {
+  position: absolute;
+  left: 50%;
+  top: 18px;
+  z-index: 21;
+  transform: translateX(-50%);
+  max-width: min(560px, 80vw);
+  padding: 9px 14px;
+  border-radius: 4px;
+  background: rgba(8, 12, 18, 0.88);
+  color: var(--hc-fg);
+  font: 14px var(--hc-sans);
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.hc-waypoint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 19;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.hc-waypoint-diamond {
+  position: absolute;
+  left: -8px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #ffd54a;
+  background: rgba(255, 213, 74, 0.25);
+  transform: rotate(45deg);
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.5);
+}
+
+.hc-waypoint[data-edge='1'] .hc-waypoint-diamond {
+  border: none;
+  background: none;
+  box-shadow: none;
+  width: 0;
+  height: 0;
+  left: -9px;
+  top: -9px;
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-bottom: 18px solid #ffd54a;
+  transform: rotate(var(--hc-angle, 0rad));
+}
+
+.hc-waypoint-label {
+  position: absolute;
+  left: -40px;
+  top: 14px;
+  width: 80px;
+  color: #ffe9a8;
+  font: 12px var(--hc-mono);
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.hc-banner {
+  position: absolute;
+  left: 50%;
+  top: 24%;
+  z-index: 22;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+
+.hc-banner h2 {
+  margin: 0;
+  color: var(--hc-accent);
+  font: 900 clamp(22px, 3.4vw, 46px) var(--hc-sans);
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.7);
+}
+
+.hc-banner[data-tone='passed'] h2 {
+  color: #7fe0a0;
+}
+
+.hc-banner[data-tone='failed'] h2 {
+  color: #ff5a4f;
+}
+
+.hc-banner p {
+  margin: 8px 0 0;
+  color: #f1ece2;
+  font: 16px var(--hc-mono);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}

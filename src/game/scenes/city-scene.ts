@@ -36,6 +36,7 @@ import { setupDriving, setupVehicles } from './vehicle-setup';
 import { setupCombat } from './combat-setup';
 import { setupEnemies } from './enemy-setup';
 import { setupPolice } from './police-setup';
+import { setupMissions } from './mission-setup';
 import { createCombatBench } from './combat-bench';
 import { createPoliceBench } from './police-bench';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
@@ -330,7 +331,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       combat,
       population.crowd,
     );
-    setupPolice(
+    const police = setupPolice(
       engine,
       model,
       city.waterLevel,
@@ -341,6 +342,20 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       enemies,
       population,
     );
+    // Story missions (not in benchmarks: nothing may start under the benchmark camera).
+    if (!params.bench)
+      setupMissions(
+        engine,
+        model,
+        parkingSpots,
+        vehicleWorld,
+        playerHandle,
+        driving,
+        combat,
+        enemies,
+        population,
+        police,
+      );
     if (params.bench === 'combat') scheduler.addRender(createCombatBench(engine));
     if (params.bench === 'police') scheduler.addRender(createPoliceBench(engine));
   }

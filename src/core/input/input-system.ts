@@ -174,6 +174,14 @@ export class InputSystem {
     return this.stepReleased[BUTTON_INDEX.get(action) as number] === 1;
   }
 
+  /**
+   * Swallows this step's press of `action`, so systems that run later in the same step do not see
+   * it (a mission prompt answered with `interact` must not also open a car door).
+   */
+  consume(action: ButtonAction): void {
+    this.stepPressed[BUTTON_INDEX.get(action) as number] = 0;
+  }
+
   /** True during the one rendered frame that follows a press (for render-rate and meta logic). */
   pressedThisFrame(action: ButtonAction): boolean {
     return this.framePressed[BUTTON_INDEX.get(action) as number] === 1;

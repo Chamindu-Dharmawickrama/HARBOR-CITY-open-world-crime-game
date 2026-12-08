@@ -135,6 +135,14 @@ export interface PoliceHandle {
   readonly manager: PoliceManager;
   readonly wanted: WantedState;
   readonly wallet: Wallet;
+  /** Lane routes (shared with mission drivers). */
+  readonly router: LaneRouter;
+  /** Heat to at least `level` with the police knowing where the player is (scripted). */
+  raiseHeat(level: number): void;
+  /** Heat, pending witness calls and every unit gone (a mission retry starts clean). */
+  clearHeat(reason: string): void;
+  /** Pays the player (missions) and tells the HUD. */
+  pay(amount: number, reason: string): void;
 }
 
 /**
@@ -813,5 +821,26 @@ export function setupPolice(
     const u = police.describe()['units'] as Record<string, number>;
     return `police L${wanted.level}${wanted.seen ? ' seen' : ' search'} heat ${Math.round(wanted.heat)} evade ${wanted.evade.toFixed(1)}/${wanted.stepTime}  cars ${u['cruisers']}+${u['swat']}+${u['armored']}  officers ${u['officers']}  heli ${u['helicopters']}  blocks ${u['roadblocks']}  arrest ${police.arrest.progress.toFixed(2)}`;
   });
-  return { manager: police, wanted, wallet };
+  return {
+    manager: police,
+    wanted,
+    wallet,
+    router,
+    raiseHeat: (level) => {
+      if (wanted.level >= level) return;
+      const p = readPlayer();
+      wanted.force(level, 'mission');
+      wanted.sighting(p.x, p.z);
+    },
+    clearHeat: (reason) => {
+      wanted.clear(reason);
+      witnesses.clear();
+      police.clear();
+    },
+    pay: (amount, reason) => {
+      if (amount <= 0) return;
+      wallet.add(amount);
+      bus.emit('player:money', { amount, balance: wallet.money, reason });
+    },
+  };
 }

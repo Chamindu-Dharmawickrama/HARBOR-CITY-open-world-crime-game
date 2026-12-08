@@ -6,3 +6,5 @@ bench-results
 coverage
 package-lock.json
 *.md
+# Editor-tool runtime files (gitignored by the tool itself)
+.github/modernize/

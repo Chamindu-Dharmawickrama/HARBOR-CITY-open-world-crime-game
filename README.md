@@ -1,14 +1,15 @@
 # HARBOR CITY
 
 **An original open-world crime game that runs in the browser.** Explore a procedurally generated harbour city on
-foot, by car, by motorbike and by boat, among AI traffic and crowds of pedestrians — and run from the police. Built with TypeScript, Three.js and
+foot, by car, by motorbike and by boat, among AI traffic and crowds of pedestrians, run from the police, and play the
+first story missions. Built with TypeScript, Three.js and
 Rapier physics. Every building, vehicle, character and animation is generated in code; the game uses no external art
 or audio assets.
 
 **Built by [Chamindu Dharmawickrama](https://github.com/Chamindu-Dharmawickrama) using Claude Opus 5.5.**
 
-> **🚧 Work in progress: 7 of 13 milestones done (M0–M6).** The city, on-foot movement, driving, traffic,
-> pedestrians, combat and the police are playable as a sandbox. Missions are not in yet. See
+> **🚧 Work in progress: 8 of 13 milestones done (M0–M7).** The city, on-foot movement, driving, traffic,
+> pedestrians, combat and the police are playable, and so are the first three story missions. See
 > [Project status](#project-status).
 
 | | |
@@ -19,6 +20,8 @@ or audio assets.
 | Street level: AI traffic, taxis and pedestrians | Driving: chase camera, gear and speed readout |
 | ![A firefight in the combat test arena](docs/screenshots/combat-arena.png) | ![A molotov fire on the docks](docs/screenshots/molotov.png) |
 | The combat test arena: the squad in cover, casings on the deck | Molotov: spreading ground fire and smoke |
+| ![Mission 1 title card, objective and key hint](docs/screenshots/mission-start.png) | ![Dez greets Cass on the corner, with a subtitle](docs/screenshots/mission-dialogue.png) |
+| Mission 1 starts: title card, objective, waypoint and a key hint | Dialogue subtitles with the speaker's name |
 
 <sub>Screenshots are taken by the automated end-to-end tests (Low preset, software renderer). Proper lighting, weather
 and post-processing arrive in milestone M8.</sub>
@@ -139,13 +142,32 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   arrested: a fine of $150 per badge, weapons confiscated, released at the nearest HCPD station. **FLATLINED**: you
   wake up at the nearest hospital with a $250 bill and no armour. Your cash is shown under the badges.
 
+### Story missions
+- The first three missions of the story. Cass Moreno steps off the ferry with nothing; an old friend, Dez, has a car
+  waiting and a docks smuggler, Marla Voss, needs a driver.
+  1. **Fresh Off the Ferry** (tutorial): meet Dez, take the car, drive it across the bridge to Marla's yard in Gantry
+     Point. Hints show the keys as you go.
+  2. **Tailgate**: Nico Pell is taking Marla's books to the police. Find his car outside the diner and wreck it before
+     he reaches the precinct, then lose the heat.
+  3. **Precious Cargo**: escort Benny's van from the container yard, fight off a Tidebreakers ambush at their
+     roadblock, then see the van home.
+- An amber column marks where the next mission starts. Walk into it (or stop a car in it) with no heat.
+- On screen: the objective, subtitles with the speaker's name, a waypoint (or an arrow at the screen edge when it is
+  behind you), title cards and key hints.
+- Mission characters drive by themselves: they plan a route through the city's lanes and brake for whatever is in
+  front of them; a car you chase races for its destination.
+- Checkpoints: if you are FLATLINED or CUFFED, or a mission rule fails (Benny's van destroyed, Nico got away), press
+  F within 15 seconds to retry from the last checkpoint, with no reload.
+- Missions are plain data. A validator checks every reference, and every test run plays each mission through headless,
+  including a retry from every checkpoint.
+
 ### Engine and tooling
 - Fixed 60 Hz simulation with interpolated rendering, a custom entity-component-system and Rapier physics (WASM).
 - Debug overlay with per-system timings, a developer console, a free-fly camera and a GPU benchmark runner.
 
 ## Project status
 
-_Last updated: 29 November 2026. Milestone M6 is done and M7 is next._
+_Last updated: 9 December 2026. Milestone M7 is done and M8 is next._
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -156,18 +178,19 @@ _Last updated: 29 November 2026. Milestone M6 is done and M7 is next._
 | M4 | Traffic and pedestrians | ✅ Done | Lane AI, traffic signals, crowds, ragdolls; 0 red-light runs in the 10-minute city sim |
 | M5 | Combat, weapons, enemy AI | ✅ Done | 9 weapons, per-bone hitboxes, ragdolls, enemies that take cover, flank and retreat, gamepad lock-on |
 | M6 | Heat (wanted level) and police | ✅ Done | Witnesses, six heat badges, pursuits with PIT and boxing, roadblocks, spike strips, searchlight helicopter, evasion, Fresh Coat, CUFFED / FLATLINED |
-| M7 | Mission framework, missions 1–3 | 🔜 Next | Mission scripting, markers, dialogue subtitles, checkpoints and retry |
-| M8 | Day/night, weather, lighting, post-processing | Planned | Sky, rain and fog, wet roads, cascaded shadows, SSAO, bloom, night neon |
+| M7 | Mission framework, missions 1–3 | ✅ Done | Missions as data with a validator, start markers, objectives, subtitles, waypoints, checkpoints and retry; Fresh Off the Ferry, Tailgate, Precious Cargo |
+| M8 | Day/night, weather, lighting, post-processing | 🔜 Next | Sky, rain and fog, wet roads, cascaded shadows, SSAO, bloom, night neon |
 | M9 | Audio and radio | Planned | Procedural engine sounds, gunshots, ambience, three generated-music radio stations |
 | M10 | HUD, menus, map, economy, save/load | Planned | Minimap with GPS, full map, shops, safehouses, garages, IndexedDB saves |
 | M11 | Missions 4–10 and side activities | Planned | Rest of the story, taxi, courier, street races, Stashes, Mayhem |
 | M12 | Optimisation, polish, final playtest | Planned | Profile-driven optimisation, bug-bash, final playtest |
 
-**Test counts at M6:** 489 unit and physics integration tests, 47 Playwright end-to-end tests.
+**Test counts at M7:** 532 unit and physics integration tests, 49 Playwright end-to-end tests.
 
-**Not in yet:** missions and story, sound, day/night lighting and weather visuals, the map, shops, earning money and
-saving. For now the game is a sandbox: walk, drive, fight, run from the police and explore. Weapons come from the
-console (`give all`) until shops and pickups arrive.
+**Not in yet:** story missions 4–10 and side activities, sound and voices, day/night lighting and weather visuals, the
+map, shops and saving (story progress is lost on reload). Outside the missions the game is a sandbox: walk, drive,
+fight, run from the police and explore. Weapons come from the missions or the console (`give all`) until shops and
+pickups arrive.
 
 ## Getting started
 
@@ -236,6 +259,11 @@ in the browser.
 For a locked car, press F to smash the window, then hold still while it hotwires. For an occupied car, F pulls the
 driver out.
 
+### Missions
+
+Walk into an amber column to start the next mission (you need zero heat). After a failed mission, press **F** (gamepad
+**Y**) within 15 seconds to retry from the last checkpoint.
+
 ## Developer tools
 
 | Tool | How |
@@ -254,6 +282,8 @@ driver out.
 | Weapon ids | `fists` `bat` `pistol` `smg` `shotgun` `rifle` `sniper` `grenade` `molotov` |
 | Targets and enemies | `dummy [count] [distance]` (people to shoot at), `arena [types…]` (combat test arena with a squad), `enemies <types…\|clear>`, `enemyai on\|off`, `hurtenemies <n> [count]`, `viewplayer <angle\|off>` |
 | Enemy types | `brawler` (bat) `gunman` (pistol) `rifleman` (rifle, grenade) `runner` (SMG, grenade) `enforcer` (shotgun) |
+| Missions | `mission list`, `mission start <id>`, `mission skip` (complete the current objective), `mission pass\|fail\|retry\|quit`, `mission unlock [id\|all]`, `mission tp [place]`, `mission places` |
+| Mission ids | `fresh-off-the-ferry` `tailgate` `precious-cargo` |
 | Heat and police | `heat <0..6>`, `police on\|off\|clear\|hold on\|off`, `crime <id>` (commit a crime where you stand; witnesses decide), `money [n]`, `services` (stations, hospitals, Fresh Coat), `freshcoat [distance] [district]` (line your car up at a bay), `roadblock [distance]`, `spikes [distance]` |
 
 The physics playground (`?scene=playground`) uses the fly camera. Left click throws a box.
@@ -287,10 +317,12 @@ src/
 ├── vehicles/    vehicle physics, boats, rendering, damage, driving and theft
 ├── combat/      weapons, hitboxes, hitscan, melee, projectiles, explosions, fire, effects, player weapons
 ├── ai/          traffic simulation, lane network, pedestrians and crowd, density, combat AI
-├── ui/          HUD, pause menu, controls panel, status screens
+├── police/      heat, witnesses, dispatch, pursuit driving, roadblocks, helicopter, arrests
+├── missions/    mission data types, runner, validator, place resolver, start board, live stage, markers
+├── ui/          HUD (vitals, heat, mission objective, subtitles, waypoint), pause menu, controls panel, status screens
 ├── debug/       overlay, console commands, probes, test API
 ├── game/        composition root: wires systems and scenes together
-└── content/     pure data: vehicles, animations, population, …
+└── content/     pure data: vehicles, weapons, animations, population, crimes, missions, …
 ```
 
 Main ideas:
@@ -342,6 +374,7 @@ Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** o
 | Arena firefight (recheck) | RTX 3050 Laptop · High | 89.9 fps with vsync, 3.1 ms CPU per frame, the same single frame over 50 ms | M6 |
 | Police at heat 5, at night (cruisers, SWAT, officers, two searchlight helicopters) | Radeon 780M · Medium | 89.7 fps with vsync, 8.5 ms CPU per frame (police AI 0.4 ms), 2 frames over 50 ms, both in the first second as the units arrive | M6 |
 | Police at heat 5, at night | RTX 3050 Laptop · High | 89.5 fps with vsync, 7.9 ms CPU per frame, 3 frames over 50 ms | M6 |
+| Mission 3 escort: following Benny's van through the docks (scripted ride-along, three 60 s runs) | Radeon 780M · Medium | 89.8–90.0 fps with vsync, 6.4–7.7 ms CPU per frame (26 cars, 38 pedestrians); the mission systems take 0.09 ms. The first run, straight after a build, read 60 fps at 16 ms CPU (mission systems 0.17 ms) and did not happen again | M7 |
 
 ## Known limitations
 
@@ -356,6 +389,10 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
 - No shooting from vehicles yet, and tyres cannot be shot out (spike strips burst them).
 - Police helicopters are AI only and cannot be shot down. Fresh Coat is a marked bay on the street rather than a garage,
   and stations and hospitals are respawn points without buildings or map blips until M10.
+- Story progress is not saved yet: a reload starts again at Mission 1 (`mission unlock` opens all three). Dialogue
+  is subtitles only, with no cutscene camera; voices come with M9.
+- Mission drivers ignore traffic lights and never overtake. They brake for whatever is in front of them, so they queue
+  behind traffic stopped at a light.
 - The pause menu is mouse-driven. A gamepad opens and closes it, but cannot navigate the controls page yet (M10).
 - City generation is verified identical in Chrome and Node. Other browser engines may differ in rare details for the
   same seed.

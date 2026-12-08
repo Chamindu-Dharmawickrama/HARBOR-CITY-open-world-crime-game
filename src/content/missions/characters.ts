@@ -1,0 +1,70 @@
+import type { StoryCharacterDef } from '../../missions/mission-def';
+
+/** The people of the story. Looks use the procedural character rig (colours are 0xRRGGBB). */
+export const STORY_CHARACTERS: readonly StoryCharacterDef[] = [
+  { id: 'cass', name: 'Cass', colour: '#ffb547', look: null },
+  {
+    id: 'dez',
+    name: 'Dez',
+    colour: '#7fd1c7',
+    look: {
+      body: { height: 1.86, build: 0.92 },
+      skin: 0x7d4e32,
+      hair: 0x1b1410,
+      hairStyle: 'cap',
+      top: 0x2d5a3c,
+      topStyle: 'jacket',
+      bottom: 0x23262e,
+      bottomStyle: 'trousers',
+      shoes: 0xe6e6e6,
+    },
+  },
+  {
+    id: 'marla',
+    name: 'Marla Voss',
+    colour: '#e58c6b',
+    look: {
+      body: { height: 1.7, build: 1.05 },
+      skin: 0xe0ac84,
+      hair: 0x8c8c8c,
+      hairStyle: 'long',
+      top: 0x6b2f3f,
+      topStyle: 'jacket',
+      bottom: 0x3d4a5e,
+      bottomStyle: 'trousers',
+      shoes: 0x4a3122,
+    },
+  },
+  {
+    id: 'nico',
+    name: 'Nico Pell',
+    colour: '#b8a6e0',
+    look: {
+      body: { height: 1.74, build: 0.86 },
+      skin: 0xf1c8a8,
+      hair: 0xa77b44,
+      hairStyle: 'short',
+      top: 0xd9d4c7,
+      topStyle: 'longsleeve',
+      bottom: 0x5a4a36,
+      bottomStyle: 'trousers',
+      shoes: 0x4a3122,
+    },
+  },
+  {
+    id: 'benny',
+    name: 'Benny',
+    colour: '#9fc56a',
+    look: {
+      body: { height: 1.82, build: 1.24 },
+      skin: 0xa66d48,
+      hair: 0x3b2516,
+      hairStyle: 'bald',
+      top: 0xc48a2c,
+      topStyle: 'jacket',
+      bottom: 0x2e3b2c,
+      bottomStyle: 'trousers',
+      shoes: 0x141414,
+    },
+  },
+];

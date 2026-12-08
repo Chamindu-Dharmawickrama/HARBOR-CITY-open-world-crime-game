@@ -44,6 +44,9 @@ export class ParkedVehicles {
   private readonly bySpot = new Map<number, VehicleInstance>();
   /** Spots whose car was taken: left empty until the player has gone away. */
   private readonly vacated = new Set<number>();
+  /** Spots kept empty for a mission (see `reserve`), by reservation key. */
+  private readonly reserved = new Map<string, number[]>();
+  private readonly reservedSpots = new Set<number>();
   private readonly hit = createRayHit();
   private readonly candidates: { spot: ParkingSpot; d2: number }[] = [];
   private initialFill = true;
@@ -104,6 +107,44 @@ export class ParkedVehicles {
     };
   }
 
+  /**
+   * Keeps the spots within `radius` of (x, z) empty under `key` (a mission parks its own car
+   * there): parked cars already on them are removed, none are spawned until `release(key)`.
+   */
+  reserve(key: string, x: number, z: number, radius: number): void {
+    this.release(key);
+    const list: number[] = [];
+    const r2 = radius * radius;
+    for (let cx = Math.floor((x - radius) / CELL); cx <= Math.floor((x + radius) / CELL); cx++) {
+      for (let cz = Math.floor((z - radius) / CELL); cz <= Math.floor((z + radius) / CELL); cz++) {
+        for (const s of this.grid.get(`${cx},${cz}`) ?? []) {
+          if ((s.x - x) ** 2 + (s.z - z) ** 2 > r2) continue;
+          list.push(s.index);
+          this.reservedSpots.add(s.index);
+          const v = this.bySpot.get(s.index);
+          if (!v || v.driver === 'player') continue;
+          this.bySpot.delete(s.index);
+          if (v.occupant) {
+            this.npcs.remove(v.occupant);
+            v.occupant = null;
+          }
+          this.vehicles.remove(v);
+        }
+      }
+    }
+    this.reserved.set(key, list);
+  }
+
+  /** Ends a reservation made with `reserve`. */
+  release(key: string): void {
+    const list = this.reserved.get(key);
+    if (!list) return;
+    this.reserved.delete(key);
+    for (const index of list) this.reservedSpots.delete(index);
+    // Another reservation may still hold some of these spots.
+    for (const other of this.reserved.values()) for (const index of other) this.reservedSpots.add(index);
+  }
+
   /** Call every frame with the streaming centre; does the work a few times a second. */
   update(x: number, z: number, dt: number): void {
     this.timer -= dt;
@@ -116,8 +157,8 @@ export class ParkedVehicles {
   private despawnFar(x: number, z: number): void {
     const far2 = this.options.despawnRadius ** 2;
     for (const v of [...this.vehicles.vehicles]) {
-      // Traffic manages its own vehicles.
-      if (v.driver === 'player' || v.owner === 'traffic') continue;
+      // Traffic and missions manage their own vehicles.
+      if (v.driver === 'player' || v.owner === 'traffic' || v.owner === 'mission') continue;
       const t = v.sim.body.translation();
       const d2 = (t.x - x) ** 2 + (t.z - z) ** 2;
       const limit = v.persistent ? far2 * 4 : far2;
@@ -155,7 +196,8 @@ export class ParkedVehicles {
         const cell = this.grid.get(`${cx},${cz}`);
         if (!cell) continue;
         for (const s of cell) {
-          if (this.bySpot.has(s.index) || this.vacated.has(s.index)) continue;
+          if (this.bySpot.has(s.index) || this.vacated.has(s.index) || this.reservedSpots.has(s.index))
+            continue;
           const d2 = (s.x - x) ** 2 + (s.z - z) ** 2;
           if (d2 > r * r) continue;
           if (!this.initialFill && d2 < minSpawnDistance * minSpawnDistance) continue;

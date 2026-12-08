@@ -34,7 +34,7 @@ import { BenchRecorder, type BenchResult } from './bench';
 import { registerCoreCommands } from './dev-commands';
 import type { UrlParams } from './url-params';
 
-export const GAME_VERSION = '0.5.0-m5';
+export const GAME_VERSION = '0.7.0-m7';
 /** The in-game clock starts mid-morning. */
 export const START_HOUR = 10;
 

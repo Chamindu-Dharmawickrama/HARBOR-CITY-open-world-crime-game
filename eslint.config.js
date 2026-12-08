@@ -18,6 +18,8 @@ export default defineConfig(
       'playwright-report/**',
       'bench-results/**',
       'coverage/**',
+      // Editor-tool runtime files (gitignored by the tool itself), not project source.
+      '.github/modernize/**',
     ],
   },
   js.configs.recommended,
