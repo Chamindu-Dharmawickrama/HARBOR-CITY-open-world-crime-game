@@ -37,7 +37,7 @@ varying vec4 vColor;
 #include <fog_pars_fragment>
 void main() {
   float d = length(gl_PointCoord - 0.5);
-  float a = vColor.a * smoothstep(0.5, 0.1, d);
+  float a = vColor.a * (1.0 - smoothstep(0.1, 0.5, d));
   if (a < 0.003) discard;
   gl_FragColor = vec4(vColor.rgb, a);
   #include <fog_fragment>

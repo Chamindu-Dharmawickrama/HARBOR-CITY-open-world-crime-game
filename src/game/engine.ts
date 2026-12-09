@@ -34,7 +34,7 @@ import { BenchRecorder, type BenchResult } from './bench';
 import { registerCoreCommands } from './dev-commands';
 import type { UrlParams } from './url-params';
 
-export const GAME_VERSION = '0.7.0-m7';
+export const GAME_VERSION = '0.8.0-m8';
 /** The in-game clock starts mid-morning. */
 export const START_HOUR = 10;
 
@@ -106,7 +106,7 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
   const profiler = new Profiler();
   const scheduler = new Scheduler(profiler);
   const clock = new SimClock(FIXED_STEP_SECONDS);
-  const timeOfDay = new TimeOfDay(START_HOUR);
+  const timeOfDay = new TimeOfDay(params.time ?? START_HOUR);
   const flyCamera = new FreeFlyCamera(gfx.camera, input);
   const physicsLines = new PhysicsDebugDraw(physics, gfx.scene);
   const benchMode = params.bench !== null;
@@ -120,7 +120,7 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     .addRender(createInstanceSyncSystem(world))
     .addRender(flyCamera)
     .addRender(physicsLines)
-    .addRender({ name: 'render', phase: 'render', renderUpdate: () => gfx.render() });
+    .addRender({ name: 'render', phase: 'render', renderUpdate: (ctx) => gfx.render(ctx.frameSeconds) });
 
   const frameTimes = new RingBuffer(120);
   const cpuTimes = new RingBuffer(120);
@@ -265,6 +265,7 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
   bus.on('settings:qualityChanged', ({ preset }) => {
     if (!isQualityPresetName(preset)) return;
     gfx.applyQuality(getQuality(preset));
+    // Height fog keeps its edge at the draw distance (`far`).
     if (gfx.scene.fog instanceof THREE.Fog) gfx.scene.fog.far = gfx.settings.drawDistance;
   });
 

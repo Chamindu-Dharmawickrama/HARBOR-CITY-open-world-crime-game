@@ -10,6 +10,8 @@
  *          --gpu=default|low-power|high-performance · --width/--height (default 1920x1080)
  *          --no-build · --headless (software fallback; numbers are not representative)
  *          --vsync (normal presentation at the display rate; checks real-world hitching)
+ *          --time=HH:MM (start time of day) · --weather=clear|overcast|rain|storm|fog (pinned;
+ *          benchmarks default to clear skies)
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -30,6 +32,8 @@ function parseArgs(argv) {
     build: true,
     headless: false,
     vsync: false,
+    time: null,
+    weather: null,
   };
   for (const arg of argv) {
     const [key, value] = arg.replace(/^--/, '').split('=');
@@ -41,6 +45,8 @@ function parseArgs(argv) {
     else if (key === 'no-build') options.build = false;
     else if (key === 'headless') options.headless = true;
     else if (key === 'vsync') options.vsync = true;
+    else if (key === 'time' && value) options.time = value;
+    else if (key === 'weather' && value) options.weather = value;
     else throw new Error(`Unknown option ${arg}`);
   }
   return options;
@@ -118,7 +124,10 @@ async function main() {
         page.on('console', (message) => {
           if (message.type() === 'error') errors.push(message.text());
         });
-        const query = `bench=${options.scenario}&preset=${preset}&gpu=${options.gpu}`;
+        const query =
+          `bench=${options.scenario}&preset=${preset}&gpu=${options.gpu}` +
+          (options.time ? `&time=${encodeURIComponent(options.time)}` : '') +
+          (options.weather ? `&weather=${options.weather}` : '');
         await page.goto(`${BASE_URL}/?${query}`);
         await page.waitForFunction(() => window.__HARBOR__?.bench.done === true, undefined, {
           timeout: 180_000,
@@ -159,7 +168,8 @@ async function main() {
   const pacing = options.vsync
     ? 'vsync'
     : 'uncapped (vsync off; D3D present-queue stalls can appear as >50 ms frames)';
-  console.log(`\nScenario ${options.scenario} · ${pacing} · ${machine.cpu}`);
+  const sky = [options.time, options.weather].filter(Boolean).join(' ');
+  console.log(`\nScenario ${options.scenario}${sky ? ` (${sky})` : ''} · ${pacing} · ${machine.cpu}`);
   console.log(`GPU: ${results[0]?.gpu ?? 'n/a'}`);
   console.log('preset     fps  avg ms  p95 ms  p99 ms  cpu ms  draws  ktris  heapMB/s  >50ms  resolution');
   for (const r of results) console.log(formatRow(r));

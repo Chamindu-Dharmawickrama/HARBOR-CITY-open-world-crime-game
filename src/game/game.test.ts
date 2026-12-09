@@ -12,6 +12,8 @@ describe('parseUrlParams', () => {
       bench: null,
       gpu: 'default',
       scene: 'city',
+      time: null,
+      weather: null,
     });
   });
 
@@ -38,6 +40,13 @@ describe('parseUrlParams', () => {
     expect(p.bench).toBeNull();
     expect(parseUrlParams('?scene=playground').scene).toBe('playground');
     expect(parseUrlParams('?scene=moon').scene).toBe('city');
+  });
+
+  it('parses the start time and pinned weather', () => {
+    const p = parseUrlParams('?time=19:30&weather=Rain');
+    expect(p.time).toBeCloseTo(19.5);
+    expect(p.weather).toBe('rain');
+    expect(parseUrlParams('?time=25:00&weather=snow')).toMatchObject({ time: null, weather: null });
   });
 });
 

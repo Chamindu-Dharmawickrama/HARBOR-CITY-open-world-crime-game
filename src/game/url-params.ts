@@ -1,4 +1,6 @@
 import { seedFrom } from '../core/rng';
+import { parseHours } from '../core/time-of-day';
+import { isWeatherKind, type WeatherKind } from '../core/weather';
 import type { GpuPreference } from '../rendering/game-renderer';
 import { isQualityPresetName, type QualityPresetName } from '../rendering/quality';
 
@@ -16,6 +18,10 @@ export interface UrlParams {
   gpu: GpuPreference;
   /** Which scene to load: the streamed city (default) or the M0 physics playground. */
   scene: 'city' | 'playground';
+  /** Start time of day (hours), or null for the default. */
+  time: number | null;
+  /** Pinned weather (holds the cycle), or null for the normal cycle. */
+  weather: WeatherKind | null;
 }
 
 function flag(params: URLSearchParams, name: string): boolean {
@@ -30,6 +36,8 @@ export function parseUrlParams(search: string): UrlParams {
   const seedRaw = params.get('seed');
   const gpuRaw = params.get('gpu');
   const bench = params.get('bench');
+  const timeRaw = params.get('time');
+  const weatherRaw = (params.get('weather') ?? '').toLowerCase();
   return {
     debug: flag(params, 'debug'),
     test: flag(params, 'test'),
@@ -41,5 +49,7 @@ export function parseUrlParams(search: string): UrlParams {
     bench: bench === null || bench === '' ? null : bench,
     gpu: gpuRaw === 'low-power' || gpuRaw === 'high-performance' ? gpuRaw : 'default',
     scene: params.get('scene') === 'playground' ? 'playground' : 'city',
+    time: timeRaw === null ? null : parseHours(timeRaw),
+    weather: isWeatherKind(weatherRaw) ? weatherRaw : null,
   };
 }

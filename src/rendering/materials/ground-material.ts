@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { GLSL_NOISE, type SharedMaterialUniforms } from './glsl';
+import {
+  bindWeatherUniforms,
+  GLSL_NOISE,
+  GLSL_WEATHER,
+  LAMP_GLSL_COLOR,
+  type SharedMaterialUniforms,
+} from './glsl';
 
 /**
  * Procedural ground material: one draw call renders terrain, roads (with lane markings,
@@ -8,12 +14,17 @@ import { GLSL_NOISE, type SharedMaterialUniforms } from './glsl';
  *
  * Road ribbons: aUv = (lateral offset m, distance along m); aData = (1, lanes/dir, flags, length)
  * where flags = startCrosswalk + 2·endCrosswalk + 4·classCode + 32·round(halfWidth·4).
+ *
+ * Weather: wet surfaces darken and turn glossy (paving more than grass), flat paving collects
+ * puddles (the shared hc_puddle mask) that ripple in the rain; at night the baked lamp map lights
+ * the ground under the street lamps.
  */
 export function createGroundMaterial(shared: SharedMaterialUniforms): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uNight'] = shared.uNight;
     shader.uniforms['uTime'] = shared.uTime;
+    bindWeatherUniforms(shader.uniforms, shared);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -47,6 +58,7 @@ varying vec2 vGUv;
 varying vec3 vGWorld;
 varying float vGUp;
 ${GLSL_NOISE}
+${GLSL_WEATHER}
 vec3 hc_ground(out float rough, out float metal, out vec3 emissiveOut) {
   rough = 0.9;
   metal = 0.0;
@@ -166,7 +178,33 @@ vec3 hc_ground(out float rough, out float metal, out vec3 emissiveOut) {
 float hcRough;
 float hcMetal;
 vec3 hcEmissive;
-diffuseColor.rgb *= hc_ground(hcRough, hcMetal, hcEmissive);`,
+diffuseColor.rgb *= hc_ground(hcRough, hcMetal, hcEmissive);
+float hcPud = 0.0;
+{
+  int hs = int(vSurface + 0.5);
+  float hcFlat = smoothstep(0.85, 0.97, vGUp);
+  if (uWet > 0.001 && hs != 7) {
+    float soak = hs == 0 ? 0.55 : (hs == 4 ? 0.7 : 1.0);
+    diffuseColor.rgb *= 1.0 - 0.4 * uWet * soak;
+    hcRough = mix(hcRough, hs == 0 ? 0.55 : 0.2, uWet * soak);
+    if (hs == 1 || hs == 2 || hs == 3 || hs == 6 || hs == 9) {
+      hcPud = hc_puddle(vGWorld.xz, uPuddles) * hcFlat;
+      diffuseColor.rgb *= 1.0 - 0.35 * hcPud;
+      hcRough = mix(hcRough, 0.02, hcPud);
+    }
+  }
+  if (uNight > 0.001 && hs != 7) {
+    hcEmissive += diffuseColor.rgb * ${LAMP_GLSL_COLOR} * hc_lamp(vGWorld.xz) * uNight * 2.4 * (0.3 + 0.7 * hcFlat);
+  }
+}`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+if (hcPud > 0.05 && uRain > 0.01) {
+  vec2 hcR = hc_ripple(vGWorld.xz, uTime) * uRain * hcPud * 0.5;
+  normal = normalize(normal + (viewMatrix * vec4(hcR.x, 0.0, hcR.y, 0.0)).xyz);
+}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -184,6 +222,6 @@ metalnessFactor = hcMetal;`,
 totalEmissiveRadiance += hcEmissive;`,
       );
   };
-  material.customProgramCacheKey = () => 'hc-ground-v1';
+  material.customProgramCacheKey = () => 'hc-ground-v2';
   return material;
 }

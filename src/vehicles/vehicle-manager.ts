@@ -1,4 +1,5 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
+import { Headlights } from '../rendering/effects/headlights';
 import type { NpcCharacter } from '../characters/npc/npc-character';
 import type { Entity } from '../ecs/entity';
 import type { FixedSystem, RenderContext, RenderSystem } from '../ecs/scheduler';
@@ -72,6 +73,12 @@ export interface SpawnOptions {
 }
 
 const pose: PoseOut = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+const lampPose = new THREE.Matrix4();
+const lampPos = new THREE.Vector3();
+const lampRot = new THREE.Quaternion();
+const lampScale = new THREE.Vector3(1, 1, 1);
+/** Headlight beams are drawn for running vehicles within this distance of the camera (m). */
+const BEAM_RANGE = 120;
 
 /** Creates, steps, renders and removes vehicles. */
 export class VehicleManager {
@@ -81,6 +88,10 @@ export class VehicleManager {
   private readonly transforms: TransformStore;
   private nextId = 1;
   private barPhase = 0;
+  /** How dark it is (0 day … 1 night): head lamps brighten and throw beams. */
+  night = 0;
+  private headlights: Headlights | null = null;
+  private viewer: THREE.Object3D | null = null;
   readonly listeners: {
     spawned: ((v: VehicleInstance) => void)[];
     removed: ((v: VehicleInstance) => void)[];
@@ -169,6 +180,16 @@ export class VehicleManager {
     v.sim.dispose();
   }
 
+  /** Draws headlight beams and road pools at night, for vehicles near `viewer` (the camera). */
+  enableHeadlights(viewer: THREE.Object3D): Headlights {
+    if (!this.headlights) {
+      this.headlights = new Headlights();
+      this.scene.add(this.headlights.cones, this.headlights.pools);
+    }
+    this.viewer = viewer;
+    return this.headlights;
+  }
+
   /** Repaints a vehicle (and knocks the dents out). */
   repaint(v: VehicleInstance, colour: number): void {
     if (v.wrecked) return;
@@ -255,6 +276,9 @@ export class VehicleManager {
       phase: 'interpolate',
       renderUpdate: (ctx: RenderContext): void => {
         this.barPhase = (this.barPhase + ctx.frameSeconds * 2.2) % 1;
+        const beams = this.headlights !== null && this.viewer !== null && this.night > 0.05;
+        const head = 0.35 + 0.65 * this.night;
+        if (beams) this.headlights!.begin();
         for (const v of this.vehicles) {
           interpolatePose(this.transforms, v.entity, ctx.alpha, pose);
           v.view.setTransform(pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw);
@@ -265,8 +289,9 @@ export class VehicleManager {
           v.view.update(ctx.frameSeconds);
           const t = v.sim.telemetry;
           const driven = v.driver !== 'none' && v.sim.engineOn;
+          if (beams && v.sim.engineOn && !v.wrecked && v.def.kind !== 'boat') this.addBeams(v);
           v.view.setLights(
-            v.sim.engineOn ? 0.35 : 0,
+            v.sim.engineOn ? head : 0,
             driven && t.gear >= 0 && v.sim.controls.brake > 0.1 && t.forwardSpeed > 0.3,
             driven && t.gear < 0,
             v.onFire || v.hazard || v.indicator < 0,
@@ -275,11 +300,29 @@ export class VehicleManager {
             this.barPhase,
           );
         }
+        if (this.headlights) this.headlights.end(beams ? this.night : 0);
       },
     };
   }
 
+  private addBeams(v: VehicleInstance): void {
+    const viewer = this.viewer!.position;
+    const dx = pose.x - viewer.x;
+    const dz = pose.z - viewer.z;
+    if (dx * dx + dz * dz > BEAM_RANGE * BEAM_RANGE) return;
+    lampPos.set(pose.x, pose.y, pose.z);
+    lampRot.set(pose.qx, pose.qy, pose.qz, pose.qw);
+    lampPose.compose(lampPos, lampRot, lampScale);
+    const d = v.def;
+    this.headlights!.add(lampPose, d.length, d.width, d.clearance + 0.42, d.kind === 'bike');
+  }
+
   dispose(): void {
     while (this.vehicles.length > 0) this.remove(this.vehicles[0]);
+    if (this.headlights) {
+      this.scene.remove(this.headlights.cones, this.headlights.pools);
+      this.headlights.dispose();
+      this.headlights = null;
+    }
   }
 }

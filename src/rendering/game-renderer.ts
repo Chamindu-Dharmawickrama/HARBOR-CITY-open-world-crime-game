@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { installHeightFog } from './environment/height-fog';
+import { PostPipeline } from './post/post-pipeline';
 import { effectivePixelRatio, type QualitySettings } from './quality';
 
 export type GpuPreference = 'default' | 'low-power' | 'high-performance';
@@ -23,7 +25,10 @@ export interface ColorProbe {
 const PROBE_WIDTH = 64;
 const PROBE_HEIGHT = 36;
 
-/** Owns the WebGL renderer, the main scene and the main camera. */
+/**
+ * Owns the WebGL renderer, the main scene, the main camera and the post pipeline (every frame is
+ * rendered into HDR targets, then ambient occlusion, bloom, tone mapping and SMAA).
+ */
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -33,6 +38,7 @@ export class GameRenderer {
   private cssWidth = 1;
   private cssHeight = 1;
   private probeTarget: THREE.WebGLRenderTarget | null = null;
+  readonly post: PostPipeline;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -40,14 +46,18 @@ export class GameRenderer {
     gpu: GpuPreference,
   ) {
     this.quality = quality;
+    // Before anything compiles: every fogged material gets the height fog.
+    installHeightFog();
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: quality.antialias,
+      // The canvas only receives the final post-processed image: anti-aliasing is SMAA.
+      antialias: false,
       powerPreference: gpu,
       stencil: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.AgXToneMapping;
+    // AgX tone mapping runs in the post pipeline; the exposure below still applies there.
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.renderer.shadowMap.enabled = quality.shadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -55,6 +65,7 @@ export class GameRenderer {
     this.renderer.info.autoReset = false;
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, quality.drawDistance);
     this.gpuName = detectGpuName(this.renderer.getContext());
+    this.post = new PostPipeline(this.renderer, this.scene, this.camera, quality);
   }
 
   get settings(): QualitySettings {
@@ -67,6 +78,7 @@ export class GameRenderer {
     this.renderer.shadowMap.enabled = quality.shadows;
     this.camera.far = quality.drawDistance;
     this.camera.updateProjectionMatrix();
+    this.post.configure(quality);
     if (shadowsChanged) {
       this.scene.traverse((object) => {
         const material = (object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
@@ -84,6 +96,7 @@ export class GameRenderer {
     this.renderer.setSize(this.cssWidth, this.cssHeight, false);
     this.camera.aspect = this.cssWidth / this.cssHeight;
     this.camera.updateProjectionMatrix();
+    this.post.setSize(this.cssWidth, this.cssHeight);
   }
 
   get drawingBufferSize(): { width: number; height: number; pixelRatio: number } {
@@ -95,8 +108,8 @@ export class GameRenderer {
     this.renderer.info.reset();
   }
 
-  render(): void {
-    this.renderer.render(this.scene, this.camera);
+  render(dt?: number): void {
+    this.post.render(dt ?? 1 / 60);
   }
 
   stats(out: RenderStats): RenderStats {
@@ -124,6 +137,7 @@ export class GameRenderer {
 
   dispose(): void {
     this.probeTarget?.dispose();
+    this.post.dispose();
     this.renderer.dispose();
   }
 }

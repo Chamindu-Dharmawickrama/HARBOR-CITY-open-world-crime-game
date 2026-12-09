@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PropType } from '../gen/types';
+import type { SharedMaterialUniforms } from '../../rendering/materials/glsl';
 
 /** Emissive channel values: 0 none, 1 lit at night (2 = always lit is understood by the material). */
 const NIGHT = 1;
@@ -9,6 +10,8 @@ interface Part {
   geometry: THREE.BufferGeometry;
   color: number;
   emissive?: number;
+  /** How much the wind moves it (foliage 1, trunks a little; scaled by height in the shader). */
+  sway?: number;
 }
 
 function paint(part: Part): THREE.BufferGeometry {
@@ -20,9 +23,11 @@ function paint(part: Part): THREE.BufferGeometry {
   const color = new THREE.Color(part.color);
   const colors = new Float32Array(count * 3);
   const emissive = new Float32Array(count).fill(part.emissive ?? 0);
+  const sway = new Float32Array(count).fill(part.sway ?? 0);
   for (let i = 0; i < count; i++) colors.set([color.r, color.g, color.b], i * 3);
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   g.setAttribute('aEmissive', new THREE.BufferAttribute(emissive, 1));
+  g.setAttribute('aSway', new THREE.BufferAttribute(sway, 1));
   g.deleteAttribute('uv');
   return g;
 }
@@ -117,21 +122,23 @@ function tree(variant: number): THREE.BufferGeometry {
   const bark = 0x4a3726;
   if (variant === 1) {
     return assemble([
-      { geometry: cyl(0.14, 0.2, 2.2, 0, 1.1, 0), color: bark },
-      { geometry: new THREE.ConeGeometry(2.0, 4.2, 9).translate(0, 4.0, 0), color: 0x2a4d2c },
-      { geometry: new THREE.ConeGeometry(1.5, 3.2, 9).translate(0, 5.8, 0), color: 0x2f5531 },
+      { geometry: cyl(0.14, 0.2, 2.2, 0, 1.1, 0), color: bark, sway: 0.3 },
+      { geometry: new THREE.ConeGeometry(2.0, 4.2, 9).translate(0, 4.0, 0), color: 0x2a4d2c, sway: 1 },
+      { geometry: new THREE.ConeGeometry(1.5, 3.2, 9).translate(0, 5.8, 0), color: 0x2f5531, sway: 1 },
     ]);
   }
   const canopy = variant === 2 ? 1.7 : 2.5;
   return assemble([
-    { geometry: cyl(0.15, 0.22, 3.2, 0, 1.6, 0), color: bark },
+    { geometry: cyl(0.15, 0.22, 3.2, 0, 1.6, 0), color: bark, sway: 0.3 },
     {
       geometry: new THREE.IcosahedronGeometry(canopy, 1).translate(0, 3.0 + canopy, 0),
       color: variant === 2 ? 0x4b7a34 : 0x3d6b2f,
+      sway: 1,
     },
     {
       geometry: new THREE.IcosahedronGeometry(canopy * 0.7, 1).translate(canopy * 0.45, 2.6 + canopy, 0.3),
       color: 0x467536,
+      sway: 1,
     },
   ]);
 }
@@ -238,16 +245,55 @@ export const PROP_PHYSICS: Partial<Record<PropType, PropPhysicsSpec>> = {
   bollard: { half: [0.18, 0.3, 0.18], centerY: 0.3, knockForce: Infinity, mass: 0 },
 };
 
-/** Prop material: vertex colours + an emissive channel lit at night (or always for signals). */
-export function createPropMaterial(uNight: { value: number }): THREE.MeshStandardMaterial {
+/**
+ * Prop material: vertex colours + an emissive channel lit at night (or always for signals);
+ * foliage sways with the wind (gusting, a phase per tree), and everything turns glossier when wet.
+ */
+export function createPropMaterial(shared: SharedMaterialUniforms): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms['uNight'] = uNight;
+    shader.uniforms['uNight'] = shared.uNight;
+    shader.uniforms['uTime'] = shared.uTime;
+    shader.uniforms['uWind'] = shared.uWind;
+    shader.uniforms['uWet'] = shared.uWet;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aEmissive;\nvarying float vEmissive;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmissive = aEmissive;');
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute float aEmissive;
+attribute float aSway;
+uniform float uTime;
+uniform vec2 uWind;
+varying float vEmissive;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vEmissive = aEmissive;
+if (aSway > 0.0) {
+  #ifdef USE_BATCHING
+    mat3 hcRot = mat3(batchingMatrix);
+    vec2 hcAt = batchingMatrix[3].xz;
+  #else
+    mat3 hcRot = mat3(1.0);
+    vec2 hcAt = vec2(0.0);
+  #endif
+  // Wind in the prop's own frame; slow gusts and a quicker flutter, phased per tree.
+  vec3 hcWind = transpose(hcRot) * vec3(uWind.x, 0.0, uWind.y);
+  float hcPhase = dot(hcAt, vec2(0.37, 0.21));
+  float hcGust = 0.65 + 0.35 * sin(uTime * 0.9 + hcPhase) + 0.12 * sin(uTime * 4.7 + hcPhase * 3.0);
+  transformed.xz += hcWind.xz * aSway * smoothstep(1.0, 8.0, position.y) * 0.014 * hcGust;
+}`,
+      );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vEmissive;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float uNight;\nuniform float uWet;\nvarying float vEmissive;',
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.3, uWet * 0.6);',
+      )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
@@ -255,6 +301,6 @@ float hcGlow = vEmissive > 1.5 ? 1.6 : vEmissive * uNight * 3.0;
 totalEmissiveRadiance += diffuseColor.rgb * hcGlow;`,
       );
   };
-  material.customProgramCacheKey = () => 'hc-prop-v1';
+  material.customProgramCacheKey = () => 'hc-prop-v2';
   return material;
 }

@@ -1,16 +1,16 @@
 # HARBOR CITY
 
 **An original open-world crime game that runs in the browser.** Explore a procedurally generated harbour city on
-foot, by car, by motorbike and by boat, among AI traffic and crowds of pedestrians, run from the police, and play the
-first story missions. Built with TypeScript, Three.js and
+foot, by car, by motorbike and by boat, by day and by night, in sun, rain, storms and fog, among AI traffic and crowds
+of pedestrians, run from the police, and play the first story missions. Built with TypeScript, Three.js and
 Rapier physics. Every building, vehicle, character and animation is generated in code; the game uses no external art
 or audio assets.
 
 **Built by [Chamindu Dharmawickrama](https://github.com/Chamindu-Dharmawickrama) using Claude Opus 5.5.**
 
-> **🚧 Work in progress: 8 of 13 milestones done (M0–M7).** The city, on-foot movement, driving, traffic,
-> pedestrians, combat and the police are playable, and so are the first three story missions. See
-> [Project status](#project-status).
+> **🚧 Work in progress: 9 of 13 milestones done (M0–M8).** The city, on-foot movement, driving, traffic,
+> pedestrians, combat and the police are playable, and so are the first three story missions, through a full day
+> and night cycle with changing weather. See [Project status](#project-status).
 
 | | |
 |---|---|
@@ -161,13 +161,29 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Missions are plain data. A validator checks every reference, and every test run plays each mission through headless,
   including a retry from every checkpoint.
 
+### Time, weather and lighting
+- A 24-hour clock (one game minute per real second) drives the sun and the moon across the sky, with the moon's phase
+  changing night by night. Dawn and dusk tint the sky; stars come out on clear nights.
+- Five kinds of weather blend into each other over about 45 seconds and change by themselves every few game hours:
+  clear, overcast, rain, storm (with lightning) and fog. Clouds drift with the wind.
+- Rain falls around the camera, tilted by the wind, with splashes on the ground. Streets soak in about a minute, grow
+  puddles with rain rings and dry out over a few minutes; wet surfaces darken and turn glossy.
+- Cascaded sun shadows, ambient occlusion (Medium and High), bloom, AgX tone mapping and SMAA anti-aliasing. On High,
+  wet roads reflect the street in screen space.
+- At night, windows light up (warm and cool, about a quarter of them), shop signs glow, street lamps throw pools of
+  light on the pavement, and cars drive with headlight beams that show more in rain and fog. Under clouds the night
+  sky glows orange with the city's light.
+- Height fog that is thickest near the water and in bad weather; in thick fog the sky disappears too.
+- `?time=HH:MM` and `?weather=<kind>` start the game at a given hour and hold a weather; `time` and `weather` do the
+  same from the console.
+
 ### Engine and tooling
 - Fixed 60 Hz simulation with interpolated rendering, a custom entity-component-system and Rapier physics (WASM).
 - Debug overlay with per-system timings, a developer console, a free-fly camera and a GPU benchmark runner.
 
 ## Project status
 
-_Last updated: 9 December 2026. Milestone M7 is done and M8 is next._
+_Last updated: 9 December 2026. Milestone M8 is done and M9 is next._
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -179,16 +195,15 @@ _Last updated: 9 December 2026. Milestone M7 is done and M8 is next._
 | M5 | Combat, weapons, enemy AI | ✅ Done | 9 weapons, per-bone hitboxes, ragdolls, enemies that take cover, flank and retreat, gamepad lock-on |
 | M6 | Heat (wanted level) and police | ✅ Done | Witnesses, six heat badges, pursuits with PIT and boxing, roadblocks, spike strips, searchlight helicopter, evasion, Fresh Coat, CUFFED / FLATLINED |
 | M7 | Mission framework, missions 1–3 | ✅ Done | Missions as data with a validator, start markers, objectives, subtitles, waypoints, checkpoints and retry; Fresh Off the Ferry, Tailgate, Precious Cargo |
-| M8 | Day/night, weather, lighting, post-processing | 🔜 Next | Sky, rain and fog, wet roads, cascaded shadows, SSAO, bloom, night neon |
-| M9 | Audio and radio | Planned | Procedural engine sounds, gunshots, ambience, three generated-music radio stations |
+| M8 | Day/night, weather, lighting, post-processing | ✅ Done | Sun and moon, five blended weathers, rain and wet roads, cascaded shadows, SSAO, bloom, AgX, SMAA, lit windows, lamp light, headlight beams |
+| M9 | Audio and radio | 🔜 Next | Procedural engine sounds, gunshots, ambience, three generated-music radio stations |
 | M10 | HUD, menus, map, economy, save/load | Planned | Minimap with GPS, full map, shops, safehouses, garages, IndexedDB saves |
 | M11 | Missions 4–10 and side activities | Planned | Rest of the story, taxi, courier, street races, Stashes, Mayhem |
 | M12 | Optimisation, polish, final playtest | Planned | Profile-driven optimisation, bug-bash, final playtest |
 
 **Test counts at M7:** 532 unit and physics integration tests, 49 Playwright end-to-end tests.
 
-**Not in yet:** story missions 4–10 and side activities, sound and voices, day/night lighting and weather visuals, the
-map, shops and saving (story progress is lost on reload). Outside the missions the game is a sandbox: walk, drive,
+**Not in yet:** story missions 4–10 and side activities, sound and voices (thunder is silent for now), the map, shops and saving (story progress is lost on reload). Outside the missions the game is a sandbox: walk, drive,
 fight, run from the police and explore. Weapons come from the missions or the console (`give all`) until shops and
 pickups arrive.
 
@@ -216,6 +231,8 @@ For a production build, run `npm run build` (output in `dist/`) and then `npm ru
 | `?seed=<number or text>` | Generate a different city |
 | `?debug=1` | Show the debug overlay at start |
 | `?scene=playground` | Load the physics playground instead of the city |
+| `?time=HH:MM` | Start at this time of day (default 10:00) |
+| `?weather=clear\|overcast\|rain\|storm\|fog` | Start in this weather and hold it (by default the weather changes by itself) |
 
 ## Controls
 
@@ -284,6 +301,7 @@ Walk into an amber column to start the next mission (you need zero heat). After 
 | Enemy types | `brawler` (bat) `gunman` (pistol) `rifleman` (rifle, grenade) `runner` (SMG, grenade) `enforcer` (shotgun) |
 | Missions | `mission list`, `mission start <id>`, `mission skip` (complete the current objective), `mission pass\|fail\|retry\|quit`, `mission unlock [id\|all]`, `mission tp [place]`, `mission places` |
 | Mission ids | `fresh-off-the-ferry` `tailgate` `precious-cargo` |
+| Time and weather | `time HH:MM [game min/s]` (0 stops the clock), `weather clear\|overcast\|rain\|storm\|fog [seconds]` (0 = at once, wet roads included), `weather auto` (resume the cycle), `weather strike` (lightning) |
 | Heat and police | `heat <0..6>`, `police on\|off\|clear\|hold on\|off`, `crime <id>` (commit a crime where you stand; witnesses decide), `money [n]`, `services` (stations, hospitals, Fresh Coat), `freshcoat [distance] [district]` (line your car up at a bay), `roadblock [distance]`, `spikes [distance]` |
 
 The physics playground (`?scene=playground`) uses the fly camera. Left click throws a box.
@@ -294,13 +312,13 @@ The physics playground (`?scene=playground`) uses the fly camera. Left click thr
 |---|---|
 | Language | TypeScript 6.0 (strict) |
 | Build and dev server | Vite 8 |
-| Rendering | Three.js 0.187, WebGL2 |
+| Rendering | Three.js 0.187, WebGL2; pmndrs postprocessing 6.39 and N8AO 2.1 (ambient occlusion) |
 | Physics | Rapier 0.21 (`@dimforge/rapier3d-compat`, WASM, loaded as its own chunk) |
 | Tests | Vitest 5 (unit and physics integration, Rapier running in Node), Playwright 1.65 (end-to-end) |
 | Code quality | ESLint 10 with typescript-eslint, Prettier, dependency-cruiser |
 | CI | GitHub Actions |
 
-The only runtime dependencies are Three.js and Rapier. Everything else (ECS, vehicle physics, traffic model,
+The only runtime dependencies are Three.js, Rapier, postprocessing and N8AO. Everything else (ECS, vehicle physics, traffic model,
 animation, city generator) is written for this project.
 
 ## Architecture
@@ -310,7 +328,7 @@ src/
 ├── core/        game loop, events, seeded RNG, input, time of day, maths and pools
 ├── ecs/         entity-component-system (generational ids, typed-array stores, cached queries)
 ├── physics/     Rapier world wrapper, collision groups
-├── rendering/   renderer, quality presets, custom materials, cameras
+├── rendering/   renderer, post-processing, sky, weather and light effects, quality presets, materials, cameras
 ├── save/        versioned settings storage
 ├── world/       city generation (pure and deterministic), mesh building, chunk streaming
 ├── characters/  character controller, player, NPCs, animation, ragdolls
@@ -350,7 +368,7 @@ criteria for each milestone.
 | `npm run test` | Vitest unit tests and physics integration tests (Rapier in Node) |
 | `npm run test:e2e` | Production build, then Playwright smoke tests (screenshots in `test-results/screenshots/`) |
 | `npm run ci` | All of the above: the gate every milestone has to pass |
-| `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|traffic\|combat\|police\|playground --vsync`) |
+| `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|traffic\|combat\|police\|playground --vsync --time=HH:MM --weather=<kind>`; benchmarks run in clear weather unless `--weather` is given) |
 
 The end-to-end tests play the game through a virtual input device, the same input path a player uses, with no
 shortcuts. GitHub Actions runs `npm run ci` on every push to `main` and on every pull request.
@@ -381,7 +399,10 @@ Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** o
 The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-working-versions). The main ones today:
 
 - Everything listed under **Not in yet** in [Project status](#project-status).
-- Street lamps glow at night (`night` console command), but they do not light the ground until the M8 lighting pass.
+- Rain falls under bridges and in the tunnel too, and cars and people do not look wet. Street lamp light is baked at
+  load (a knocked-down lamp still lights the ground) and lights only the ground and low walls; headlight pools lie
+  flat on the road. Lightning is a flash without a bolt, and thunder stays silent until M9.
+- Sun shadows reach 110 m (Low), 200 m (Medium) or 320 m (High) from the camera, in two cascades on every preset.
 - Buildings are solid and cannot be destroyed. Interiors (shops, safehouses, mission locations) come with later
   milestones.
 - Combat AI has no navmesh: fighters plan around obstacles near them and stay on their own level (no ladders or

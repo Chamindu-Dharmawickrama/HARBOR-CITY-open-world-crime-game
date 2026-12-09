@@ -15,6 +15,12 @@ describe('quality presets', () => {
     expect(low?.drawDistance).toBeLessThan(medium?.drawDistance ?? 0);
     expect(medium?.drawDistance).toBeLessThan(high?.drawDistance ?? 0);
     expect(low?.shadowMapSize).toBeLessThanOrEqual(medium?.shadowMapSize ?? 0);
+    expect(low?.shadowDistance).toBeLessThan(medium?.shadowDistance ?? 0);
+    expect(medium?.shadowDistance).toBeLessThan(high?.shadowDistance ?? 0);
+    expect([low?.ssao, medium?.ssao, high?.ssao]).toEqual(['off', 'half', 'full']);
+    // Wet-road screen-space reflections are a High-only feature.
+    expect([low?.ssr, medium?.ssr, high?.ssr]).toEqual([false, false, true]);
+    expect(low?.rainDrops).toBeLessThan(high?.rainDrops ?? 0);
     for (const preset of Object.values(QUALITY_PRESETS)) {
       expect(preset.renderScale).toBeGreaterThan(0);
       expect(preset.renderScale).toBeLessThanOrEqual(1);

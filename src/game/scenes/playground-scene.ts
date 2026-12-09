@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { toggleArg } from '../../debug/command-registry';
+import { HeightFog } from '../../rendering/environment/height-fog';
 import type { RenderContext, RenderSystem } from '../../ecs/scheduler';
 import { showControlHint, type Engine } from '../engine';
 import { PhysicsPlayground } from '../physics-playground';
@@ -26,7 +27,8 @@ export function setupPlaygroundScene(engine: Engine): void {
   const { gfx, input, scheduler, commands, probes, bus } = engine;
   const benchMode = engine.params.bench === 'playground';
   gfx.scene.background = new THREE.Color(SKY_COLOR);
-  gfx.scene.fog = new THREE.Fog(SKY_COLOR, 120, gfx.settings.drawDistance);
+  // Light haze toward the edge of the draw distance (sea-level extinction 1/m).
+  gfx.scene.fog = new HeightFog(SKY_COLOR, 0.002, gfx.settings.drawDistance);
   const playground = new PhysicsPlayground(
     engine.world,
     engine.physics,

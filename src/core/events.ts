@@ -98,6 +98,12 @@ export interface GameEvents {
   'mission:abandoned': { mission: string };
   /** A subtitle line started (speaker is a character id; the M9 babble voice listens). */
   'dialogue:line': { speaker: string; text: string; seconds: number };
+  /** The weather started turning into another kind (`seconds` of transition). */
+  'weather:changed': { from: string; to: string; seconds: number };
+  /** Lightning struck at (x, z), `distance` m from the listener. */
+  'weather:lightning': { x: number; z: number; distance: number };
+  /** The thunder of a strike reaches the listener (emitted after distance / 343 s). */
+  'weather:thunder': { distance: number };
   'menu:opened': { menu: string };
   'menu:closed': { menu: string };
 }

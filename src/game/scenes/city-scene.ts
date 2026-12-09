@@ -5,7 +5,6 @@ import type { RenderContext, RenderSystem } from '../../ecs/scheduler';
 import { GROUPS_STATIC_WORLD } from '../../physics/collision-groups';
 import { createRayHit } from '../../physics/physics-world';
 import { createBuildingMaterial } from '../../rendering/materials/building-material';
-import { createSharedUniforms } from '../../rendering/materials/glsl';
 import { createGroundMaterial } from '../../rendering/materials/ground-material';
 import {
   createWaterMaterial,
@@ -13,7 +12,6 @@ import {
   type WaterHole,
 } from '../../rendering/materials/water-material';
 import { OcclusionCuller } from '../../rendering/occlusion/occlusion-culler';
-import { SkyDome } from '../../rendering/sky';
 import { generateCity, layoutHash, layoutStageHashes } from '../../world/gen/city-layout';
 import { minAreaRect, area as polygonArea } from '../../world/gen/geometry2d';
 import type { CityDef } from '../../world/gen/types';
@@ -37,6 +35,7 @@ import { setupCombat } from './combat-setup';
 import { setupEnemies } from './enemy-setup';
 import { setupPolice } from './police-setup';
 import { setupMissions } from './mission-setup';
+import { setupEnvironment } from './environment-setup';
 import { createCombatBench } from './combat-bench';
 import { createPoliceBench } from './police-bench';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
@@ -47,10 +46,8 @@ const SPAWN_NEAR = { x: 560, z: 430 };
 /** The developer obstacle course is placed in open water nearest this point (by the docks). */
 const COURSE_NEAR = { x: -930, z: 760 };
 
-const FOG_COLOR = 0xc3d6e4;
 /** GPU upload volume per frame while streaming (keeps the command buffer from stalling). */
 const UPLOAD_BYTES_PER_FRAME = 768 * 1024;
-const SUN_DIRECTION = new THREE.Vector3(0.45, 0.78, 0.32).normalize();
 
 interface Occluder {
   cx: number;
@@ -80,24 +77,16 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   const hash = layoutHash(layout);
 
   // ---- environment -------------------------------------------------------------------------
-  const shared = createSharedUniforms();
-  const sky = new SkyDome();
-  sky.setSunDirection(SUN_DIRECTION);
-  gfx.scene.add(sky.mesh);
-  gfx.scene.background = new THREE.Color(FOG_COLOR);
-  gfx.scene.environment = sky.environment(gfx.renderer);
-  gfx.scene.environmentIntensity = 0.55;
-  gfx.scene.fog = new THREE.Fog(FOG_COLOR, gfx.settings.drawDistance * 0.45, gfx.settings.drawDistance);
-  gfx.renderer.toneMappingExposure = 0.9;
   gfx.camera.near = ORBIT.near;
   gfx.camera.updateProjectionMatrix();
-  gfx.scene.add(new THREE.HemisphereLight(0xd6e6ff, 0x6b6255, 0.6));
-  const sun = new THREE.DirectionalLight(0xfff0d8, 2.5);
-  sun.castShadow = gfx.settings.shadows;
-  sun.shadow.mapSize.setScalar(gfx.settings.shadowMapSize);
-  sun.shadow.bias = -0.0003;
-  sun.shadow.normalBias = 0.04;
-  gfx.scene.add(sun, sun.target);
+  // Benchmarks default to clear skies (comparable runs); a ?weather= pins any kind.
+  const environment = setupEnvironment(
+    engine,
+    layout.props.filter((p) => p.type === 'lamp'),
+    city.bounds,
+    params.weather ?? 'clear',
+  );
+  const shared = environment.shared;
 
   const holes: WaterHole[] = layout.holes.map((h) => {
     const box = minAreaRect(h.polygon);
@@ -124,7 +113,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
 
   const groundMaterial = createGroundMaterial(shared);
   const buildingMaterial = createBuildingMaterial(shared);
-  const propMaterial = createPropMaterial(shared.uNight);
+  const propMaterial = createPropMaterial(shared);
 
   // ---- workers & landmarks -------------------------------------------------------------------
   engine.loading.setStatus('Starting world workers…');
@@ -202,26 +191,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     name: 'cityWorld',
     phase: 'ui',
     renderUpdate(ctx: RenderContext): void {
-      shared.uTime.value += ctx.frameSeconds;
-      sky.follow(camera);
-      // Sun shadow frustum follows the camera, snapped to shadow texels to avoid shimmering.
-      const extent = gfx.settings.shadowExtent;
       camera.getWorldDirection(forward);
-      const texel = (extent * 2) / gfx.settings.shadowMapSize;
-      const fx = Math.round((camera.position.x + forward.x * extent * 0.5) / texel) * texel;
-      const fz = Math.round((camera.position.z + forward.z * extent * 0.5) / texel) * texel;
-      sun.target.position.set(fx, 0, fz);
-      sun.position.set(fx + SUN_DIRECTION.x * 400, SUN_DIRECTION.y * 400, fz + SUN_DIRECTION.z * 400);
-      const sc = sun.shadow.camera;
-      if (sc.right !== extent) {
-        sc.left = -extent;
-        sc.right = extent;
-        sc.top = extent;
-        sc.bottom = -extent;
-        sc.near = 10;
-        sc.far = 900;
-        sc.updateProjectionMatrix();
-      }
       streamer.update(camera.position.x, camera.position.z, 3, UPLOAD_BYTES_PER_FRAME);
       propTimer += ctx.frameSeconds;
       if (propTimer > 0.4 || lastPropUpdate.distanceToSquared(camera.position) > 64) {
@@ -271,6 +241,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     parkingSpots,
     () => camera.position,
   );
+  environment.attachVehicles(vehicleWorld.manager);
   probes.register('parking', () => ({
     spots: parkingSpots.length,
     lot: parkingSpots.filter((s) => s.kind === 'lot').length,
@@ -416,15 +387,6 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       if (engine.commands.has('fly') && !engine.flyCamera.enabled) engine.commands.execute('fly on');
       engine.flyCamera.setPose(view.x, view.y, view.z, view.yaw, view.pitch);
       return `Camera at ${name}.`;
-    },
-  });
-  commands.register({
-    name: 'night',
-    usage: 'night [0..1]',
-    help: 'Preview night lighting (lit windows, signs, lamps)',
-    run: (args) => {
-      shared.uNight.value = clamp(numberArg(args, 0, 'amount', shared.uNight.value > 0.5 ? 0 : 1), 0, 1);
-      return `Night ${shared.uNight.value}.`;
     },
   });
   commands.register({

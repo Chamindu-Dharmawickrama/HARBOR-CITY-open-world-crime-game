@@ -1,16 +1,25 @@
 import * as THREE from 'three';
-import { GLSL_NOISE, type SharedMaterialUniforms } from './glsl';
+import {
+  bindWeatherUniforms,
+  GLSL_NOISE,
+  GLSL_WEATHER,
+  LAMP_GLSL_COLOR,
+  type SharedMaterialUniforms,
+} from './glsl';
 
 /**
  * Procedural facade/roof material. Walls: aUv = (metres along the perimeter, metres above the
  * building base); aData = (style, floorHeight, bayWidth, seed). Styles 0–5 are facades
  * (glass, office, brick, shopfront, industrial, house); 20–24 are roofs (flat, tiles, metal,
- * skylight, parapet cap). Windows light up at night (uNight) with per-window variation.
+ * skylight, parapet cap). Windows light up at night (uNight) with per-window variation. Rain
+ * darkens walls a little and roofs more and makes both glossier; street lamps (the baked lamp
+ * map) light the lowest floors at night.
  */
 export function createBuildingMaterial(shared: SharedMaterialUniforms): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uNight'] = shared.uNight;
+    bindWeatherUniforms(shader.uniforms, shared);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -37,6 +46,7 @@ flat varying vec4 vBData;
 varying vec2 vBUv;
 varying vec3 vBWorld;
 ${GLSL_NOISE}
+${GLSL_WEATHER}
 // Returns (window mask, window lit amount) for a facade point.
 vec2 hc_windows(int style, vec2 cell, vec2 idx, float seed) {
   vec4 r; // left, right, bottom, top of the window inside the bay/floor cell
@@ -51,8 +61,10 @@ vec2 hc_windows(int style, vec2 cell, vec2 idx, float seed) {
   float wy = hc_band(cell.y, r.z, r.w);
   float mask = wx * wy;
   float h = hc_hash13(vec3(idx, seed));
-  float lit = step(h, 0.38 + 0.2 * hc_hash13(vec3(floor(idx.y / 3.0), seed, 7.0)));
-  return vec2(mask, lit);
+  // About a quarter of the windows are lit, more on some floors (offices working late).
+  float lit = step(h, 0.16 + 0.22 * hc_hash13(vec3(floor(idx.y / 3.0), seed, 7.0)));
+  // Lit windows differ in brightness (lamps, blinds).
+  return vec2(mask, lit * (0.35 + 0.65 * hc_hash13(vec3(idx, seed + 5.0))));
 }
 vec3 hc_building(vec3 base, out float rough, out float metal, out vec3 emissiveOut) {
   rough = 0.85;
@@ -90,8 +102,10 @@ vec3 hc_building(vec3 base, out float rough, out float metal, out vec3 emissiveO
   vec3 glass = mix(vec3(0.05, 0.07, 0.09), vec3(0.16, 0.2, 0.26), hc_hash13(vec3(idx, seed + 3.0)));
   rough = mix(0.88, 0.06, win.x);
   metal = mix(0.0, style == 0 ? 0.7 : 0.35, win.x);
-  vec3 warm = mix(vec3(1.0, 0.78, 0.48), vec3(0.75, 0.85, 1.0), step(0.8, hc_hash13(vec3(idx, seed + 9.0))));
-  emissiveOut = warm * win.x * win.y * uNight * 1.6;
+  // Mostly warm interiors, some cool (screens, fluorescent offices).
+  vec3 warm = mix(vec3(1.0, 0.52, 0.2), vec3(0.5, 0.7, 1.0), step(0.82, hc_hash13(vec3(idx, seed + 9.0))));
+  // Ceiling lights: brighter toward the top of the window.
+  emissiveOut = warm * win.x * win.y * uNight * (style == 0 ? 0.32 : 0.5) * (0.55 + 0.6 * cell.y);
   return mix(wall, glass, win.x);
 }`,
       )
@@ -101,7 +115,19 @@ vec3 hc_building(vec3 base, out float rough, out float metal, out vec3 emissiveO
 float hcRough;
 float hcMetal;
 vec3 hcEmissive;
-diffuseColor.rgb = hc_building(vColor.rgb, hcRough, hcMetal, hcEmissive);`,
+diffuseColor.rgb = hc_building(vColor.rgb, hcRough, hcMetal, hcEmissive);
+{
+  bool hcRoof = vBData.x > 19.5;
+  if (uWet > 0.001) {
+    float k = hcRoof ? 1.0 : 0.45;
+    diffuseColor.rgb *= 1.0 - 0.3 * uWet * k;
+    hcRough = mix(hcRough, min(hcRough, 0.3), uWet * k);
+  }
+  if (!hcRoof && uNight > 0.001 && vBUv.y < 10.0) {
+    float hcLow = 1.0 - smoothstep(1.5, 10.0, vBUv.y);
+    hcEmissive += diffuseColor.rgb * ${LAMP_GLSL_COLOR} * hc_lamp(vBWorld.xz) * uNight * 1.6 * hcLow;
+  }
+}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -119,6 +145,6 @@ metalnessFactor = hcMetal;`,
 totalEmissiveRadiance += hcEmissive;`,
       );
   };
-  material.customProgramCacheKey = () => 'hc-building-v1';
+  material.customProgramCacheKey = () => 'hc-building-v2';
   return material;
 }
