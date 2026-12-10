@@ -118,6 +118,11 @@ export class PostPipeline {
       ao.configuration.halfRes = q.ssao === 'half';
       ao.configuration.depthAwareUpsampling = true;
       ao.configuration.gammaCorrection = false;
+      // Transparency-aware AO re-renders the whole scene twice a frame (and traverses it three
+      // times) as soon as any transparent material exists, which the city always has (water,
+      // glass, rain, smoke, beams). Without it, AO behind those surfaces is not masked out.
+      ao.autoDetectTransparency = false;
+      ao.configuration.transparencyAware = false;
       ao.setQualityMode(q.ssao === 'half' ? 'Low' : 'Medium');
       this.composer.addPass(ao);
     }

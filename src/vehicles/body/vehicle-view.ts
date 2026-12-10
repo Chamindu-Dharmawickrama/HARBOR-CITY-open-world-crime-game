@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SHADOW_PROXY_LAYER } from '../../rendering/shadow-layers';
 import type { WheelState } from '../sim/raycast-vehicle';
 import type { VehicleDef } from '../vehicle-def';
 import { createLightMaterial, type LightUniforms } from './vehicle-materials';
@@ -24,11 +25,14 @@ const X = new THREE.Vector3(1, 0, 0);
 /**
  * The visible vehicle: one skinned mesh (paint / glass / lights groups) whose bones carry the
  * hinged doors, wheels (spin, steer, suspension travel) and a bike's fork. Lights are driven by
- * per-vehicle uniforms; bikes lean visually about the tire contact line.
+ * per-vehicle uniforms; bikes lean visually about the tire contact line. The shadow comes from a
+ * proxy on the same skeleton and geometry with a single material: one draw per shadow cascade
+ * instead of three (lights that cast shadows must enable SHADOW_PROXY_LAYER).
  */
 export class VehicleView {
   readonly root = new THREE.Group();
   readonly mesh: THREE.SkinnedMesh;
+  readonly shadowCaster: THREE.SkinnedMesh;
   readonly bones: THREE.Bone[];
   readonly lights: LightUniforms;
   readonly lightMaterial: THREE.Material;
@@ -51,7 +55,7 @@ export class VehicleView {
     this.lightMaterial = light.material;
     this.mesh = new THREE.SkinnedMesh(model.geometry, [materials.paint, materials.glass, light.material]);
     this.mesh.name = `vehicle:${def.id}`;
-    this.mesh.castShadow = true;
+    this.mesh.castShadow = false;
     this.mesh.receiveShadow = true;
     this.bones = model.bones.map((b) => {
       const bone = new THREE.Bone();
@@ -71,6 +75,15 @@ export class VehicleView {
     this.mesh.bind(new THREE.Skeleton(this.bones));
     this.mesh.boundingSphere = model.bounds.clone();
     this.root.add(this.mesh);
+    // Attached binding cancels the proxy's own transform, so it skins exactly like the mesh; it
+    // follows the mesh (root + lean) only for culling.
+    this.shadowCaster = new THREE.SkinnedMesh(model.geometry, materials.paint);
+    this.shadowCaster.name = `vehicleShadow:${def.id}`;
+    this.shadowCaster.layers.set(SHADOW_PROXY_LAYER);
+    this.shadowCaster.castShadow = true;
+    this.shadowCaster.bind(this.mesh.skeleton, this.mesh.bindMatrix);
+    this.shadowCaster.boundingSphere = model.bounds.clone();
+    this.root.add(this.shadowCaster);
     this.doorOpen = model.doors.map(() => 0);
     this.doorTarget = model.doors.map(() => 0);
   }
@@ -83,6 +96,7 @@ export class VehicleView {
   /** Two-wheelers: visual lean (+ = left) about the tire contact line. */
   setLean(lean: number): void {
     this.mesh.rotation.z = -lean;
+    this.shadowCaster.rotation.z = -lean;
   }
 
   /** Wheels follow the simulation: spin, steering, suspension travel; detached wheels vanish. */
@@ -172,6 +186,7 @@ export class VehicleView {
   ownGeometry(): THREE.BufferGeometry {
     if (!this.geometryOwned) {
       this.mesh.geometry = this.mesh.geometry.clone();
+      this.shadowCaster.geometry = this.mesh.geometry;
       this.geometryOwned = true;
     }
     return this.mesh.geometry;
@@ -182,6 +197,7 @@ export class VehicleView {
     if (this.geometryOwned) this.mesh.geometry.dispose();
     this.geometryOwned = false;
     this.mesh.geometry = geometry;
+    this.shadowCaster.geometry = geometry;
     if (!this.burnt) this.setGlass('intact');
   }
 

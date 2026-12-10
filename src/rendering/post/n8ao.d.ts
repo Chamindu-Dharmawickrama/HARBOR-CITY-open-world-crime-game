@@ -22,6 +22,8 @@ declare module 'n8ao' {
   export class N8AOPostPass extends Pass {
     constructor(scene: Scene, camera: Camera, width?: number, height?: number);
     configuration: N8AOConfiguration;
+    /** When true (the default) every frame turns transparencyAware on if the scene has a transparent material. */
+    autoDetectTransparency: boolean;
     setQualityMode(mode: N8AOQualityMode): void;
     setSize(width: number, height: number): void;
   }

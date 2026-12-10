@@ -69,6 +69,7 @@ and the current milestone status.
 | Street lamp light | Every lamp's pool baked once into a top-down R8 light map (2 m per texel over the whole city), sampled by the ground and by building walls below 10 m, times the night amount | A whole city of lamps costs one texture fetch, no lights and no extra draws (M8) |
 | Headlights | Two instanced draws for all cars: additive cones (brightest seen side-on, fading along the beam, above the road and near the camera, stronger in rain and fog) and a pool of light on the road ahead; for running vehicles within 120 m at night | Volumetric-looking beams without lights or shadow maps (M8) |
 | Post pipeline | pmndrs `postprocessing` 6.39.6 + `n8ao` 2.1.1 (exact pins): HDR render → N8AO (Medium half resolution, High full, off on Low) → wet-road reflections (High) → bloom (mip blur) + AgX tone mapping → SMAA (Medium/High). The renderer itself no longer tone maps; `toneMappingExposure` still sets the exposure. Wet-road reflections: a screen-space ray march (28 steps + 5 refinements) on up-facing wet pixels, faded at the screen edge and by Fresnel | One pipeline for every scene; Low keeps bloom and tone mapping only (M8) |
+| Draw calls | Shadow maps are drawn once per frame (`shadowMap.autoUpdate` off; the renderer asks for one update before the post pipeline, so any further scene render reuses them). N8AO runs without its transparency mode. Vehicles cast through a single-material shadow proxy that shares their skeleton and geometry, on a layer only the sun's shadow camera sees | N8AO's transparency mode switched itself on (the city always has water, glass, rain or beams) and re-rendered the whole scene, both shadow cascades included, twice a frame; a vehicle cost one shadow draw per material group (paint, glass, lights) per cascade. Medium draws: flythrough 343 → 196, rush-hour traffic 594 → ~300, police at night 658 → ~340 (M8) |
 
 ## 1. Product summary
 
@@ -504,5 +505,8 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Shadow cascades are two on every preset (the plan said 2/3/4): Low 110 m, Medium 200 m, High 320 m of shadows; aerial views of the far city have none.
 - Lit windows are a pattern in the building shader (about a quarter lit, warm or cool); they do not follow the hour beyond the night amount.
 - Wet-road reflections (High) are screen-space: what is off screen is not reflected, and reflections fade at the screen edges.
+- Ambient occlusion (Medium, High) is not masked behind transparent surfaces: glass, rain, smoke and headlight beams in front of a crease can look slightly darker.
+- Vehicle shadows come from the whole body with its windows, also when the glass is shattered.
+- On a software WebGL fallback (SwiftShader, no GPU) the Low preset draws about 5 frames a second at 720×405 and the simulation slows to about 0.4× real time (at most five fixed steps per frame); the end-to-end tests run this way.
 
 (Updated as the build goes.)

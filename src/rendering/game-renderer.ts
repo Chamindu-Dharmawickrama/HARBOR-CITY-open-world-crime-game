@@ -61,6 +61,9 @@ export class GameRenderer {
     this.renderer.toneMappingExposure = 1;
     this.renderer.shadowMap.enabled = quality.shadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Shadow maps are drawn once per frame (render() asks for it): three would otherwise redraw
+    // every cascade on each renderer.render() call, also for extra scene passes and probes.
+    this.renderer.shadowMap.autoUpdate = false;
     // Stats are reset once per frame by beginFrame() so multi-pass frames are counted in full.
     this.renderer.info.autoReset = false;
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, quality.drawDistance);
@@ -109,6 +112,8 @@ export class GameRenderer {
   }
 
   render(dt?: number): void {
+    // Consumed by the first scene render that has shadow-casting lights (the post RenderPass).
+    this.renderer.shadowMap.needsUpdate = true;
     this.post.render(dt ?? 1 / 60);
   }
 

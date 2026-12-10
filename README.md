@@ -12,6 +12,11 @@ or audio assets.
 > pedestrians, combat and the police are playable, and so are the first three story missions, through a full day
 > and night cycle with changing weather. See [Project status](#project-status).
 
+| | | | |
+|---|---|---|---|
+| ![Noon: sun shadows of the player, pedestrians and a taxi at a crossing](docs/screenshots/noon-shadows.jpg) | ![Dusk: a car's headlights on the road, lit windows and a pink sky](docs/screenshots/dusk-headlights.jpg) | ![Night in the rain: lit windows, glowing sign, wet street](docs/screenshots/night-rain.jpg) | ![Morning fog on the same street corner](docs/screenshots/morning-fog.jpg) |
+| Noon: sun shadows and ambient occlusion | Dusk: headlights and lit windows | Night in the rain: wet streets and street lamps | Morning fog |
+
 | | |
 |---|---|
 | ![Meridian downtown seen from the harbour](docs/screenshots/downtown.png) | ![Gantry Point docks with cranes and warehouses](docs/screenshots/docks.png) |
@@ -23,8 +28,9 @@ or audio assets.
 | ![Mission 1 title card, objective and key hint](docs/screenshots/mission-start.png) | ![Dez greets Cass on the corner, with a subtitle](docs/screenshots/mission-dialogue.png) |
 | Mission 1 starts: title card, objective, waypoint and a key hint | Dialogue subtitles with the speaker's name |
 
-<sub>Screenshots are taken by the automated end-to-end tests (Low preset, software renderer). Proper lighting, weather
-and post-processing arrive in milestone M8.</sub>
+<sub>The top row was captured in the game on the Medium preset on a Radeon 780M at 1920 × 1080 (M8 lighting, weather
+and post-processing). The other screenshots come from the automated end-to-end tests (Low preset, software renderer
+without a GPU) and were taken before M8.</sub>
 
 ---
 
@@ -183,7 +189,7 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 
 ## Project status
 
-_Last updated: 9 December 2026. Milestone M8 is done and M9 is next._
+_Last updated: 10 December 2026. Milestone M8 is done and M9 is next._
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -201,11 +207,16 @@ _Last updated: 9 December 2026. Milestone M8 is done and M9 is next._
 | M11 | Missions 4–10 and side activities | Planned | Rest of the story, taxi, courier, street races, Stashes, Mayhem |
 | M12 | Optimisation, polish, final playtest | Planned | Profile-driven optimisation, bug-bash, final playtest |
 
-**Test counts at M7:** 532 unit and physics integration tests, 49 Playwright end-to-end tests.
+**Test counts at M8:** 559 unit and physics integration tests, 52 Playwright end-to-end tests.
 
-**Not in yet:** story missions 4–10 and side activities, sound and voices (thunder is silent for now), the map, shops and saving (story progress is lost on reload). Outside the missions the game is a sandbox: walk, drive,
-fight, run from the police and explore. Weapons come from the missions or the console (`give all`) until shops and
-pickups arrive.
+**Not in yet:** story missions 4–10 and side activities, sound and voices (thunder is silent for now), the map, shops
+and saving (story progress is lost on reload). Outside the missions the game is a sandbox: walk, drive, fight, run from
+the police and explore. Weapons come from the missions or the console (`give all`) until shops and pickups arrive.
+
+**Coming next (M9, audio and radio):** all sound generated in code with Web Audio. Engines synthesised from each
+car's revs and load, tyre squeal, gunshots that echo off the street, footsteps, sirens with Doppler, ambience that
+follows the district, the hour and the weather (rain and thunder included), babble voices for the dialogue, and three
+radio stations playing generated music: NEON 88.3, DRIFTWOOD 94.1 and DEEP HARBOR 102.7.
 
 ## Getting started
 
@@ -393,6 +404,23 @@ Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** o
 | Police at heat 5, at night (cruisers, SWAT, officers, two searchlight helicopters) | Radeon 780M · Medium | 89.7 fps with vsync, 8.5 ms CPU per frame (police AI 0.4 ms), 2 frames over 50 ms, both in the first second as the units arrive | M6 |
 | Police at heat 5, at night | RTX 3050 Laptop · High | 89.5 fps with vsync, 7.9 ms CPU per frame, 3 frames over 50 ms | M6 |
 | Mission 3 escort: following Benny's van through the docks (scripted ride-along, three 60 s runs) | Radeon 780M · Medium | 89.8–90.0 fps with vsync, 6.4–7.7 ms CPU per frame (26 cars, 38 pedestrians); the mission systems take 0.09 ms. The first run, straight after a build, read 60 fps at 16 ms CPU (mission systems 0.17 ms) and did not happen again | M7 |
+| City flythrough (shadows, ambient occlusion, bloom, SMAA) | Radeon 780M · Low / Medium / High | 90.0 / 76.7 / 58.2 fps with vsync; Medium: 11.9 ms CPU per frame, 196 draw calls, 0 frames over 50 ms | M8 † |
+| City flythrough, uncapped | Radeon 780M · Medium | 80.3 fps: 12.4 ms average, 17.5 ms p95, 11.6 ms CPU per frame, 193 draw calls | M8 † |
+| City flythrough at 22:00 in the rain | Radeon 780M · Medium | 82.0 fps with vsync, 10.7 ms CPU per frame, 183 draw calls | M8 † |
+| Rush-hour traffic | Radeon 780M · Medium | 57.4 fps with vsync, 16.7 ms CPU per frame, 279 draw calls (26 cars, 42 pedestrians); uncapped 54.2 fps, 33 ms p95 | M8 † |
+| Police at heat 5, at night | Radeon 780M · Medium | 46–48 fps, 20 ms CPU per frame, 330–345 draw calls, 2 frames over 50 ms as the units arrive | M8 † |
+| City flythrough | RTX 3050 Laptop · High | 74.3 fps with vsync, 12.6 ms CPU per frame, 290 draw calls | M8 † |
+| Rush-hour traffic | RTX 3050 Laptop · High | 45.8 fps with vsync, 21.2 ms CPU per frame, 470 draw calls (36 cars, 70 pedestrians) | M8 † |
+| The M7 and M8 builds back to back under the same load | Radeon 780M · Medium, uncapped | CPU per frame: flythrough 9.2 → 11.7 ms, rush-hour traffic 13.7 → 16.9 ms | M8 † |
+
+† Measured while another program kept about 10 of the processor's 16 threads busy for the whole session. On this
+laptop the CPU and the Radeon 780M share one power budget, so the load slows both: the M7 build ran rush-hour traffic
+at 13.7 ms CPU per frame under it, against 6.9 ms when it was measured at M6. These rows are therefore not comparable
+with the earlier ones; the back-to-back comparison shows what M8 itself costs. Earlier the same day, under a lighter
+load, Medium rush-hour traffic ran at 97.6 fps uncapped (10.2 ms average, 13.7 ms p95, 9.6 ms CPU per frame). The
+Medium budget (16.6 ms average, 20 ms p95, 10 ms main thread, 1000 draw calls) holds for draw calls everywhere; the
+frame times will be checked again on an idle machine. With vsync on a 90 Hz screen a frame takes 11.1 or 22.2 ms, so
+the vsync averages above fall between those two steps.
 
 ## Known limitations
 
@@ -403,6 +431,9 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
   load (a knocked-down lamp still lights the ground) and lights only the ground and low walls; headlight pools lie
   flat on the road. Lightning is a flash without a bolt, and thunder stays silent until M9.
 - Sun shadows reach 110 m (Low), 200 m (Medium) or 320 m (High) from the camera, in two cascades on every preset.
+  A car's shadow is cast by its whole body, windows included, so a car with shattered glass still casts a solid
+  shadow. Ambient occlusion is not masked behind glass, water or rain, so a dark corner can show faintly through a
+  window.
 - Buildings are solid and cannot be destroyed. Interiors (shops, safehouses, mission locations) come with later
   milestones.
 - Combat AI has no navmesh: fighters plan around obstacles near them and stay on their own level (no ladders or

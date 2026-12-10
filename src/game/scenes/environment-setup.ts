@@ -28,6 +28,7 @@ import { SkyDome } from '../../rendering/environment/sky-dome';
 import { SkyEnvironment } from '../../rendering/environment/sky-environment';
 import { createSkyState, evaluateSky, type SkyState } from '../../rendering/environment/sky-model';
 import { createSharedUniforms, type SharedMaterialUniforms } from '../../rendering/materials/glsl';
+import { enableShadowProxies } from '../../rendering/shadow-layers';
 import type { VehicleManager } from '../../vehicles/vehicle-manager';
 import type { PropSpec } from '../../world/gen/types';
 import type { Engine } from '../engine';
@@ -98,6 +99,8 @@ export function setupEnvironment(
   sun.shadow.camera.far = gfx.settings.shadowDistance;
   sun.shadow.bias = ENVIRONMENT.shadowBias;
   sun.shadow.normalBias = ENVIRONMENT.shadowNormalBias;
+  // Vehicles cast through single-draw proxies on their own layer.
+  enableShadowProxies(sun.shadow.camera);
   scene.add(sun);
   const fog = new HeightFog(0xffffff, 0, gfx.settings.drawDistance);
   scene.fog = fog;
