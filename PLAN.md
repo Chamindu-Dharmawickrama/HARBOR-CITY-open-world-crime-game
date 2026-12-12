@@ -465,7 +465,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Far (kinematic) traffic does not collide with other far traffic; it follows its lane model, which keeps the gaps.
 - Pedestrians stay on the sidewalk graph (fleeing included; panicking people cross against the lights); they do not wander into park interiors. Some people punched by the player fight back with their fists (dock workers and the night crowd most often) and calm down once the player is gone; witnesses call the police (M6).
 - Getting up after a ragdoll is a blend from the lying pose to standing (no dedicated get-up clip).
-- The horn/siren key toggles light bars and raises a `vehicle:horn` event; all vehicle sound arrives with M9.
+- The horn/siren key sounds the horn or, on emergency vehicles, toggles the light bar and siren (wail at speed, yelp when slow).
 - The manual gearbox (E/Q) is switched on with the `gearbox` console command until the M10 settings menu.
 - Wheels can be torn off cars, not bikes; torn-off wheels are loose debris for 30 s.
 - Combat AI moves without a navmesh: a grid A* around obstacles near the fighter (probes cached 8 s), so it stays on its own level — no ladders, jumps or climbing, and long detours around whole city blocks are not planned (it moves on from where it gets stuck).
@@ -479,7 +479,6 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Molotov fire spreads over the ground only; it hurts people standing in it and sets vehicles over it alight, but people do not catch fire and flee burning.
 - One point light is shared by every muzzle flash and grenade blast (the newest flash wins, a blast holds it).
 - A driver killed at the wheel slumps in the seat and the car rolls to a stop; pulling the body out drops it as a ragdoll.
-- Weapon sounds arrive with the audio milestone (M9); gunshots already alarm people and the AI through events.
 - Police helicopters are AI only: no collision, they cannot be shot down, and the marksman's shots come from the helicopter itself (no visible sniper).
 - Spike strips are laid by roadblocks only (and the `spikes` command); far, kinematic traffic is not affected by them.
 - Officers who get out of a car stay on foot (they do not get back in); deployed and roadblock cars are left behind and cleared once out of view. Officers on foot use the M5 local planner, so they do not chase across whole city blocks — new crews come by car instead.
@@ -492,7 +491,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - The police bench (heat 5) has 2–3 frames over 50 ms: in the first second as every unit spawns at once, and a ~100 ms renderer stall (a shader compiled on first use that the load-time warm-up does not cover yet). Profile in M12 with the known combat-bench GPU frame.
 - Money is a number in the HUD with a $1000 start until M10 (no pickups, shops or saves yet); fines and bills never take it below $0.
 - Story progress lives in memory until saves arrive in M10: a page reload starts again at Mission 1 (`mission unlock` opens them all).
-- Missions have no cutscene camera: dialogue plays as subtitles while you keep control. Voices (formant babble) come with M9.
+- Missions have no cutscene camera: dialogue plays as subtitles while you keep control, voiced by per-character formant babble (not words).
 - Mission places are resolved per city seed and checked on the default seed; on another seed a mission whose places cannot be found is not offered (the console reports which).
 - AI drivers in missions ignore traffic lights and never overtake: they brake for whatever is ahead, so they queue behind traffic waiting at a red light, and standing in front of an escorted vehicle stops it.
 - Mission vehicles and people near the edge of the physics ring (about 150 m away on Low, 210 m on Medium) pause until you come closer, and they appear only inside it; a car you chase or escort keeps driving as long as you keep up.
@@ -501,12 +500,24 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Street lamp light is baked at load: a knocked-down lamp still lights the ground. Lamps light the ground and low walls, not cars or people.
 - Trees sway in the wind but their shadows do not; props have no wind besides trees.
 - Headlight pools are flat quads at road level: they are cut off at kerbs and do not light walls, cars or people. Only running vehicles near the camera (120 m) cast beams; brake and tail lights glow without lighting anything.
-- Lightning is a sky and ambient flash with no bolt geometry; thunder is an event that the M9 audio will play.
+- Lightning is a sky and ambient flash with no bolt geometry; its thunder rolls in after the flash (near or far by the strike's distance).
 - Shadow cascades are two on every preset (the plan said 2/3/4): Low 110 m, Medium 200 m, High 320 m of shadows; aerial views of the far city have none.
 - Lit windows are a pattern in the building shader (about a quarter lit, warm or cool); they do not follow the hour beyond the night amount.
 - Wet-road reflections (High) are screen-space: what is off screen is not reflected, and reflections fade at the screen edges.
 - Ambient occlusion (Medium, High) is not masked behind transparent surfaces: glass, rain, smoke and headlight beams in front of a crease can look slightly darker.
 - Vehicle shadows come from the whole body with its windows, also when the glass is shattered.
+- Audio is synthesised at load, not streamed: about 140 sounds (~30 MB of buffers) are rendered before the city appears, which adds about a second to loading. Variety comes from up to four rendered variants per sound (footsteps also vary in pitch).
+- Sound starts on the first click or key press (browser autoplay rules); until then the game is silent.
+- Only the nearest 5 running vehicles have their own engine voice; every other car feeds one non-directional traffic bed whose level follows their count and distance. Engines have no Doppler; sirens do (three siren voices, nearest first).
+- Occlusion is a single ray: one per gunshot or blast when it plays, and one per frame round-robin over the engine and siren voices. Rays test static world colliders, which exist only inside the physics ring (about 150 m on Low, 210 m on Medium); farther sounds get distance low-pass and delay but are never occluded. Sounds are occluded by buildings and terrain only, not by vehicles or props.
+- Reverb spaces are guessed from three rays around the listener: open street, tunnel (roofed with walls close on both sides) and "interior" (any other roofed space — under a bridge or an overpass, since there are no enterable interiors yet).
+- Footsteps are placed by distance walked (a step per stride), not by the animation's foot contacts; NPC footsteps play for the 6 nearest walkers within 16 m. Surfaces: hard (asphalt, concrete, paving), gravel, grass, metal and water; in the rain hard ground splashes like shallow water.
+- Collision sounds come in four materials (metal in three sizes, glass, concrete, flesh); there is no wood or plastic.
+- The radio plays only inside vehicles, the player's car; parked and traffic cars have no radio, and there are no radios in the world.
+- The radio clock is the simulation clock since the page loaded: within a session re-tuning picks the station up mid-song, but every load starts the rotation from the same point, and the station does not follow the time of day.
+- Radio music is synthesised live from oscillators, noise drums and a vinyl-crackle loop (no samples); songs are about 1.5–4 minutes. DJ lines and ads are babble with subtitles, not speech. Each station has a fixed pool of DJ lines and ads, so they repeat within an hour.
+- Dialogue, DJ and ad voices are non-positional (2D) on the voice bus; the radio ducks under mission dialogue.
+- The engine synth uses an AudioWorklet; a browser without one (or a worklet load failure) keeps every other sound and drops engines to the traffic bed.
 - On a software WebGL fallback (SwiftShader, no GPU) the Low preset draws about 5 frames a second at 720×405 and the simulation slows to about 0.4× real time (at most five fixed steps per frame); the end-to-end tests run this way.
 
 (Updated as the build goes.)

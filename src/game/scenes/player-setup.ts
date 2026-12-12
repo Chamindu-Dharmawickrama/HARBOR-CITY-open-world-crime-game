@@ -15,8 +15,8 @@ import { cloneBindings } from '../../core/input/bindings';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import type { RenderSystem } from '../../ecs/scheduler';
 import { teleport, Transform } from '../../ecs/transform';
-import { browserStorage, defaultSettings, SettingsStore, type GameSettings } from '../../save/settings-store';
 import { PlayerHud } from '../../ui/hud/player-hud';
+import type { AudioPanelModel } from '../../ui/menus/audio-panel';
 import { PauseMenu } from '../../ui/menus/pause-menu';
 import { StatusScreen } from '../../ui/screens/status-screen';
 import { pointInPolygon } from '../../world/gen/geometry2d';
@@ -31,6 +31,8 @@ export interface PlayerSceneContext {
   waterLevel: number;
   /** Where the course is searched for (near the docks). */
   courseNear: { x: number; z: number };
+  /** The pause menu's Audio page (absent: no Audio button). */
+  audioPanel?: AudioPanelModel;
 }
 
 export interface PlayerHandle {
@@ -125,19 +127,13 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
   };
 
   // ---- settings (bindings + look) persisted in localStorage --------------------------------------
-  const store = new SettingsStore(browserStorage());
-  let settings: GameSettings = store.load();
-  const applySettings = (): void => {
-    input.setBindings(settings.bindings);
-    input.settings.mouseSensitivity = settings.controls.mouseSensitivity;
-    input.settings.invertY = settings.controls.invertY;
-    input.settings.padLookSpeed = settings.controls.padLookSpeed;
-  };
-  applySettings();
-  const persist = (): void => {
-    applySettings();
-    store.save(settings);
-  };
+  const settings = engine.settings;
+  settings.onChange((s) => {
+    input.setBindings(s.bindings);
+    input.settings.mouseSensitivity = s.controls.mouseSensitivity;
+    input.settings.invertY = s.controls.invertY;
+    input.settings.padLookSpeed = s.controls.padLookSpeed;
+  });
 
   // ---- player, view, camera ----------------------------------------------------------------------
   let camera: PlayerCameraSystem | null = null;
@@ -188,25 +184,17 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
   const menu = new PauseMenu(
     engine.root,
     {
-      getBindings: () => cloneBindings(settings.bindings),
-      setBindings: (map) => {
-        settings = { ...settings, bindings: cloneBindings(map) };
-        persist();
-      },
-      getControls: () => ({ ...settings.controls }),
-      setControls: (controls) => {
-        settings = { ...settings, controls: { ...controls } };
-        persist();
-      },
-      resetDefaults: () => {
-        settings = defaultSettings();
-        persist();
-      },
+      getBindings: () => cloneBindings(settings.current.bindings),
+      setBindings: (map) => settings.update((s) => ({ ...s, bindings: cloneBindings(map) })),
+      getControls: () => ({ ...settings.current.controls }),
+      setControls: (controls) => settings.update((s) => ({ ...s, controls: { ...controls } })),
+      resetDefaults: () => settings.resetControls(),
     },
     {
       resume: () => closeMenu(true),
       respawn: () => player.respawn(),
     },
+    ctx.audioPanel ?? null,
   );
   function openMenu(): void {
     if (menuOpen) return;
@@ -448,7 +436,7 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
   probes.register('course', () =>
     course ? Object.fromEntries(COURSE_SPOTS.map((n) => [n, course?.spot(n)])) : null,
   );
-  probes.register('settings', () => store.load());
+  probes.register('settings', () => settings.persisted());
   engine.overlayLines.push(() => {
     const m = player.motor;
     return `player ${m.mode}${m.crouched ? ' crouched' : ''} ${m.speed.toFixed(1)} m/s  hp ${player.vitals.health.toFixed(0)}  stamina ${player.vitals.stamina.toFixed(0)}  anim ${presentation.animator.state}  cam ${cam.orbit.distance.toFixed(2)} m${cam.orbit.blocked ? ' (blocked)' : ''}`;

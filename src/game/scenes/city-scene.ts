@@ -36,10 +36,12 @@ import { setupEnemies } from './enemy-setup';
 import { setupPolice } from './police-setup';
 import { setupMissions } from './mission-setup';
 import { setupEnvironment } from './environment-setup';
+import { audioPanelModel, createAudioEngine, setupAudio } from './audio-setup';
 import { createCombatBench } from './combat-bench';
 import { createPoliceBench } from './police-bench';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
 import type { TrafficManager } from '../../ai/traffic/traffic-manager';
+import type { CombatHandle } from './combat-setup';
 
 /** On-foot spawn: the downtown sidewalk nearest this point. */
 const SPAWN_NEAR = { x: 560, z: 430 };
@@ -229,6 +231,11 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   }
   scheduler.addRender(cityWorld);
 
+  // ---- audio: the sound library renders now; the context starts on the first click ----------------
+  engine.loading.setStatus('Synthesising sounds…');
+  await nextFrame();
+  const audio = createAudioEngine(engine);
+
   // ---- camera, bench ---------------------------------------------------------------------------
   const start = CITY_VIEWPOINTS.downtown;
   engine.flyCamera.setPose(start.x, start.y, start.z, start.yaw, start.pitch);
@@ -263,7 +270,13 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     const spawn = sidewalkSpawn(layout, SPAWN_NEAR.x, SPAWN_NEAR.z);
     playerHandle = setupPlayer(
       engine,
-      { terrain: model.terrain, layout, waterLevel: city.waterLevel, courseNear: COURSE_NEAR },
+      {
+        terrain: model.terrain,
+        layout,
+        waterLevel: city.waterLevel,
+        courseNear: COURSE_NEAR,
+        audioPanel: audioPanelModel(engine, audio),
+      },
       spawn,
     );
     driving = setupDriving(engine, vehicleWorld, playerHandle);
@@ -278,6 +291,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   // Traffic, pedestrians and live traffic lights.
   const population = setupPopulation(engine, model, vehicleWorld, props, playerHandle);
   const waterQuery = { waterLevel: city.waterLevel, isWater: createWaterTest(model.terrain, layout) };
+  let combatHandle: CombatHandle | null = null;
   if (playerHandle && driving) {
     const combat = setupCombat(
       engine,
@@ -288,6 +302,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       population.traffic,
       population.crowd,
     );
+    combatHandle = combat;
     const enemies = setupEnemies(
       engine,
       {
@@ -331,6 +346,15 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     if (params.bench === 'police') scheduler.addRender(createPoliceBench(engine));
   }
   if (params.bench === 'traffic') scheduler.addRender(createTrafficChaseCamera(camera, population.traffic));
+  setupAudio(engine, audio, {
+    model,
+    environment,
+    vehicleWorld,
+    player: playerHandle,
+    driving,
+    combat: combatHandle,
+    isWater: waterQuery.isWater,
+  });
 
   // ---- prime streaming around the start position before showing the world -------------------
   const primeStart = performance.now();

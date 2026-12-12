@@ -2,7 +2,7 @@ import { cloneBindings, DEFAULT_BINDINGS, parseBindings, type BindingMap } from 
 import { DEFAULT_INPUT_SETTINGS } from '../core/input/input-system';
 
 /** Bump when the stored shape changes; add a migration step below. */
-export const SETTINGS_VERSION = 1;
+export const SETTINGS_VERSION = 2;
 export const SETTINGS_KEY = 'harbor-city:settings';
 
 export interface ControlSettings {
@@ -11,10 +11,32 @@ export interface ControlSettings {
   padLookSpeed: number;
 }
 
+/** Volume channels: the master and one per audio bus (same names as the audio engine's buses). */
+export const AUDIO_CHANNELS = ['master', 'sfx', 'vehicles', 'voice', 'radio', 'ambience', 'ui'] as const;
+export type AudioChannel = (typeof AUDIO_CHANNELS)[number];
+
+export interface AudioSettings {
+  /** 0..1 per channel. */
+  volumes: Record<AudioChannel, number>;
+  muted: Record<AudioChannel, boolean>;
+}
+
+/** Default mix (v1 settings migrate to this). */
+export const DEFAULT_AUDIO_VOLUMES: Readonly<Record<AudioChannel, number>> = {
+  master: 0.8,
+  sfx: 1,
+  vehicles: 0.9,
+  voice: 1,
+  radio: 0.65,
+  ambience: 0.8,
+  ui: 0.7,
+};
+
 export interface GameSettings {
   version: typeof SETTINGS_VERSION;
   bindings: BindingMap;
   controls: ControlSettings;
+  audio: AudioSettings;
 }
 
 /** Valid ranges (also used by the settings UI sliders). */
@@ -30,6 +52,13 @@ export interface KeyValueStorage {
   removeItem(key: string): void;
 }
 
+export function defaultAudioSettings(): AudioSettings {
+  const volumes = { ...DEFAULT_AUDIO_VOLUMES };
+  const muted = {} as Record<AudioChannel, boolean>;
+  for (const channel of AUDIO_CHANNELS) muted[channel] = false;
+  return { volumes, muted };
+}
+
 export function defaultSettings(): GameSettings {
   return {
     version: SETTINGS_VERSION,
@@ -39,6 +68,7 @@ export function defaultSettings(): GameSettings {
       invertY: DEFAULT_INPUT_SETTINGS.invertY,
       padLookSpeed: DEFAULT_INPUT_SETTINGS.padLookSpeed,
     },
+    audio: defaultAudioSettings(),
   };
 }
 
@@ -46,7 +76,31 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
-/** Validates and normalises parsed JSON of any known version into current settings. */
+function readAudio(data: unknown, out: AudioSettings): void {
+  if (typeof data !== 'object' || data === null) return;
+  const record = data as Record<string, unknown>;
+  const volumes = record['volumes'];
+  const muted = record['muted'];
+  for (const channel of AUDIO_CHANNELS) {
+    if (typeof volumes === 'object' && volumes !== null)
+      out.volumes[channel] = clampNumber(
+        (volumes as Record<string, unknown>)[channel],
+        0,
+        1,
+        out.volumes[channel],
+      );
+    if (typeof muted === 'object' && muted !== null) {
+      const m = (muted as Record<string, unknown>)[channel];
+      if (typeof m === 'boolean') out.muted[channel] = m;
+    }
+  }
+}
+
+/**
+ * Validates and normalises parsed JSON of any known version into current settings.
+ * v1 → v2: v1 had bindings and controls only; audio starts at the default mix (new actions such
+ * as the radio keys get their default bindings from `parseBindings`).
+ */
 export function migrateSettings(data: unknown): GameSettings {
   const result = defaultSettings();
   if (typeof data !== 'object' || data === null) return result;
@@ -55,6 +109,7 @@ export function migrateSettings(data: unknown): GameSettings {
   if (version > SETTINGS_VERSION) return result; // written by a newer build: ignore rather than misread
   // v1 is the first stored format; older/unversioned data carries nothing worth keeping.
   if (version < 1) return result;
+  if (version >= 2) readAudio(record['audio'], result.audio);
   if (record['bindings'] !== undefined) result.bindings = parseBindings(JSON.stringify(record['bindings']));
   const controls = record['controls'];
   if (typeof controls === 'object' && controls !== null) {

@@ -46,6 +46,8 @@ export const CONTROL_ROWS: readonly ControlRow[] = [
   { action: 'horn', sign: 1, label: 'Horn / siren (vehicle)' },
   { action: 'gearUp', sign: 1, label: 'Shift up (manual box)' },
   { action: 'gearDown', sign: 1, label: 'Shift down (manual box)' },
+  { action: 'radioNext', sign: 1, label: 'Next radio station (vehicle)' },
+  { action: 'radioPrev', sign: 1, label: 'Previous radio station (vehicle)' },
   { action: 'lookX', sign: -1, label: 'Look left (stick)', padOnly: true },
   { action: 'lookX', sign: 1, label: 'Look right (stick)', padOnly: true },
   { action: 'lookY', sign: 1, label: 'Look up (stick)', padOnly: true },

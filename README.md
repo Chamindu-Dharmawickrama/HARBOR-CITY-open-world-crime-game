@@ -3,14 +3,15 @@
 **An original open-world crime game that runs in the browser.** Explore a procedurally generated harbour city on
 foot, by car, by motorbike and by boat, by day and by night, in sun, rain, storms and fog, among AI traffic and crowds
 of pedestrians, run from the police, and play the first story missions. Built with TypeScript, Three.js and
-Rapier physics. Every building, vehicle, character and animation is generated in code; the game uses no external art
-or audio assets.
+Rapier physics. Every building, vehicle, character, animation, sound and song is generated in code; the game uses no
+external art or audio assets.
 
 **Built by [Chamindu Dharmawickrama](https://github.com/Chamindu-Dharmawickrama) using Claude Opus 5.5.**
 
-> **🚧 Work in progress: 9 of 13 milestones done (M0–M8).** The city, on-foot movement, driving, traffic,
+> **🚧 Work in progress: 10 of 13 milestones done (M0–M9).** The city, on-foot movement, driving, traffic,
 > pedestrians, combat and the police are playable, and so are the first three story missions, through a full day
-> and night cycle with changing weather. See [Project status](#project-status).
+> and night cycle with changing weather, with synthesised sound and three radio stations of generated music. See
+> [Project status](#project-status).
 
 | | | | |
 |---|---|---|---|
@@ -183,13 +184,40 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - `?time=HH:MM` and `?weather=<kind>` start the game at a given hour and hold a weather; `time` and `weather` do the
   same from the console.
 
+### Sound and radio
+- Every sound is generated in code with the Web Audio API: there are no audio files. About 140 sounds are synthesised
+  while the city loads, and the engines and the radio music are synthesised live. Sound starts with your first click
+  or key press.
+- Engines are synthesised from each car's revs, throttle and load (an AudioWorklet synth: firing pulses from the
+  cylinder count, exhaust resonance, intake noise), so you hear the revs climb and drop through the gears. The five
+  nearest cars get their own engine voice and the rest of the traffic blends into a distant rumble. Tyres squeal when
+  they slide, wind rises with speed, and cars, trucks and motorbikes have different horns.
+- Sirens wail at speed and yelp when slow, and their pitch rises as they come toward you and falls as they pass
+  (Doppler, calculated by the game).
+- Every gun sounds different. A far gunshot arrives late (the speed of sound), duller and with more echo; shots in the
+  tunnel ring longer than on the street. Explosions, bullet whizzes, ricochets, metal, glass, concrete and flesh hits,
+  punches and bat swings, doors, window smashes, tyre bursts and the hotwire starter all have their own sounds.
+- Footsteps change with the surface (pavement, grass, gravel, metal, water) and splash in the rain.
+- Sounds behind buildings are muffled. The echo follows where you are: open street, the tunnel, or under a bridge.
+- Ambience follows the district, the hour and the weather: traffic rumble and horns downtown, gulls, foghorns and
+  water at the docks, birds by day and crickets at night in the suburbs, nightlife after dark, rain and dripping
+  gutters, and thunder that rolls in after the lightning.
+- Three radio stations play generated music in any car: **NEON 88.3** (synthwave), **DRIFTWOOD 94.1** (lo-fi
+  jazz-hop) and **DEEP HARBOR 102.7** (dub). Each song is composed from a seed (key, scale, tempo, chord progression,
+  drums, bass line and melody). Between songs the DJs talk and invented ads play, with subtitles. Stations keep going
+  while you are tuned away, so switching back picks up mid-song.
+- Story characters speak in their own babble voice under the subtitles, and the radio turns down while they talk.
+- Sound cues for heat badges, mission passed and failed, money, the menus and getting CUFFED or FLATLINED.
+- Volume and mute for master, effects, vehicles, voices, radio, ambience and menus in **Esc → Audio**, saved in the
+  browser.
+
 ### Engine and tooling
 - Fixed 60 Hz simulation with interpolated rendering, a custom entity-component-system and Rapier physics (WASM).
 - Debug overlay with per-system timings, a developer console, a free-fly camera and a GPU benchmark runner.
 
 ## Project status
 
-_Last updated: 10 December 2026. Milestone M8 is done and M9 is next._
+_Last updated: 12 December 2026. Milestone M9 is done and M10 is next._
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -202,21 +230,21 @@ _Last updated: 10 December 2026. Milestone M8 is done and M9 is next._
 | M6 | Heat (wanted level) and police | ✅ Done | Witnesses, six heat badges, pursuits with PIT and boxing, roadblocks, spike strips, searchlight helicopter, evasion, Fresh Coat, CUFFED / FLATLINED |
 | M7 | Mission framework, missions 1–3 | ✅ Done | Missions as data with a validator, start markers, objectives, subtitles, waypoints, checkpoints and retry; Fresh Off the Ferry, Tailgate, Precious Cargo |
 | M8 | Day/night, weather, lighting, post-processing | ✅ Done | Sun and moon, five blended weathers, rain and wet roads, cascaded shadows, SSAO, bloom, AgX, SMAA, lit windows, lamp light, headlight beams |
-| M9 | Audio and radio | 🔜 Next | Procedural engine sounds, gunshots, ambience, three generated-music radio stations |
-| M10 | HUD, menus, map, economy, save/load | Planned | Minimap with GPS, full map, shops, safehouses, garages, IndexedDB saves |
+| M9 | Audio and radio | ✅ Done | Everything synthesised in code: engines, sirens with Doppler, gunshots with distance and echo, ambience by district, hour and weather, babble voices, three radio stations of generated music |
+| M10 | HUD, menus, map, economy, save/load | 🔜 Next | Minimap with GPS, full map, shops, safehouses, garages, IndexedDB saves |
 | M11 | Missions 4–10 and side activities | Planned | Rest of the story, taxi, courier, street races, Stashes, Mayhem |
 | M12 | Optimisation, polish, final playtest | Planned | Profile-driven optimisation, bug-bash, final playtest |
 
-**Test counts at M8:** 559 unit and physics integration tests, 52 Playwright end-to-end tests.
+**Test counts at M9:** 686 unit and physics integration tests, 57 Playwright end-to-end tests.
 
-**Not in yet:** story missions 4–10 and side activities, sound and voices (thunder is silent for now), the map, shops
-and saving (story progress is lost on reload). Outside the missions the game is a sandbox: walk, drive, fight, run from
+**Not in yet:** story missions 4–10 and side activities, the map, shops and saving (story progress is lost on
+reload). Outside the missions the game is a sandbox: walk, drive, fight, run from
 the police and explore. Weapons come from the missions or the console (`give all`) until shops and pickups arrive.
 
-**Coming next (M9, audio and radio):** all sound generated in code with Web Audio. Engines synthesised from each
-car's revs and load, tyre squeal, gunshots that echo off the street, footsteps, sirens with Doppler, ambience that
-follows the district, the hour and the weather (rain and thunder included), babble voices for the dialogue, and three
-radio stations playing generated music: NEON 88.3, DRIFTWOOD 94.1 and DEEP HARBOR 102.7.
+**Coming next (M10, HUD, menus, map, economy and saving):** a rotating minimap with blips, a GPS route and the police
+search area; a full map with waypoints; main and settings menus (graphics, audio, controls, gamepad navigation) and a
+weapon wheel; shops (Ironside Arms for weapons, Threadline for outfits), safehouses with garages, pickups and cash;
+and saving to the browser (three slots plus an autosave at mission checkpoints).
 
 ## Getting started
 
@@ -247,8 +275,9 @@ For a production build, run `npm run build` (output in `dist/`) and then `npm ru
 
 ## Controls
 
-Click the view to capture the mouse. Every control can be rebound in **Esc → Controls**, and your bindings are saved
-in the browser.
+Click the view to capture the mouse (this also starts the sound). Every control can be rebound in **Esc → Controls**,
+and your bindings are saved in the browser. **Esc → Audio** has a volume slider and a mute switch for each sound
+channel.
 
 ### On foot
 
@@ -283,6 +312,7 @@ in the browser.
 | Camera: chase near → far → hood → driver's seat | V | Back |
 | Look around | Mouse | Right stick |
 | Manual gearbox (after `gearbox manual`) | E up / Q down | B / X |
+| Radio: next / previous station (off is one of the stops) | R / T | D-pad right / left |
 
 For a locked car, press F to smash the window, then hold still while it hotwires. For an occupied car, F pulls the
 driver out.
@@ -313,6 +343,7 @@ Walk into an amber column to start the next mission (you need zero heat). After 
 | Missions | `mission list`, `mission start <id>`, `mission skip` (complete the current objective), `mission pass\|fail\|retry\|quit`, `mission unlock [id\|all]`, `mission tp [place]`, `mission places` |
 | Mission ids | `fresh-off-the-ferry` `tailgate` `precious-cargo` |
 | Time and weather | `time HH:MM [game min/s]` (0 stops the clock), `weather clear\|overcast\|rain\|storm\|fog [seconds]` (0 = at once, wet roads included), `weather auto` (resume the cycle), `weather strike` (lightning) |
+| Audio | `audio` (status), `audio start\|mute\|unmute\|reset`, `audio volume <channel> <0..1>`, `audio test <sound>`, `audio burst [n]` (many gunshots at once: voice limiter test), `radio <neon\|driftwood\|deepharbor\|next\|prev\|off\|on\|auto>`, `passby [m/s]` (a police car drives past with its siren on) |
 | Heat and police | `heat <0..6>`, `police on\|off\|clear\|hold on\|off`, `crime <id>` (commit a crime where you stand; witnesses decide), `money [n]`, `services` (stations, hospitals, Fresh Coat), `freshcoat [distance] [district]` (line your car up at a bay), `roadblock [distance]`, `spikes [distance]` |
 
 The physics playground (`?scene=playground`) uses the fly camera. Left click throws a box.
@@ -324,6 +355,7 @@ The physics playground (`?scene=playground`) uses the fly camera. Left click thr
 | Language | TypeScript 6.0 (strict) |
 | Build and dev server | Vite 8 |
 | Rendering | Three.js 0.187, WebGL2; pmndrs postprocessing 6.39 and N8AO 2.1 (ambient occlusion) |
+| Audio | Web Audio API with an AudioWorklet engine synth; every sound and all the music generated in code |
 | Physics | Rapier 0.21 (`@dimforge/rapier3d-compat`, WASM, loaded as its own chunk) |
 | Tests | Vitest 5 (unit and physics integration, Rapier running in Node), Playwright 1.65 (end-to-end) |
 | Code quality | ESLint 10 with typescript-eslint, Prettier, dependency-cruiser |
@@ -339,6 +371,7 @@ src/
 ├── core/        game loop, events, seeded RNG, input, time of day, maths and pools
 ├── ecs/         entity-component-system (generational ids, typed-array stores, cached queries)
 ├── physics/     Rapier world wrapper, collision groups
+├── audio/       mixer, voice limiter, spatial maths, sound synthesis, engine worklet, babble voices, radio music
 ├── rendering/   renderer, post-processing, sky, weather and light effects, quality presets, materials, cameras
 ├── save/        versioned settings storage
 ├── world/       city generation (pure and deterministic), mesh building, chunk streaming
@@ -364,7 +397,7 @@ Main ideas:
 - **Deterministic and seeded.** `Math.random` is banned in favour of seeded RNG streams. Simulation code uses the game
   clock, never wall time. Lint enforces both rules.
 - **No allocations on hot paths.** Hot code uses typed arrays, object pools and module-level scratch objects.
-- **Procedural everything.** No textures or models are loaded. Looks come from per-vertex data and custom shader
+- **Procedural everything.** No textures, models or sound files are loaded. Looks come from per-vertex data and custom shader
   chunks on Three.js standard materials, so shadows and fog keep working.
 
 [PLAN.md](PLAN.md) has the full architecture, system designs, performance budgets, risk register and the acceptance
@@ -412,6 +445,9 @@ Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** o
 | City flythrough | RTX 3050 Laptop · High | 74.3 fps with vsync, 12.6 ms CPU per frame, 290 draw calls | M8 † |
 | Rush-hour traffic | RTX 3050 Laptop · High | 45.8 fps with vsync, 21.2 ms CPU per frame, 470 draw calls (36 cars, 70 pedestrians) | M8 † |
 | The M7 and M8 builds back to back under the same load | Radeon 780M · Medium, uncapped | CPU per frame: flythrough 9.2 → 11.7 ms, rush-hour traffic 13.7 → 16.9 ms | M8 † |
+| City flythrough with sound and the radio on, uncapped | Radeon 780M · Medium | 98.6 fps: 10.1 ms average, 16.8 ms p95, 9.4 ms CPU per frame (sound 0.21 ms), 192 draw calls, 0 frames over 50 ms | M9 † |
+| City flythrough with sound, vsync | Radeon 780M · Medium | 90.0 fps, 7.2 ms CPU per frame (sound 0.19 ms), 199 draw calls, 0 frames over 50 ms | M9 † |
+| The M8 and M9 builds back to back under the same load | Radeon 780M · Medium | Flythrough uncapped 83.0 → 98.6 fps, CPU per frame 11.2 → 9.4 ms; with vsync 90.0 → 90.0 fps, CPU 6.5 → 7.2 ms | M9 † |
 
 † Measured while another program kept about 10 of the processor's 16 threads busy for the whole session. On this
 laptop the CPU and the Radeon 780M share one power budget, so the load slows both: the M7 build ran rush-hour traffic
@@ -422,6 +458,12 @@ Medium budget (16.6 ms average, 20 ms p95, 10 ms main thread, 1000 draw calls) h
 frame times will be checked again on an idle machine. With vsync on a 90 Hz screen a frame takes 11.1 or 22.2 ms, so
 the vsync averages above fall between those two steps.
 
+At M9 the same background program was still running. The sound systems take about 0.2 ms of the main thread per
+frame (the target was at most 0.5 ms); the generated music and the engine synth run on the browser's audio thread.
+The M9 rush-hour traffic, police and RTX 3050 runs are not listed: the laptop was running on battery and, partway
+through the session, slowed to about a quarter of its speed for both builds alike, and Chrome ran the High benchmark
+on the Radeon. They will be measured again on mains power.
+
 ## Known limitations
 
 The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-working-versions). The main ones today:
@@ -429,7 +471,7 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
 - Everything listed under **Not in yet** in [Project status](#project-status).
 - Rain falls under bridges and in the tunnel too, and cars and people do not look wet. Street lamp light is baked at
   load (a knocked-down lamp still lights the ground) and lights only the ground and low walls; headlight pools lie
-  flat on the road. Lightning is a flash without a bolt, and thunder stays silent until M9.
+  flat on the road. Lightning is a flash without a bolt.
 - Sun shadows reach 110 m (Low), 200 m (Medium) or 320 m (High) from the camera, in two cascades on every preset.
   A car's shadow is cast by its whole body, windows included, so a car with shattered glass still casts a solid
   shadow. Ambient occlusion is not masked behind glass, water or rain, so a dark corner can show faintly through a
@@ -442,10 +484,14 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
 - Police helicopters are AI only and cannot be shot down. Fresh Coat is a marked bay on the street rather than a garage,
   and stations and hospitals are respawn points without buildings or map blips until M10.
 - Story progress is not saved yet: a reload starts again at Mission 1 (`mission unlock` opens all three). Dialogue
-  is subtitles only, with no cutscene camera; voices come with M9.
+  plays as subtitles with no cutscene camera, and the characters speak babble, not words.
 - Mission drivers ignore traffic lights and never overtake. They brake for whatever is in front of them, so they queue
   behind traffic stopped at a light.
 - The pause menu is mouse-driven. A gamepad opens and closes it, but cannot navigate the controls page yet (M10).
+- Sound: only the five nearest cars have their own engine sound (the rest are a shared rumble); sounds are muffled
+  by buildings only inside the physics range around you (about 150–210 m); the radio plays only in your own car, DJs
+  and ads speak babble with subtitles, and every page load starts the stations' rotation from the same point. Sound
+  starts with the first click or key press.
 - City generation is verified identical in Chrome and Node. Other browser engines may differ in rare details for the
   same seed.
 - Physics runs on the main thread.

@@ -62,6 +62,8 @@ export class CombatFx {
   private lightPeak = 0;
   /** Effects spawned (tests / stats). */
   readonly counts = { flashes: 0, tracers: 0, impacts: 0, decals: 0, casings: 0, blasts: 0 };
+  /** Told about every bullet impact (the audio plays the material's sound). */
+  readonly impactListeners: ((kind: ShotHitKind, x: number, y: number, z: number) => void)[] = [];
 
   constructor(
     scene: THREE.Scene,
@@ -108,6 +110,7 @@ export class CombatFx {
   ): void {
     const r = (): number => this.rng.range(-1, 1);
     this.counts.impacts++;
+    for (const listener of this.impactListeners) listener(kind, x, y, z);
     switch (kind) {
       case 'character':
         for (let i = 0; i < 5; i++)

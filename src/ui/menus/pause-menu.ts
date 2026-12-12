@@ -1,3 +1,4 @@
+import { AudioPanel, type AudioPanelModel } from './audio-panel';
 import { ControlsPanel, type ControlsModel } from './controls-panel';
 
 export interface PauseMenuActions {
@@ -5,17 +6,19 @@ export interface PauseMenuActions {
   respawn(): void;
 }
 
-type Page = 'main' | 'controls';
+type Page = 'main' | 'controls' | 'audio';
 
 /**
- * Pause menu: Resume, Controls (rebinding + sensitivity), Respawn. Opened by the pause action or
- * when pointer lock is lost; the pause action again goes back a page or resumes.
+ * Pause menu: Resume, Controls (rebinding + sensitivity), Audio (volumes), Respawn. Opened by the
+ * pause action or when pointer lock is lost; the pause action again goes back a page or resumes.
  */
 export class PauseMenu {
   readonly element: HTMLDivElement;
   readonly controls: ControlsPanel;
+  readonly audio: AudioPanel | null;
   private readonly mainPage: HTMLDivElement;
   private readonly controlsPage: HTMLDivElement;
+  private readonly audioPage: HTMLDivElement;
   private open = false;
   private page: Page = 'main';
 
@@ -23,6 +26,7 @@ export class PauseMenu {
     parent: HTMLElement,
     model: ControlsModel,
     private readonly actions: PauseMenuActions,
+    audio: AudioPanelModel | null = null,
   ) {
     this.element = document.createElement('div');
     this.element.className = 'hc-menu';
@@ -41,6 +45,7 @@ export class PauseMenu {
     this.mainPage.append(
       this.button('Resume', 'menu-resume', () => this.actions.resume()),
       this.button('Controls', 'menu-controls', () => this.show('controls')),
+      ...(audio ? [this.button('Audio', 'menu-audio', () => this.show('audio'))] : []),
       this.button('Respawn', 'menu-respawn', () => {
         this.actions.respawn();
         this.actions.resume();
@@ -55,7 +60,13 @@ export class PauseMenu {
       this.button('Back', 'menu-back', () => this.show('main')),
     );
 
-    panel.append(title, this.mainPage, this.controlsPage);
+    this.audio = audio ? new AudioPanel(audio) : null;
+    this.audioPage = document.createElement('div');
+    this.audioPage.className = 'hc-menu-page';
+    if (this.audio) this.audioPage.append(this.audio.element);
+    this.audioPage.append(this.button('Back', 'menu-audio-back', () => this.show('main')));
+
+    panel.append(title, this.mainPage, this.controlsPage, this.audioPage);
     this.element.appendChild(panel);
     parent.appendChild(this.element);
     this.show('main');
@@ -81,6 +92,8 @@ export class PauseMenu {
     this.page = page;
     this.mainPage.hidden = page !== 'main';
     this.controlsPage.hidden = page !== 'controls';
+    this.audioPage.hidden = page !== 'audio';
+    if (page === 'audio') this.audio?.refresh();
     if (page === 'controls') this.controls.refresh();
     else this.controls.cancelListening();
   }
@@ -98,7 +111,7 @@ export class PauseMenu {
   /** The pause action while open: back from a sub-page, else resume. Ignored while rebinding. */
   handlePauseAction(): void {
     if (!this.open || this.controls.isListening) return;
-    if (this.page === 'controls') this.show('main');
+    if (this.page !== 'main') this.show('main');
     else this.actions.resume();
   }
 }

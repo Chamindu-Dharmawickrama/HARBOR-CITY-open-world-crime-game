@@ -20,6 +20,8 @@ import path from 'node:path';
 import { chromium } from '@playwright/test';
 
 const PORT = 4174;
+/** Systems that make up the audio's main-thread cost. */
+const AUDIO_SYSTEMS = ['audio', 'radioInput', 'audioPassby'];
 const BASE_URL = `http://localhost:${PORT}`;
 
 function parseArgs(argv) {
@@ -110,6 +112,8 @@ async function main() {
           ...(options.gpu === 'high-performance' ? ['--force_high_performance_gpu'] : []),
           ...(options.gpu === 'low-power' ? ['--force_low_power_gpu'] : []),
           '--enable-gpu-rasterization',
+          // Audio runs during benchmarks (the game starts it without a click in bench mode).
+          '--autoplay-policy=no-user-gesture-required',
           ...(options.vsync ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']),
           `--window-size=${options.width},${options.height}`,
         ],
@@ -143,7 +147,23 @@ async function main() {
             peds: names.includes('peds') ? api.probe('peds').count : null,
           };
         });
-        results.push({ ...result, population, errors });
+        const audio = await page.evaluate(() => {
+          const api = window.__HARBOR__;
+          if (!api.probes().includes('audio')) return null;
+          const a = api.probe('audio');
+          return {
+            state: a.state,
+            worklet: a.worklet,
+            peak: a.voices.peak,
+            cap: a.voices.cap,
+            steals: a.voices.steals,
+            played: a.voices.played,
+            engines: a.engines.active,
+            radio: a.radio.on ? a.radio.station : 'off',
+            errors: a.errors,
+          };
+        });
+        results.push({ ...result, population, audio, errors });
         console.log(`  ${preset}: ${result.fps.toFixed(1)} fps on ${result.gpu}`);
       } finally {
         await browser.close();
@@ -185,6 +205,16 @@ async function main() {
           .map((x) => `${x.name} ${x.avgMs.toFixed(2)}`)
           .join(', ')}`,
       );
+    if (r.systems) {
+      const audio = r.systems.filter((x) => AUDIO_SYSTEMS.includes(x.name));
+      const total = audio.reduce((sum, x) => sum + x.avgMs, 0);
+      console.log(
+        `  ${r.preset} audio (avg ms/frame): ${total.toFixed(3)} = ${audio.map((x) => `${x.name} ${x.avgMs.toFixed(3)}`).join(', ')}` +
+          (r.audio
+            ? `  · context ${r.audio.state}, voices peak ${r.audio.peak}/${r.audio.cap}, steals ${r.audio.steals}, engines ${r.audio.engines}, radio ${r.audio.radio}`
+            : ''),
+      );
+    }
     if (r.longTasks)
       console.log(
         `  ${r.preset} long tasks: ${r.longTasks.count} (max ${r.longTasks.maxMs.toFixed(0)} ms, total ${r.longTasks.totalMs.toFixed(0)} ms)`,

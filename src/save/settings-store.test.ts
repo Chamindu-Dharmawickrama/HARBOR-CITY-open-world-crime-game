@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BINDINGS, rebind } from '../core/input/bindings';
 import {
+  AUDIO_CHANNELS,
   CONTROL_LIMITS,
+  DEFAULT_AUDIO_VOLUMES,
   defaultSettings,
   migrateSettings,
   SETTINGS_KEY,
@@ -90,5 +92,45 @@ describe('SettingsStore', () => {
 
   it('treats unversioned legacy data as defaults', () => {
     expect(migrateSettings({ controls: { invertY: true } })).toEqual(defaultSettings());
+  });
+
+  it('migrates v1 settings to v2: bindings and controls kept, audio at the default mix, radio keys bound', () => {
+    const v1 = {
+      version: 1,
+      controls: { mouseSensitivity: 0.003, invertY: true, padLookSpeed: 4 },
+      bindings: { jump: [{ kind: 'key', code: 'KeyJ', scale: 1 }] },
+    };
+    const s = migrateSettings(v1);
+    expect(s.version).toBe(2);
+    expect(s.controls).toEqual({ mouseSensitivity: 0.003, invertY: true, padLookSpeed: 4 });
+    expect(s.bindings.jump).toEqual([{ kind: 'key', code: 'KeyJ', scale: 1 }]);
+    expect(s.audio.volumes).toEqual(DEFAULT_AUDIO_VOLUMES);
+    for (const channel of AUDIO_CHANNELS) expect(s.audio.muted[channel]).toBe(false);
+    expect(s.bindings.radioNext).toEqual(DEFAULT_BINDINGS.radioNext);
+    expect(s.bindings.radioPrev).toEqual(DEFAULT_BINDINGS.radioPrev);
+  });
+
+  it('round-trips audio volumes and mutes, clamping bad values', () => {
+    const storage = new MemoryStorage();
+    const store = new SettingsStore(storage);
+    const settings = defaultSettings();
+    settings.audio.volumes.radio = 0.25;
+    settings.audio.volumes.master = 0.5;
+    settings.audio.muted.ambience = true;
+    store.save(settings);
+    const loaded = store.load();
+    expect(loaded.audio.volumes.radio).toBe(0.25);
+    expect(loaded.audio.volumes.master).toBe(0.5);
+    expect(loaded.audio.muted.ambience).toBe(true);
+    expect(loaded.audio.muted.sfx).toBe(false);
+    const bad = migrateSettings({
+      version: 2,
+      audio: { volumes: { sfx: 7, voice: -1, ui: 'loud' }, muted: { radio: 'yes', voice: true } },
+    });
+    expect(bad.audio.volumes.sfx).toBe(1);
+    expect(bad.audio.volumes.voice).toBe(0);
+    expect(bad.audio.volumes.ui).toBe(DEFAULT_AUDIO_VOLUMES.ui);
+    expect(bad.audio.muted.radio).toBe(false);
+    expect(bad.audio.muted.voice).toBe(true);
   });
 });

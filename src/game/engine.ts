@@ -31,10 +31,11 @@ import { createInstanceSyncSystem, createRenderObjectSyncSystem } from '../rende
 import { showFatalError } from '../ui/fatal-error';
 import { LoadingScreen } from '../ui/loading-screen';
 import { BenchRecorder, type BenchResult } from './bench';
+import { SettingsService } from './settings-service';
 import { registerCoreCommands } from './dev-commands';
 import type { UrlParams } from './url-params';
 
-export const GAME_VERSION = '0.8.0-m8';
+export const GAME_VERSION = '0.9.0-m9';
 /** The in-game clock starts mid-morning. */
 export const START_HOUR = 10;
 
@@ -64,6 +65,8 @@ export interface Engine {
   readonly clock: SimClock;
   /** The 24 h game clock (1 game minute per real second by default). */
   readonly timeOfDay: TimeOfDay;
+  /** Player settings (bindings, look, audio mix), persisted in localStorage. */
+  readonly settings: SettingsService;
   readonly loop: GameLoop;
   readonly flyCamera: FreeFlyCamera;
   readonly overlay: DebugOverlay;
@@ -348,6 +351,7 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     scheduler,
     clock,
     timeOfDay,
+    settings: new SettingsService(),
     loop,
     flyCamera,
     overlay,
@@ -380,7 +384,7 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
         userAgent: navigator.userAgent,
         droppedSimSeconds: loop.accumulator.droppedSeconds,
       });
-      result.systems = profiler.cumulativeReport(16);
+      result.systems = profiler.cumulativeReport(64);
       api.bench = { done: true, result };
       console.info(`[bench] ${JSON.stringify(result)}`);
     },
