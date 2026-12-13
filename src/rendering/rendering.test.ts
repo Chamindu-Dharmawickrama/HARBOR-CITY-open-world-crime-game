@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { summarizePixels } from './game-renderer';
 import {
   effectivePixelRatio,
+  scaleQuality,
   getQuality,
   isQualityPresetName,
   QUALITY_PRESET_NAMES,
@@ -37,6 +38,14 @@ describe('quality presets', () => {
     expect(effectivePixelRatio(2, getQuality('low'))).toBe(0.75);
     expect(effectivePixelRatio(1, getQuality('medium'))).toBe(1);
     expect(effectivePixelRatio(3, getQuality('high'))).toBe(2);
+    const medium = getQuality('medium');
+    expect(scaleQuality(medium, 1, 1)).toBe(medium);
+    const scaled = scaleQuality(medium, 0.5, 1.25);
+    expect(scaled.renderScale).toBeCloseTo(medium.renderScale * 0.5);
+    expect(scaled.drawDistance).toBe(Math.round(medium.drawDistance * 1.25));
+    expect(scaled.propDistance).toBe(Math.round(medium.propDistance * 1.25));
+    expect(scaled.nearRing).toBe(medium.nearRing);
+    expect(scaled.name).toBe('medium');
   });
 });
 

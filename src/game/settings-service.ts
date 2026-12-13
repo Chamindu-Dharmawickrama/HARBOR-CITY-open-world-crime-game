@@ -39,10 +39,10 @@ export class SettingsService {
     for (const listener of this.listeners) listener(this.settings);
   }
 
-  /** Controls and bindings back to defaults (the audio mix is kept; it has its own reset). */
+  /** Controls and bindings back to defaults (audio, graphics and gameplay options are kept). */
   resetControls(): void {
-    const audio = this.settings.audio;
-    this.update(() => ({ ...defaultSettings(), audio }));
+    const { audio, graphics, gameplay } = this.settings;
+    this.update(() => ({ ...defaultSettings(), audio, graphics, gameplay }));
   }
 
   resetAudio(): void {

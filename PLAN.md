@@ -70,6 +70,11 @@ and the current milestone status.
 | Headlights | Two instanced draws for all cars: additive cones (brightest seen side-on, fading along the beam, above the road and near the camera, stronger in rain and fog) and a pool of light on the road ahead; for running vehicles within 120 m at night | Volumetric-looking beams without lights or shadow maps (M8) |
 | Post pipeline | pmndrs `postprocessing` 6.39.6 + `n8ao` 2.1.1 (exact pins): HDR render → N8AO (Medium half resolution, High full, off on Low) → wet-road reflections (High) → bloom (mip blur) + AgX tone mapping → SMAA (Medium/High). The renderer itself no longer tone maps; `toneMappingExposure` still sets the exposure. Wet-road reflections: a screen-space ray march (28 steps + 5 refinements) on up-facing wet pixels, faded at the screen edge and by Fresnel | One pipeline for every scene; Low keeps bloom and tone mapping only (M8) |
 | Draw calls | Shadow maps are drawn once per frame (`shadowMap.autoUpdate` off; the renderer asks for one update before the post pipeline, so any further scene render reuses them). N8AO runs without its transparency mode. Vehicles cast through a single-material shadow proxy that shares their skeleton and geometry, on a layer only the sun's shadow camera sees | N8AO's transparency mode switched itself on (the city always has water, glass, rain or beams) and re-rendered the whole scene, both shadow cascades included, twice a frame; a vehicle cost one shadow draw per material group (paint, glass, lights) per cascade. Medium draws: flythrough 343 → 196, rush-hour traffic 594 → ~300, police at night 658 → ~340 (M8) |
+| Menus | One `MenuHost` shows one screen at a time (pause and title menus, map, shops, safehouse, garage): it pauses the simulation, frees the mouse pointer and stops the player; the pause action goes back a page or closes. Menu actions (up/down/left/right/accept/back) live in their own `menu` input context, so they are rebindable and never conflict with gameplay keys; they move the DOM focus. Checkboxes, sliders and selects take menu actions instead of their native keys (only text fields keep the keyboard) | Keyboard, mouse and gamepad drive every menu the same way; Esc no longer stops working once a checkbox has focus (M10) |
+| Saves | IndexedDB through a small native wrapper behind a `SaveBackend` interface (a memory backend in unit tests and as the fallback when the browser refuses storage, so no `fake-indexeddb` dependency). Format v2 (`save/save-game.ts`); ordered pure migrations, then a sanitiser (`readSave` → ok / empty / corrupt / newer); fixtures for v1 and v2. Slots: autosave + 3 manual. A save from another city seed reloads the page into that city (`?seed=&load=`) | The store logic is unit-tested in Node; the real IndexedDB round trip (save → reload → load) is the M10 Playwright test (M10) |
+| Map and GPS | The city is rasterised once at load (1.5 m per pixel) from the layout; the minimap (30 Hz, turns with the camera unless north-up) and the full map draw blips, the route and the police search circle over it. GPS = the M6 lane A* to the objective or the player's waypoint, recomputed at most every 1.2 s once the player has moved 10 m | No tiles or extra workers; one router for police, mission drivers and the GPS (M10) |
+| Economy | Pure `economy/` layer (sibling of `missions`): shop offers, the pickup field, garages, outfits, the stats ledger, shop and safehouse placement; prices, outfits and drops in `content/economy.ts`. Shops and safehouses are doors on the sidewalk that open a menu (interact); a garage bay is the parking spot nearest the safehouse, reserved so parked cars stay off it | Unit-tested without a renderer; placement validated on the default seed (M10) |
+| Graphics settings | The preset applies at the next start (a `?preset=` in the address wins for the session); resolution scale and view distance apply at once (`scaleQuality`: render scale, draw and prop distance; the physics ring keeps the preset's size, the streaming rings follow the draw distance). Benchmarks ignore them | Switching a preset live would rebuild shadow maps, post passes and the environment map mid-game (M10) |
 
 ## 1. Product summary
 
@@ -95,7 +100,7 @@ T0  core        math, seeded RNG streams, typed event bus, fixed-step loop, pool
 T1  ecs  physics  rendering  audio  save         (engine level, no game knowledge)
 T2  world  characters  vehicles  combat           (domain simulation)
 T3  ai                                            (uses world nav, characters, vehicles, combat)
-T4  police  missions  ui
+T4  police  missions  economy  ui
 --  debug       may import anything; only game/ imports debug
 --  content     pure typed data; imports only `type`s from domains
 --  game        composition root: builds services, registers systems, wires the bus, owns game states
@@ -129,7 +134,8 @@ T4  police  missions  ui
 ### Dependencies
 - Runtime: `three`, `@dimforge/rapier3d-compat`, `postprocessing`, `n8ao`.
 - Dev: `typescript`, `vite`, `vitest`, `@playwright/test`, `eslint`, `typescript-eslint`, `prettier`,
-  `eslint-config-prettier`, `dependency-cruiser`, `fake-indexeddb`, `@types/three`.
+  `eslint-config-prettier`, `dependency-cruiser`, `@types/three` (saves are tested over a memory backend in Vitest
+  and against the real IndexedDB in Playwright, so `fake-indexeddb` was not needed).
 - Exact versions pinned in package.json.
 
 ## 3. System designs
@@ -438,7 +444,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 ## 8. Known limitations (smaller but fully working versions)
 - The police helicopter is AI-only; the player can't fly.
 - Swimming is on the surface only.
-- Interiors are limited to shops, safehouses and mission locations; other buildings are solid.
+- There are no interiors: shops and safehouses are doors on the sidewalk that open a menu (the game pauses inside); other buildings are solid.
 - Buildings can't be destroyed; props can be knocked over.
 - Vehicle deformation is visual only; the collider stays convex.
 - Ragdoll shoulders and hips use spherical joints with damping instead of cone limits.
@@ -451,7 +457,6 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Bridges and the tunnel are always resident (not streamed); shop signs and billboards (~400) are all drawn by one instanced mesh.
 - Foot IK corrects ankle height on kerbs, steps and slopes; feet do not tilt to match a slope.
 - Ledge climbing covers 0.45–1.85 m on land (up to 4.6 m when pulling out of water); no ladders or vaults.
-- The pause menu is mouse-driven: on a gamepad, Start opens and closes it, but the controls page has no pad navigation yet (menus are reworked in M10).
 - The developer obstacle course (`course` command) is a test fixture floating in open water near the docks, not part of the city.
 - Glass damage is per vehicle (intact → cracked → shattered), not per window.
 - Motorbikes lean visually; the physics body stays upright. Riders thrown off in big crashes tumble as ragdolls.
@@ -466,16 +471,15 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Pedestrians stay on the sidewalk graph (fleeing included; panicking people cross against the lights); they do not wander into park interiors. Some people punched by the player fight back with their fists (dock workers and the night crowd most often) and calm down once the player is gone; witnesses call the police (M6).
 - Getting up after a ragdoll is a blend from the lying pose to standing (no dedicated get-up clip).
 - The horn/siren key sounds the horn or, on emergency vehicles, toggles the light bar and siren (wail at speed, yelp when slow).
-- The manual gearbox (E/Q) is switched on with the `gearbox` console command until the M10 settings menu.
 - Wheels can be torn off cars, not bikes; torn-off wheels are loose debris for 30 s.
 - Combat AI moves without a navmesh: a grid A* around obstacles near the fighter (probes cached 8 s), so it stays on its own level — no ladders, jumps or climbing, and long detours around whole city blocks are not planned (it moves on from where it gets stuck).
-- Gangs and the police fight the player only (never each other; civilians are hit by stray bullets, never targeted). Enemy fighters do not drop their weapons; weapons and ammo come from the `give` command until shops and pickups (M10).
+- Gangs and the police fight the player only (never each other; civilians are hit by stray bullets, never targeted). Fighters drop their weapon (two magazines) and often cash, officers their weapon (one magazine); dropped pickups vanish after 45 s and at most 24 lie around at once.
 - Hitboxes come from the last rendered pose (at most one frame old); far characters animate every few frames, so their limbs can be slightly off. Beyond 100 m a character is one capsule.
 - Bullets do not pass through walls or vehicle bodies (only through vehicle windows to the people inside); tyres cannot be shot out (spike strips burst them). Melee hits one person per strike.
 - Bullet holes go on static world surfaces only (not on vehicles, props or people), in a ring buffer of 64 / 160 / 256 by preset.
 - No shooting from vehicles (drive-bys) or while swimming or climbing; the weapon is put away.
 - Player cover is wall-based (ray probes): slide along a wall, crouch behind low cover, stand or step out past a high cover edge to shoot. There is no blind fire and no automatic hop between covers.
-- Gamepad lock-on targets people, not vehicles. Mouse soft assist (aim friction) is off by default (`aimassist soft on`); there is no settings toggle until the M10 menus.
+- Gamepad lock-on targets people, not vehicles. Mouse soft assist (aim friction) is off by default (Settings → Gameplay).
 - Molotov fire spreads over the ground only; it hurts people standing in it and sets vehicles over it alight, but people do not catch fire and flee burning.
 - One point light is shared by every muzzle flash and grenade blast (the newest flash wins, a blast holds it).
 - A driver killed at the wheel slumps in the seat and the car rolls to a stop; pulling the body out drops it as a ragdoll.
@@ -483,19 +487,17 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Spike strips are laid by roadblocks only (and the `spikes` command); far, kinematic traffic is not affected by them.
 - Officers who get out of a car stay on foot (they do not get back in); deployed and roadblock cars are left behind and cleared once out of view. Officers on foot use the M5 local planner, so they do not chase across whole city blocks — new crews come by car instead.
 - PIT attempts happen when a cruiser is lined up beside the target on a straight; cruisers do not plan a PIT through a corner. Boxing works on targets slower than 18 m/s.
-- Fresh Coat is a marked bay on the street (a glowing column and ring at one street per island), not a garage building; driving in slowly resprays the car and also knocks out dents and fixes flat tyres. Shops, interiors and the map blips come with M10.
-- Police stations and hospitals are respawn points on the sidewalk; there are no station or hospital buildings or blips until the M10 map.
+- Fresh Coat is a marked bay on the street (a glowing column and ring at one street per island), not a garage building; driving in slowly resprays the car and also knocks out dents and fixes flat tyres.
+- Police stations and hospitals are respawn points on the sidewalk with map blips; there are no station or hospital buildings.
 - Security cameras watch some downtown street corners (one building in five); they cannot be shot out.
-- No minimap yet: the search area is shown by blinking badges and an evasion bar instead of a circle on a map (M10).
 - Being cuffed has no cuffing animation: the player raises their hands until the screen fades; arrests in a vehicle pull the player out at once.
 - The police bench (heat 5) has 2–3 frames over 50 ms: in the first second as every unit spawns at once, and a ~100 ms renderer stall (a shader compiled on first use that the load-time warm-up does not cover yet). Profile in M12 with the known combat-bench GPU frame.
-- Money is a number in the HUD with a $1000 start until M10 (no pickups, shops or saves yet); fines and bills never take it below $0.
-- Story progress lives in memory until saves arrive in M10: a page reload starts again at Mission 1 (`mission unlock` opens them all).
+- A new game starts with $500; fines and bills never take money below $0. Money comes from missions, pickups and what people drop.
+- A loaded game starts in free roam: a mission in progress is not saved (its checkpoint autosaves keep the position, the money and the story up to it).
 - Missions have no cutscene camera: dialogue plays as subtitles while you keep control, voiced by per-character formant babble (not words).
 - Mission places are resolved per city seed and checked on the default seed; on another seed a mission whose places cannot be found is not offered (the console reports which).
 - AI drivers in missions ignore traffic lights and never overtake: they brake for whatever is ahead, so they queue behind traffic waiting at a red light, and standing in front of an escorted vehicle stops it.
 - Mission vehicles and people near the edge of the physics ring (about 150 m away on Low, 210 m on Medium) pause until you come closer, and they appear only inside it; a car you chase or escort keeps driving as long as you keep up.
-- Start markers have no map blips until the M10 map; the next mission's start is an amber column you can see from a distance.
 - Rain falls everywhere near the camera, also under bridges and in the tunnel (splashes do land on roofs and bridges, not under them). Wet streets darken and turn glossy; cars and people do not look wet.
 - Street lamp light is baked at load: a knocked-down lamp still lights the ground. Lamps light the ground and low walls, not cars or people.
 - Trees sway in the wind but their shadows do not; props have no wind besides trees.
@@ -521,3 +523,12 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - On a software WebGL fallback (SwiftShader, no GPU) the Low preset draws about 5 frames a second at 720×405 and the simulation slows to about 0.4× real time (at most five fixed steps per frame); the end-to-end tests run this way.
 
 (Updated as the build goes.)
+- Saves live in this browser's IndexedDB (no cloud, no export). When the browser refuses storage, saving still works for the session and the slot list says so.
+- The save format starts at v2: v1 is the first-draft format kept as the migration fixture (no v1 saves were ever released).
+- Saving at a safehouse fills up health; the clock does not move on.
+- Garages keep each car's model and colour, not its damage. A car taken out is a normal car (gone if destroyed or left far away); one bay per safehouse, three cars per garage. Police and mission vehicles and boats cannot be stored.
+- The graphics preset changes at the next start; resolution scale and view distance change at once.
+- The map is drawn once at load from the city layout: roads, blocks, buildings, parks and piers, not live traffic or knocked-over props. The GPS follows the traffic lanes (one-way streets included), also on foot.
+- The weapon wheel slows the game to a quarter of normal speed (it does not pause); the mouse or the right stick points at a weapon.
+- Stashes and side-activity results have room in the save format but arrive with M11.
+- Outfits change the clothes (some add a cap) on the player's own body; they are not a disguise from the police.

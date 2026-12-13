@@ -199,9 +199,8 @@ export const SERVICES: readonly ServiceDef[] = [
   { kind: 'freshCoat', name: 'Fresh Coat Linden Heights', district: 'linden', near: { x: -60, z: -760 } },
 ];
 
-/** Money: starting cash until the M10 economy, fines, bills and the respray fee. */
+/** Money: fines, bills and the respray fee (starting cash is in content/economy.ts). */
 export const POLICE_ECONOMY = {
-  startingCash: 1000,
   /** CUFFED: per heat level at the arrest (at least one level's worth). */
   finePerLevel: 150,
   /** FLATLINED. */

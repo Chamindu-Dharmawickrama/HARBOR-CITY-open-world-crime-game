@@ -26,7 +26,7 @@ import { PhysicsWorld } from '../physics/physics-world';
 import { loadRapier } from '../physics/rapier';
 import { createPhysicsStepSystem, createRigidBodySyncSystem } from '../physics/rigid-body-sync';
 import { GameRenderer, type RenderStats } from '../rendering/game-renderer';
-import { getQuality, isQualityPresetName } from '../rendering/quality';
+import { getQuality, isQualityPresetName, scaleQuality, type QualityPresetName } from '../rendering/quality';
 import { createInstanceSyncSystem, createRenderObjectSyncSystem } from '../rendering/render-sync';
 import { showFatalError } from '../ui/fatal-error';
 import { LoadingScreen } from '../ui/loading-screen';
@@ -35,7 +35,7 @@ import { SettingsService } from './settings-service';
 import { registerCoreCommands } from './dev-commands';
 import type { UrlParams } from './url-params';
 
-export const GAME_VERSION = '0.9.0-m9';
+export const GAME_VERSION = '0.10.0-m10';
 /** The in-game clock starts mid-morning. */
 export const START_HOUR = 10;
 
@@ -82,6 +82,8 @@ export interface Engine {
   /** True while the developer console has focus. */
   readonly consoleOpen: boolean;
   setPaused(paused: boolean): void;
+  /** Re-applies the quality preset with the player's resolution scale and view distance. */
+  applyGraphics(): void;
   /** Finishes boot: hides the loading screen, starts the loop, announces readiness. */
   start(): void;
   finishBench(scenario: string): void;
@@ -99,7 +101,18 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
 
   const bus = new EventBus<GameEvents>();
   const rngs = new RngStreams(params.seed);
-  const gfx = new GameRenderer(canvas, getQuality(params.preset), params.gpu);
+  const benchMode = params.bench !== null;
+  const settings = new SettingsService();
+  // The graphics setting picks the preset unless the URL names one; benches use the plain presets.
+  const qualityFor = (name: QualityPresetName) => {
+    const g = settings.current.graphics;
+    return benchMode ? getQuality(name) : scaleQuality(getQuality(name), g.resolutionScale, g.viewDistance);
+  };
+  const gfx = new GameRenderer(
+    canvas,
+    qualityFor(params.presetExplicit || benchMode ? params.preset : settings.current.graphics.preset),
+    params.gpu,
+  );
   const physics = new PhysicsWorld(rapier);
   const world = new World(1 << 16);
   const keyboardMouse = new KeyboardMouseDevice(canvas);
@@ -112,7 +125,6 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
   const timeOfDay = new TimeOfDay(params.time ?? START_HOUR);
   const flyCamera = new FreeFlyCamera(gfx.camera, input);
   const physicsLines = new PhysicsDebugDraw(physics, gfx.scene);
-  const benchMode = params.bench !== null;
 
   scheduler
     .addFixed({ name: 'timeOfDay', phase: 'input', fixedUpdate: (ctx) => timeOfDay.advance(ctx.dt) })
@@ -267,7 +279,7 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
 
   bus.on('settings:qualityChanged', ({ preset }) => {
     if (!isQualityPresetName(preset)) return;
-    gfx.applyQuality(getQuality(preset));
+    gfx.applyQuality(qualityFor(preset));
     // Height fog keeps its edge at the draw distance (`far`).
     if (gfx.scene.fog instanceof THREE.Fog) gfx.scene.fog.far = gfx.settings.drawDistance;
   });
@@ -351,7 +363,7 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     scheduler,
     clock,
     timeOfDay,
-    settings: new SettingsService(),
+    settings,
     loop,
     flyCamera,
     overlay,
@@ -366,6 +378,7 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
       return devConsole.isOpen;
     },
     setPaused,
+    applyGraphics: () => bus.emitNow('settings:qualityChanged', { preset: gfx.settings.name }),
     start: () => {
       loading.hide();
       loop.start();

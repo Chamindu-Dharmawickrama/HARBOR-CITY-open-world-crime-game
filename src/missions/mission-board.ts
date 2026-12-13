@@ -81,6 +81,14 @@ export class MissionBoard {
     this.refresh();
   }
 
+  /** Story progress from a saved game: exactly these missions passed (unknown ids are ignored). */
+  restore(passed: Iterable<string>): void {
+    this.passed.clear();
+    for (const id of passed) if (this.missions.some((m) => m.id === id)) this.passed.add(id);
+    this.armed.clear();
+    this.refresh();
+  }
+
   /** Every marker waits for the player to step out of it before it can fire again. */
   disarm(): void {
     for (const m of this.markers) this.armed.set(m.mission.id, false);

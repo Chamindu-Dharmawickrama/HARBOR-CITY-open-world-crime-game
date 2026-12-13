@@ -9,11 +9,14 @@ describe('parseUrlParams', () => {
       test: false,
       seed: DEFAULT_WORLD_SEED,
       preset: 'medium',
+      presetExplicit: false,
       bench: null,
       gpu: 'default',
       scene: 'city',
       time: null,
       weather: null,
+      title: false,
+      load: null,
     });
   });
 
@@ -24,6 +27,7 @@ describe('parseUrlParams', () => {
       test: true,
       seed: 42,
       preset: 'high',
+      presetExplicit: true,
       bench: 'playground',
       gpu: 'low-power',
     });
@@ -36,6 +40,9 @@ describe('parseUrlParams', () => {
   it('falls back on invalid values', () => {
     const p = parseUrlParams('?preset=ultra&gpu=fast&bench=');
     expect(p.preset).toBe('medium');
+    expect(p.presetExplicit).toBe(false);
+    expect(parseUrlParams('?load=slot2&title').load).toBe('slot2');
+    expect(parseUrlParams('?load=slot9').load).toBeNull();
     expect(p.gpu).toBe('default');
     expect(p.bench).toBeNull();
     expect(parseUrlParams('?scene=playground').scene).toBe('playground');

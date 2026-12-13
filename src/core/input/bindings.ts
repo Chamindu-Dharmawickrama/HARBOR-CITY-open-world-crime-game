@@ -57,6 +57,14 @@ export const DEFAULT_BINDINGS: BindingMap = {
   slot5: [key('Digit5')],
   slot6: [key('Digit6')],
   slot7: [key('Digit7')],
+  weaponWheel: [key('Tab'), padButton(4)],
+  map: [key('KeyM')],
+  menuUp: [key('ArrowUp'), key('KeyW'), padButton(12)],
+  menuDown: [key('ArrowDown'), key('KeyS'), padButton(13)],
+  menuLeft: [key('ArrowLeft'), key('KeyA'), padButton(14)],
+  menuRight: [key('ArrowRight'), key('KeyD'), padButton(15)],
+  menuAccept: [key('Space'), padButton(0)],
+  menuBack: [key('Backspace'), padButton(1)],
 };
 
 export function cloneBindings(map: BindingMap): BindingMap {

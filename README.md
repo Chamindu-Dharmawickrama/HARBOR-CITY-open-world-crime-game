@@ -2,16 +2,18 @@
 
 **An original open-world crime game that runs in the browser.** Explore a procedurally generated harbour city on
 foot, by car, by motorbike and by boat, by day and by night, in sun, rain, storms and fog, among AI traffic and crowds
-of pedestrians, run from the police, and play the first story missions. Built with TypeScript, Three.js and
+of pedestrians, run from the police, play the first story missions, shop for weapons and clothes, and save your
+game. Built with TypeScript, Three.js and
 Rapier physics. Every building, vehicle, character, animation, sound and song is generated in code; the game uses no
 external art or audio assets.
 
 **Built by [Chamindu Dharmawickrama](https://github.com/Chamindu-Dharmawickrama) using Claude Opus 5.5.**
 
-> **🚧 Work in progress: 10 of 13 milestones done (M0–M9).** The city, on-foot movement, driving, traffic,
+> **🚧 Work in progress: 11 of 13 milestones done (M0–M10).** The city, on-foot movement, driving, traffic,
 > pedestrians, combat and the police are playable, and so are the first three story missions, through a full day
-> and night cycle with changing weather, with synthesised sound and three radio stations of generated music. See
-> [Project status](#project-status).
+> and night cycle with changing weather, with synthesised sound and three radio stations of generated music. A
+> minimap with GPS, a full map, shops, safehouses with garages, pickups and saving to the browser make it a game you
+> can come back to. See [Project status](#project-status).
 
 | | | | |
 |---|---|---|---|
@@ -208,8 +210,34 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   while you are tuned away, so switching back picks up mid-song.
 - Story characters speak in their own babble voice under the subtitles, and the radio turns down while they talk.
 - Sound cues for heat badges, mission passed and failed, money, the menus and getting CUFFED or FLATLINED.
-- Volume and mute for master, effects, vehicles, voices, radio, ambience and menus in **Esc → Audio**, saved in the
-  browser.
+- Volume and mute for master, effects, vehicles, voices, radio, ambience and menus in **Esc → Settings → Audio**,
+  saved in the browser.
+
+### Map, money and saving
+- A **minimap** in the corner turns with the camera (or keeps north up) and zooms out as you speed up. It shows
+  safehouses, Ironside Arms and Threadline shops, Fresh Coat, hospitals, police stations, the next story mission,
+  your objective, police units and hostiles nearby, and the **police search circle** while they have lost sight of you.
+- A **GPS route** (along the traffic lanes) leads to the mission objective or to your own waypoint.
+- **M** opens the **full map**: drag or use WASD / the left stick to pan, the mouse wheel or Q / E to zoom, click (or
+  Space / A at the cross) to set or clear a waypoint, with a legend.
+- **Ironside Arms** (three branches) sells body armour, weapons and ammo; the better guns unlock as the story goes on.
+  **Threadline** (two shops) sells six outfits. Walk up to the door and press **F**.
+- Three **safehouses** (Meridian, Gantry Point, Linden Heights): save the game (three slots; saving fills up your
+  health), and a **garage** for three cars. Stop a car in the green bay next to the door and press **F** to store
+  it; take it out again from the safehouse menu.
+- **Pickups:** health by the hospitals, armour by the police stations, weapons around the city (they come back after
+  a while). People you take down drop cash; gang members and officers drop their weapons.
+- **Saving** to the browser (IndexedDB): three manual slots plus an **autosave** at mission checkpoints and passes.
+  A save holds where you are, health, armour, money, weapons and ammo, outfits, the time and weather, story
+  progress, the garages and your statistics. The save format is versioned and older saves are upgraded on load.
+- A **title menu** (Continue, New game, Load, Settings), and a pause menu with the map, Load, **Settings** (gameplay,
+  graphics, audio, controls) and **Stats**. Every menu works with the mouse, the keyboard (arrows or WASD, Space,
+  Backspace, Esc) and a gamepad (D-pad, A, B, Start).
+- Settings: manual gearbox, gamepad lock-on, mouse aim assist, minimap rotation, subtitles, tutorial hints; graphics
+  preset (applies at the next start), resolution scale and view distance (apply at once).
+- A **weapon wheel** (hold Tab or LB): the game slows down while you point at a weapon with the mouse or the right
+  stick.
+- The HUD now has a clock, and a "Saving…" / "Loading area…" indicator.
 
 ### Engine and tooling
 - Fixed 60 Hz simulation with interpolated rendering, a custom entity-component-system and Rapier physics (WASM).
@@ -217,7 +245,7 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 
 ## Project status
 
-_Last updated: 12 December 2026. Milestone M9 is done and M10 is next._
+_Last updated: 13 December 2026. Milestone M10 is done and M11 is next._
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -231,20 +259,18 @@ _Last updated: 12 December 2026. Milestone M9 is done and M10 is next._
 | M7 | Mission framework, missions 1–3 | ✅ Done | Missions as data with a validator, start markers, objectives, subtitles, waypoints, checkpoints and retry; Fresh Off the Ferry, Tailgate, Precious Cargo |
 | M8 | Day/night, weather, lighting, post-processing | ✅ Done | Sun and moon, five blended weathers, rain and wet roads, cascaded shadows, SSAO, bloom, AgX, SMAA, lit windows, lamp light, headlight beams |
 | M9 | Audio and radio | ✅ Done | Everything synthesised in code: engines, sirens with Doppler, gunshots with distance and echo, ambience by district, hour and weather, babble voices, three radio stations of generated music |
-| M10 | HUD, menus, map, economy, save/load | 🔜 Next | Minimap with GPS, full map, shops, safehouses, garages, IndexedDB saves |
-| M11 | Missions 4–10 and side activities | Planned | Rest of the story, taxi, courier, street races, Stashes, Mayhem |
+| M10 | HUD, menus, map, economy, save/load | ✅ Done | Minimap with GPS and the police search circle, full map with waypoints, title and pause menus with settings and gamepad navigation, weapon wheel, Ironside Arms and Threadline, safehouses with garages, pickups and drops, IndexedDB saves with versioned migrations |
+| M11 | Missions 4–10 and side activities | 🔜 Next | Rest of the story, taxi, courier, street races, Stashes, Mayhem |
 | M12 | Optimisation, polish, final playtest | Planned | Profile-driven optimisation, bug-bash, final playtest |
 
-**Test counts at M9:** 686 unit and physics integration tests, 57 Playwright end-to-end tests.
+**Test counts at M10:** 723 unit and physics integration tests, 60 Playwright end-to-end tests.
 
-**Not in yet:** story missions 4–10 and side activities, the map, shops and saving (story progress is lost on
-reload). Outside the missions the game is a sandbox: walk, drive, fight, run from
-the police and explore. Weapons come from the missions or the console (`give all`) until shops and pickups arrive.
+**Not in yet:** story missions 4–10 and side activities (taxi fares, courier runs, street races, Stashes, Mayhem).
+Outside the three missions the game is a sandbox: walk, drive, fight, run from the police, shop, explore and save.
 
-**Coming next (M10, HUD, menus, map, economy and saving):** a rotating minimap with blips, a GPS route and the police
-search area; a full map with waypoints; main and settings menus (graphics, audio, controls, gamepad navigation) and a
-weapon wheel; shops (Ironside Arms for weapons, Threadline for outfits), safehouses with garages, pickups and cash;
-and saving to the browser (three slots plus an autosave at mission checkpoints).
+**Coming next (M11, missions 4–10 and side activities):** the rest of the story, and the side activities: Fare Game
+(taxi), Rush Delivery (courier), Night Watch (vigilante), street races, the Export Board, Mayhem challenges and 50
+hidden Stashes.
 
 ## Getting started
 
@@ -258,7 +284,8 @@ npm install
 npm run dev
 ```
 
-Open the printed URL (default http://localhost:5173), then click the view to capture the mouse and start playing.
+Open the printed URL (default http://localhost:5173). The title menu offers Continue (your latest save), New game
+and Load; then click the view to capture the mouse and start playing.
 
 For a production build, run `npm run build` (output in `dist/`) and then `npm run preview`.
 
@@ -275,9 +302,9 @@ For a production build, run `npm run build` (output in `dist/`) and then `npm ru
 
 ## Controls
 
-Click the view to capture the mouse (this also starts the sound). Every control can be rebound in **Esc → Controls**,
-and your bindings are saved in the browser. **Esc → Audio** has a volume slider and a mute switch for each sound
-channel.
+Click the view to capture the mouse (this also starts the sound). Every control can be rebound in **Esc → Settings →
+Controls**, and your bindings are saved in the browser. **Esc → Settings → Audio** has a volume slider and a mute
+switch for each sound channel.
 
 ### On foot
 
@@ -294,6 +321,9 @@ channel.
 | Reload | R | X |
 | Weapons: melee, pistol, SMG, shotgun, rifle, sniper, thrown | 1–7 (press again to swap within a slot) | |
 | Next / previous weapon | Mouse wheel or ] / [ | D-pad right / left |
+| Weapon wheel (hold, point, release) | Tab + mouse | LB + right stick |
+| Shop, safehouse or garage bay | F at the door (in the bay: F stores the car) | Y |
+| Map | M | |
 | Switch lock-on target | | Flick the right stick |
 | Take cover at a wall / leave it | Q | RB |
 | Swap aim shoulder | X | Right stick click |
@@ -311,16 +341,25 @@ channel.
 | Horn / siren (emergency vehicles) | H | Left stick click |
 | Camera: chase near → far → hood → driver's seat | V | Back |
 | Look around | Mouse | Right stick |
-| Manual gearbox (after `gearbox manual`) | E up / Q down | B / X |
+| Manual gearbox (Settings → Gameplay) | E up / Q down | B / X |
 | Radio: next / previous station (off is one of the stops) | R / T | D-pad right / left |
 
 For a locked car, press F to smash the window, then hold still while it hotwires. For an occupied car, F pulls the
 driver out.
 
+### Menus
+
+| Action | Keyboard / mouse | Gamepad |
+|---|---|---|
+| Move the selection / change a slider | Arrows or W A S D | D-pad |
+| Choose | Space, Enter or click | A |
+| Back | Backspace or Esc | B |
+| Full map: pan / zoom / waypoint | Drag or W A S D / wheel or Q E / click or Space | Left stick / D-pad up-down / A |
+
 ### Missions
 
-Walk into an amber column to start the next mission (you need zero heat). After a failed mission, press **F** (gamepad
-**Y**) within 15 seconds to retry from the last checkpoint.
+Walk into an amber column to start the next mission (you need zero heat; the minimap shows where). After a failed
+mission, press **F** (gamepad **Y**) within 15 seconds to retry from the last checkpoint.
 
 ## Developer tools
 
@@ -344,6 +383,8 @@ Walk into an amber column to start the next mission (you need zero heat). After 
 | Mission ids | `fresh-off-the-ferry` `tailgate` `precious-cargo` |
 | Time and weather | `time HH:MM [game min/s]` (0 stops the clock), `weather clear\|overcast\|rain\|storm\|fog [seconds]` (0 = at once, wet roads included), `weather auto` (resume the cycle), `weather strike` (lightning) |
 | Audio | `audio` (status), `audio start\|mute\|unmute\|reset`, `audio volume <channel> <0..1>`, `audio test <sound>`, `audio burst [n]` (many gunshots at once: voice limiter test), `radio <neon\|driftwood\|deepharbor\|next\|prev\|off\|on\|auto>`, `passby [m/s]` (a police car drives past with its siren on) |
+| Places and money | `place list`, `place tp <shop or safehouse id>`, `place bay <safehouse>`, `place open <id>`, `pickup <health\|armor\|cash\|weapon:<id>> [amount] [metres ahead]`, `garage [safehouse] [vehicle ids…]`, `outfit <id>`, `waypoint [x z\|clear]` |
+| Saves | `save [slot]`, `load [slot]`, `saves` (list), `saves delete <slot>`, `newgame`; slots `auto` `slot1` `slot2` `slot3` |
 | Heat and police | `heat <0..6>`, `police on\|off\|clear\|hold on\|off`, `crime <id>` (commit a crime where you stand; witnesses decide), `money [n]`, `services` (stations, hospitals, Fresh Coat), `freshcoat [distance] [district]` (line your car up at a bay), `roadblock [distance]`, `spikes [distance]` |
 
 The physics playground (`?scene=playground`) uses the fly camera. Left click throws a box.
@@ -373,7 +414,7 @@ src/
 ├── physics/     Rapier world wrapper, collision groups
 ├── audio/       mixer, voice limiter, spatial maths, sound synthesis, engine worklet, babble voices, radio music
 ├── rendering/   renderer, post-processing, sky, weather and light effects, quality presets, materials, cameras
-├── save/        versioned settings storage
+├── save/        versioned settings storage, save games (IndexedDB), save migrations
 ├── world/       city generation (pure and deterministic), mesh building, chunk streaming
 ├── characters/  character controller, player, NPCs, animation, ragdolls
 ├── vehicles/    vehicle physics, boats, rendering, damage, driving and theft
@@ -381,10 +422,11 @@ src/
 ├── ai/          traffic simulation, lane network, pedestrians and crowd, density, combat AI
 ├── police/      heat, witnesses, dispatch, pursuit driving, roadblocks, helicopter, arrests
 ├── missions/    mission data types, runner, validator, place resolver, start board, live stage, markers
-├── ui/          HUD (vitals, heat, mission objective, subtitles, waypoint), pause menu, controls panel, status screens
+├── economy/     shop offers, pickups, garages, outfits, play statistics, shop and safehouse placement
+├── ui/          HUD (vitals, heat, clock, mission objective, subtitles, weapon wheel), minimap and map, menus, status screens
 ├── debug/       overlay, console commands, probes, test API
 ├── game/        composition root: wires systems and scenes together
-└── content/     pure data: vehicles, weapons, animations, population, crimes, missions, …
+└── content/     pure data: vehicles, weapons, animations, population, crimes, missions, prices and outfits, …
 ```
 
 Main ideas:
@@ -448,6 +490,8 @@ Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** o
 | City flythrough with sound and the radio on, uncapped | Radeon 780M · Medium | 98.6 fps: 10.1 ms average, 16.8 ms p95, 9.4 ms CPU per frame (sound 0.21 ms), 192 draw calls, 0 frames over 50 ms | M9 † |
 | City flythrough with sound, vsync | Radeon 780M · Medium | 90.0 fps, 7.2 ms CPU per frame (sound 0.19 ms), 199 draw calls, 0 frames over 50 ms | M9 † |
 | The M8 and M9 builds back to back under the same load | Radeon 780M · Medium | Flythrough uncapped 83.0 → 98.6 fps, CPU per frame 11.2 → 9.4 ms; with vsync 90.0 → 90.0 fps, CPU 6.5 → 7.2 ms | M9 † |
+| Arena firefight with the minimap and HUD, uncapped: the M9 and M10 builds taking turns (M10, M9, M10, M9) | Radeon 780M · Medium | M10 188.3 and 134.2 fps (4.6 and 6.5 ms CPU per frame); M9 183.3 and 120.2 fps (4.8 and 7.3 ms). The minimap, menus, weapon wheel and activity indicator take 0.03–0.05 ms per frame | M10 † |
+| City flythrough, vsync | Radeon 780M · Medium | 89.4 fps, 8.0 ms CPU per frame, 198 draw calls, 1 frame over 50 ms (0.8 s after the start) | M10 † |
 
 † Measured while another program kept about 10 of the processor's 16 threads busy for the whole session. On this
 laptop the CPU and the Radeon 780M share one power budget, so the load slows both: the M7 build ran rush-hour traffic
@@ -464,6 +508,12 @@ The M9 rush-hour traffic, police and RTX 3050 runs are not listed: the laptop wa
 through the session, slowed to about a quarter of its speed for both builds alike, and Chrome ran the High benchmark
 on the Radeon. They will be measured again on mains power.
 
+At M10 the background program was still running, lighter (about 30 % of the processor in total), and the laptop
+was on mains power. Its speed still drifted by up to a third within minutes, for both builds alike: in the flythrough
+(which has no player, so no minimap) the M9 build ran at 109.7 fps uncapped and the M10 build at 82.8 fps, with every
+system slower by the same share, and then with vsync M9 read 75.8 fps and M10 89.4 fps. Alternating the two builds in
+the firefight shows the M10 interface itself costs well under 0.1 ms per frame.
+
 ## Known limitations
 
 The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-working-versions). The main ones today:
@@ -476,18 +526,20 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
   A car's shadow is cast by its whole body, windows included, so a car with shattered glass still casts a solid
   shadow. Ambient occlusion is not masked behind glass, water or rain, so a dark corner can show faintly through a
   window.
-- Buildings are solid and cannot be destroyed. Interiors (shops, safehouses, mission locations) come with later
-  milestones.
+- Buildings are solid and cannot be destroyed. There are no interiors: shops and safehouses are doors that open a
+  menu.
 - Combat AI has no navmesh: fighters plan around obstacles near them and stay on their own level (no ladders or
   jumps). Gangs and the police fight only the player, not each other.
 - No shooting from vehicles yet, and tyres cannot be shot out (spike strips burst them).
 - Police helicopters are AI only and cannot be shot down. Fresh Coat is a marked bay on the street rather than a garage,
-  and stations and hospitals are respawn points without buildings or map blips until M10.
-- Story progress is not saved yet: a reload starts again at Mission 1 (`mission unlock` opens all three). Dialogue
-  plays as subtitles with no cutscene camera, and the characters speak babble, not words.
+  and stations and hospitals are respawn points (with map blips) without buildings.
+- A mission in progress is not saved: loading a game starts in free roam (the checkpoint autosaves keep everything up
+  to that point). Dialogue plays as subtitles with no cutscene camera, and the characters speak babble, not words.
+- Saves live in this browser only. Garages keep a car's model and colour, not its damage. The graphics preset changes
+  at the next start (resolution scale and view distance change at once). The map is drawn once from the city layout,
+  without live traffic.
 - Mission drivers ignore traffic lights and never overtake. They brake for whatever is in front of them, so they queue
   behind traffic stopped at a light.
-- The pause menu is mouse-driven. A gamepad opens and closes it, but cannot navigate the controls page yet (M10).
 - Sound: only the five nearest cars have their own engine sound (the rest are a shared rumble); sounds are muffled
   by buildings only inside the physics range around you (about 150–210 m); the radio plays only in your own car, DJs
   and ads speak babble with subtitles, and every page load starts the stations' rotation from the same point. Sound

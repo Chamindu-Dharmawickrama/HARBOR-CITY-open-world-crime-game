@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "savedAt": 1796000000000,
+  "seed": 74613,
+  "player": {
+    "x": -742.5,
+    "y": 3.2,
+    "z": 455.25,
+    "yaw": 1.25,
+    "health": 82,
+    "armor": 40,
+    "money": 2350,
+    "weapons": [
+      { "id": "fists", "mag": 0 },
+      { "id": "pistol", "mag": 9 },
+      { "id": "shotgun", "mag": 4 }
+    ],
+    "ammo": { "pistol": 64, "shell": 18 },
+    "equipped": "pistol"
+  },
+  "world": { "hours": 21.5, "weather": "rain" },
+  "missions": ["fresh-off-the-ferry", "tailgate"]
+}

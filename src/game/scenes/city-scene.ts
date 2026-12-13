@@ -34,9 +34,15 @@ import { setupDriving, setupVehicles } from './vehicle-setup';
 import { setupCombat } from './combat-setup';
 import { setupEnemies } from './enemy-setup';
 import { setupPolice } from './police-setup';
-import { setupMissions } from './mission-setup';
+import { setupMissions, type MissionHandle } from './mission-setup';
 import { setupEnvironment } from './environment-setup';
-import { audioPanelModel, createAudioEngine, setupAudio } from './audio-setup';
+import { createAudioEngine, setupAudio } from './audio-setup';
+import { setupEconomy, type EconomyHandle } from './economy-setup';
+import { setupMap } from './map-setup';
+import { setupMenus, type MenuHandle } from './menu-setup';
+import { setupSaves, type SaveHandle } from './save-setup';
+import { MenuHost } from '../menu-host';
+import { SaveService } from '../save-service';
 import { createCombatBench } from './combat-bench';
 import { createPoliceBench } from './police-bench';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
@@ -157,6 +163,10 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     },
     ringsFor(gfx.settings.drawDistance, gfx.settings.nearRing),
   );
+  // Graphics changes (view distance) move the streaming rings with the draw distance.
+  engine.bus.on('settings:qualityChanged', () => {
+    streamer.rings = ringsFor(gfx.settings.drawDistance, gfx.settings.nearRing);
+  });
   const culler = new OcclusionCuller(256, 128);
   let occlusionEnabled = true;
   const occluders: Occluder[] = layout.buildings
@@ -275,7 +285,6 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
         layout,
         waterLevel: city.waterLevel,
         courseNear: COURSE_NEAR,
-        audioPanel: audioPanelModel(engine, audio),
       },
       spawn,
     );
@@ -284,7 +293,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     camera.position.set(spawn.x, spawn.y + 2.5, spawn.z + 4);
     showControlHint(
       engine.root,
-      'Click to play · WASD move · Shift sprint · Space jump · C crouch · RMB aim · LMB fire · 1–7/wheel weapons · R reload · Q cover · F car · Esc menu · ` console',
+      'Click to play · WASD move · Shift sprint · Space jump · C crouch · RMB aim · LMB fire · 1–7/Tab weapons · R reload · Q cover · F car/doors · M map · Esc menu · ` console',
     );
   }
 
@@ -292,7 +301,13 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   const population = setupPopulation(engine, model, vehicleWorld, props, playerHandle);
   const waterQuery = { waterLevel: city.waterLevel, isWater: createWaterTest(model.terrain, layout) };
   let combatHandle: CombatHandle | null = null;
+  let menus: MenuHandle | null = null;
+  let saveHandle: SaveHandle | null = null;
+  // Saves (IndexedDB) for normal play; benchmarks keep no state.
+  const saves = playerHandle && !params.bench ? await SaveService.open(engine) : null;
   if (playerHandle && driving) {
+    const host = new MenuHost(engine, playerHandle);
+    scheduler.addRender(host.createSystem());
     const combat = setupCombat(
       engine,
       vehicleWorld,
@@ -329,8 +344,9 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       population,
     );
     // Story missions (not in benchmarks: nothing may start under the benchmark camera).
+    let missions: MissionHandle | null = null;
     if (!params.bench)
-      setupMissions(
+      missions = setupMissions(
         engine,
         model,
         parkingSpots,
@@ -342,6 +358,65 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
         population,
         police,
       );
+    // Shops, safehouses, pickups, stats; the map; saves; menus.
+    let economy: EconomyHandle | null = null;
+    if (saves)
+      economy = setupEconomy(
+        engine,
+        layout,
+        parkingSpots,
+        vehicleWorld,
+        playerHandle,
+        driving,
+        combat,
+        enemies,
+        police,
+        missions,
+        host,
+        saves,
+      );
+    const map = setupMap(
+      engine,
+      city,
+      layout,
+      playerHandle,
+      driving,
+      enemies,
+      police,
+      missions,
+      economy,
+      host,
+    );
+    if (saves && economy)
+      saveHandle = setupSaves(engine, {
+        saves,
+        host,
+        handle: playerHandle,
+        driving,
+        combat,
+        police,
+        missions,
+        economy,
+        environment,
+        map,
+        districtName: (x, z) => {
+          const id = model.terrain.districtAt(x, z);
+          return city.districts.find((d) => d.id === id)?.name ?? 'Harbor City';
+        },
+      });
+    menus = setupMenus(engine, {
+      host,
+      handle: playerHandle,
+      driving,
+      combat,
+      audio,
+      streamer,
+      map,
+      missions,
+      economy,
+      saves,
+      newGame: saveHandle ? saveHandle.newGame : null,
+    });
     if (params.bench === 'combat') scheduler.addRender(createCombatBench(engine));
     if (params.bench === 'police') scheduler.addRender(createPoliceBench(engine));
   }
@@ -366,6 +441,8 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     await nextFrame();
   }
   props.updateVisibility(camera.position.x, camera.position.z, gfx.settings.propDistance);
+  // Normal play opens on the title menu (tests ask for it with ?title=1; a ?load= goes straight in).
+  if (menus?.hasTitle && (!params.test || params.title) && !params.load) menus.showTitle();
 
   // ---- debug surface -------------------------------------------------------------------------
   engine.overlayLines.push(() => {

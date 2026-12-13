@@ -3,6 +3,7 @@ import { officersShoot, responseFor } from '../police/dispatch';
 import type { CrimeId } from '../police/crime-def';
 import { CITY } from './city';
 import { CRIMES } from './crimes';
+import { ECONOMY } from './economy';
 import { POLICE_ECONOMY, POLICE_OFFICERS, POLICE_RESPONSE, POLICE_UNITS, SERVICES } from './police';
 import { ALL_VEHICLES } from './vehicles';
 import { WEAPONS } from './weapons';
@@ -124,6 +125,6 @@ describe('HCPD content', () => {
       expect(s.near.z).toBeGreaterThan(b.minZ);
       expect(s.near.z).toBeLessThan(b.maxZ);
     }
-    expect(POLICE_ECONOMY.startingCash).toBeGreaterThan(POLICE_ECONOMY.freshCoatFee);
+    expect(ECONOMY.startingCash).toBeGreaterThan(POLICE_ECONOMY.freshCoatFee);
   });
 });

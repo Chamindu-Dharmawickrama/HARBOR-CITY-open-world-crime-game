@@ -331,6 +331,18 @@ export function buildCharacter(appearance: CharacterAppearance, material: THREE.
   return { mesh, bones, rest: bones.map((b) => b.position.clone()) };
 }
 
+/**
+ * Changes a built character's clothes in place: the new look's geometry replaces the mesh's
+ * (same body, so the same skeleton and bind pose). Used for outfits.
+ */
+export function restyleCharacter(rig: CharacterRig, appearance: CharacterAppearance): void {
+  const fresh = buildCharacter(appearance, rig.mesh.material as THREE.Material);
+  const old = rig.mesh.geometry;
+  rig.mesh.geometry = fresh.mesh.geometry;
+  old.dispose();
+  fresh.mesh.skeleton.dispose();
+}
+
 /** Shared material for every character (vertex colours carry the look). */
 export function createCharacterMaterial(): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });

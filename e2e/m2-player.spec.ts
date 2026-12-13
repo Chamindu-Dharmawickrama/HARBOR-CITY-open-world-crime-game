@@ -264,6 +264,7 @@ test.describe('M2 — player on foot', () => {
     const pausedAt = await page.evaluate(() => window.__HARBOR__?.tick() ?? 0);
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => window.__HARBOR__?.tick() ?? 0)).toBe(pausedAt);
+    await page.getByTestId('menu-settings').click();
     await page.getByTestId('menu-controls').click();
     await expect(page.getByTestId('controls-panel')).toBeVisible();
     await page.locator('button[data-action="jump"][data-device="kbm"][data-ordinal="0"]').click();

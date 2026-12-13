@@ -4,7 +4,10 @@ import {
   AUDIO_CHANNELS,
   CONTROL_LIMITS,
   DEFAULT_AUDIO_VOLUMES,
+  defaultGameplaySettings,
+  defaultGraphicsSettings,
   defaultSettings,
+  GRAPHICS_LIMITS,
   migrateSettings,
   SETTINGS_KEY,
   SETTINGS_VERSION,
@@ -101,7 +104,7 @@ describe('SettingsStore', () => {
       bindings: { jump: [{ kind: 'key', code: 'KeyJ', scale: 1 }] },
     };
     const s = migrateSettings(v1);
-    expect(s.version).toBe(2);
+    expect(s.version).toBe(SETTINGS_VERSION);
     expect(s.controls).toEqual({ mouseSensitivity: 0.003, invertY: true, padLookSpeed: 4 });
     expect(s.bindings.jump).toEqual([{ kind: 'key', code: 'KeyJ', scale: 1 }]);
     expect(s.audio.volumes).toEqual(DEFAULT_AUDIO_VOLUMES);
@@ -132,5 +135,42 @@ describe('SettingsStore', () => {
     expect(bad.audio.volumes.ui).toBe(DEFAULT_AUDIO_VOLUMES.ui);
     expect(bad.audio.muted.radio).toBe(false);
     expect(bad.audio.muted.voice).toBe(true);
+  });
+
+  it('migrates v2 settings to v3: audio and controls kept, graphics and gameplay at defaults', () => {
+    const s = migrateSettings({
+      version: 2,
+      controls: { mouseSensitivity: 0.004, invertY: true, padLookSpeed: 3 },
+      audio: { volumes: { radio: 0.3 }, muted: { ui: true } },
+    });
+    expect(s.version).toBe(SETTINGS_VERSION);
+    expect(s.controls.invertY).toBe(true);
+    expect(s.audio.volumes.radio).toBe(0.3);
+    expect(s.audio.muted.ui).toBe(true);
+    expect(s.graphics).toEqual(defaultGraphicsSettings());
+    expect(s.gameplay).toEqual(defaultGameplaySettings());
+  });
+
+  it('round-trips graphics and gameplay settings, clamping bad values', () => {
+    const storage = new MemoryStorage();
+    const store = new SettingsStore(storage);
+    const settings = defaultSettings();
+    settings.graphics = { preset: 'low', resolutionScale: 0.75, viewDistance: 1.2 };
+    settings.gameplay = { ...settings.gameplay, manualGearbox: true, minimapRotates: false, hints: false };
+    store.save(settings);
+    const loaded = store.load();
+    expect(loaded.graphics).toEqual(settings.graphics);
+    expect(loaded.gameplay).toEqual(settings.gameplay);
+    const bad = migrateSettings({
+      version: 3,
+      graphics: { preset: 'ultra', resolutionScale: 0.1, viewDistance: 9 },
+      gameplay: { manualGearbox: 'yes', lockOn: false, subtitles: 0 },
+    });
+    expect(bad.graphics.preset).toBe('medium');
+    expect(bad.graphics.resolutionScale).toBe(GRAPHICS_LIMITS.resolutionScale.min);
+    expect(bad.graphics.viewDistance).toBe(GRAPHICS_LIMITS.viewDistance.max);
+    expect(bad.gameplay.manualGearbox).toBe(false);
+    expect(bad.gameplay.lockOn).toBe(false);
+    expect(bad.gameplay.subtitles).toBe(true);
   });
 });

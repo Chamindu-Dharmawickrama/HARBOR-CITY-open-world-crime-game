@@ -1,4 +1,4 @@
-/** The player's cash (whole dollars). The full economy (shops, pickups, saves) arrives in M10. */
+/** The player's cash (whole dollars): earned from missions and pickups, spent in shops, fines and bills. */
 export class Wallet {
   constructor(public money: number) {}
 

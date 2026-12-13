@@ -7,7 +7,8 @@ import tseslint from 'typescript-eslint';
 const MATH_RANDOM = { object: 'Math', property: 'random', message: 'Use core/rng streams (deterministic).' };
 
 /** Simulation domains must use the sim clock, never wall-clock time. */
-const SIM_DOMAINS = 'src/{ecs,physics,world,characters,vehicles,combat,ai,police,missions,content}/**/*.ts';
+const SIM_DOMAINS =
+  'src/{ecs,physics,world,characters,vehicles,combat,ai,police,missions,economy,content}/**/*.ts';
 
 export default defineConfig(
   {

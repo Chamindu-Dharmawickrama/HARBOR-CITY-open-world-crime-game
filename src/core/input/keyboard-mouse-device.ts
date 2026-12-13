@@ -3,11 +3,13 @@ import { RawInputState, type InputSource } from './raw-input';
 /** Keys whose browser default (scrolling, focus change) must not fire while playing. */
 const SUPPRESSED_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
 
+/** Text-entry inputs keep their keys; checkboxes, sliders and selects are driven by menu actions. */
+const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'number', 'password', 'url', 'tel']);
+
 function isTypingTarget(target: EventTarget | null): boolean {
   return (
-    target instanceof HTMLInputElement ||
+    (target instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(target.type)) ||
     target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
     (target instanceof HTMLElement && target.isContentEditable)
   );
 }

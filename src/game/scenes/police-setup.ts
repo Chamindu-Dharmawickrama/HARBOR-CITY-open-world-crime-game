@@ -5,6 +5,7 @@ import type { Population } from './population-setup';
 import type { NpcTarget } from '../../combat/target-adapters';
 import { Wallet } from '../../characters/stats/wallet';
 import { crimeById, CRIMES } from '../../content/crimes';
+import { ECONOMY } from '../../content/economy';
 import {
   POLICE_ECONOMY,
   POLICE_OFFICERS,
@@ -133,6 +134,8 @@ function freshCoatMarker(spot: ServiceSpot): THREE.Group {
 
 export interface PoliceHandle {
   readonly manager: PoliceManager;
+  /** Officers on foot (the combat AI on the police side). */
+  readonly officers: EnemyManager;
   readonly wanted: WantedState;
   readonly wallet: Wallet;
   /** Lane routes (shared with mission drivers). */
@@ -143,6 +146,12 @@ export interface PoliceHandle {
   clearHeat(reason: string): void;
   /** Pays the player (missions) and tells the HUD. */
   pay(amount: number, reason: string): void;
+  /** Takes up to `amount` from the player (shops, bills); returns what was paid. */
+  charge(amount: number, reason: string): number;
+  /** Police stations, hospitals and Fresh Coat bays in this city. */
+  readonly services: readonly ServiceSpot[];
+  /** Shows a short message under the heat badges. */
+  message(text: string, seconds?: number): void;
 }
 
 /**
@@ -167,7 +176,7 @@ export function setupPolice(
   const playerTarget = combat.playerTarget;
   const quality = gfx.settings;
   const wanted = new WantedState();
-  const wallet = new Wallet(POLICE_ECONOMY.startingCash);
+  const wallet = new Wallet(ECONOMY.startingCash);
   const router = new LaneRouter(population.net);
   const services = placeServices(SERVICES, layout, router);
   const cameras: CctvCamera[] = placeCctv(layout, ['meridian']);
@@ -535,9 +544,10 @@ export function setupPolice(
     wanted.clear('arrested');
     witnesses.clear();
   }
-  const charge = (amount: number, reason: string): void => {
+  const charge = (amount: number, reason: string): number => {
     const paid = wallet.pay(amount);
     if (paid > 0) bus.emit('player:money', { amount: -paid, balance: wallet.money, reason });
+    return paid;
   };
   scheduler.addFixed({
     name: 'arrests',
@@ -641,7 +651,16 @@ export function setupPolice(
   });
 
   // ---- HUD ---------------------------------------------------------------------------------------------
-  const hudState: HeatHudState = { level: 0, seen: false, evade: 0, money: 0, arrest: 0, calls: 0 };
+  const hudState: HeatHudState = {
+    level: 0,
+    seen: false,
+    evade: 0,
+    money: 0,
+    arrest: 0,
+    calls: 0,
+    clock: '',
+  };
+  let clockMinute = -1;
   bus.on('wanted:changed', ({ level, previous, reason }) => {
     if (level < previous && reason === 'evaded')
       hud.message(level === 0 ? 'You lost them.' : 'The heat is cooling.');
@@ -657,6 +676,11 @@ export function setupPolice(
       hudState.money = wallet.money;
       hudState.arrest = police.arrest.progress;
       hudState.calls = witnesses.calls;
+      const minute = Math.floor(engine.timeOfDay.hours * 60);
+      if (minute !== clockMinute) {
+        clockMinute = minute;
+        hudState.clock = engine.timeOfDay.format();
+      }
       hud.update(hudState, ctx.frameSeconds);
     },
   });
@@ -823,6 +847,7 @@ export function setupPolice(
   });
   return {
     manager: police,
+    officers,
     wanted,
     wallet,
     router,
@@ -842,5 +867,8 @@ export function setupPolice(
       wallet.add(amount);
       bus.emit('player:money', { amount, balance: wallet.money, reason });
     },
+    charge,
+    services,
+    message: (text, seconds) => hud.message(text, seconds),
   };
 }

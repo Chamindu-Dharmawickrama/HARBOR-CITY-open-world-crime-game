@@ -213,7 +213,10 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
       wet: 0.2,
     });
     fire.start();
-    parts.radio.onSubtitle = (line) => radioHud.showLine(line.speaker, line.text, line.seconds);
+    parts.radio.onSubtitle = (line) => {
+      if (engine.settings.current.gameplay.subtitles)
+        radioHud.showLine(line.speaker, line.text, line.seconds);
+    };
     parts.radio.onNowPlaying = (station, title, artist) =>
       radioHud.showStation(station, `"${title}" by ${artist}`);
   };

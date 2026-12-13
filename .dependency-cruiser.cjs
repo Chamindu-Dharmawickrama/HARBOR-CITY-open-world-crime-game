@@ -13,7 +13,7 @@ const LAYERS = [
   'combat',
   'ai',
   'police',
-  'missions',
+  ['missions', 'economy'],
   'ui',
   'debug',
   'game',

@@ -36,6 +36,13 @@ const BUTTON_INDEX = new Map<ButtonAction, number>(BUTTON_ACTIONS.map((b, i) => 
  */
 export class InputSystem {
   enabled = true;
+  /**
+   * While set, readLook reports no motion and keeps the mouse motion for takeHeldLook (a weapon
+   * wheel steers with the look input; the camera must not turn).
+   */
+  lookHeld = false;
+  private heldLookX = 0;
+  private heldLookY = 0;
   activeDevice: InputDeviceKind = 'keyboardMouse';
   settings: InputSettings;
 
@@ -196,6 +203,23 @@ export class InputSystem {
     const invert = this.settings.invertY ? -1 : 1;
     out.x = this.pendingLookX + lookCurve(this.axis('lookX')) * speed;
     out.y = this.pendingLookY + lookCurve(this.axis('lookY')) * speed * invert;
+    if (this.lookHeld) {
+      this.heldLookX += this.pendingLookX;
+      this.heldLookY += this.pendingLookY;
+      out.x = 0;
+      out.y = 0;
+    }
+    this.pendingLookX = 0;
+    this.pendingLookY = 0;
+    return out;
+  }
+
+  /** Mouse look (radians, +x right, +y up) collected while `lookHeld`, since the last call. */
+  takeHeldLook(out: Vec2Out): Vec2Out {
+    out.x = this.heldLookX + this.pendingLookX;
+    out.y = this.heldLookY + this.pendingLookY;
+    this.heldLookX = 0;
+    this.heldLookY = 0;
     this.pendingLookX = 0;
     this.pendingLookY = 0;
     return out;

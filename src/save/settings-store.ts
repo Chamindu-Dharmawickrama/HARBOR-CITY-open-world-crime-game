@@ -2,7 +2,7 @@ import { cloneBindings, DEFAULT_BINDINGS, parseBindings, type BindingMap } from 
 import { DEFAULT_INPUT_SETTINGS } from '../core/input/input-system';
 
 /** Bump when the stored shape changes; add a migration step below. */
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
 export const SETTINGS_KEY = 'harbor-city:settings';
 
 export interface ControlSettings {
@@ -32,17 +32,52 @@ export const DEFAULT_AUDIO_VOLUMES: Readonly<Record<AudioChannel, number>> = {
   ui: 0.7,
 };
 
+/** Graphics presets (same names as the renderer's quality presets). */
+export const GRAPHICS_PRESETS = ['low', 'medium', 'high'] as const;
+export type GraphicsPreset = (typeof GRAPHICS_PRESETS)[number];
+
+export interface GraphicsSettings {
+  /** Quality preset (a URL `?preset=` overrides it; a change applies at the next start). */
+  preset: GraphicsPreset;
+  /** Multiplier on the preset's render resolution (applies at once). */
+  resolutionScale: number;
+  /** Multiplier on the preset's draw distance (applies at once). */
+  viewDistance: number;
+}
+
+export interface GameplaySettings {
+  /** Shift gears yourself (gear up / down keys). */
+  manualGearbox: boolean;
+  /** Gamepad lock-on to the nearest threat while aiming. */
+  lockOn: boolean;
+  /** Mouse aim friction near targets. */
+  aimAssist: boolean;
+  /** The minimap turns with the camera (off: north stays up). */
+  minimapRotates: boolean;
+  /** Mission and radio subtitles. */
+  subtitles: boolean;
+  /** Tutorial hints at the top of the screen. */
+  hints: boolean;
+}
+
 export interface GameSettings {
   version: typeof SETTINGS_VERSION;
   bindings: BindingMap;
   controls: ControlSettings;
   audio: AudioSettings;
+  graphics: GraphicsSettings;
+  gameplay: GameplaySettings;
 }
 
 /** Valid ranges (also used by the settings UI sliders). */
 export const CONTROL_LIMITS = {
   mouseSensitivity: { min: 0.0004, max: 0.008, step: 0.0001 },
   padLookSpeed: { min: 1, max: 7, step: 0.1 },
+} as const;
+
+export const GRAPHICS_LIMITS = {
+  resolutionScale: { min: 0.5, max: 1, step: 0.05 },
+  viewDistance: { min: 0.6, max: 1.25, step: 0.05 },
 } as const;
 
 /** The subset of Web Storage the store needs (localStorage, or a fake in tests). */
@@ -59,6 +94,21 @@ export function defaultAudioSettings(): AudioSettings {
   return { volumes, muted };
 }
 
+export function defaultGraphicsSettings(): GraphicsSettings {
+  return { preset: 'medium', resolutionScale: 1, viewDistance: 1 };
+}
+
+export function defaultGameplaySettings(): GameplaySettings {
+  return {
+    manualGearbox: false,
+    lockOn: true,
+    aimAssist: false,
+    minimapRotates: true,
+    subtitles: true,
+    hints: true,
+  };
+}
+
 export function defaultSettings(): GameSettings {
   return {
     version: SETTINGS_VERSION,
@@ -69,6 +119,8 @@ export function defaultSettings(): GameSettings {
       padLookSpeed: DEFAULT_INPUT_SETTINGS.padLookSpeed,
     },
     audio: defaultAudioSettings(),
+    graphics: defaultGraphicsSettings(),
+    gameplay: defaultGameplaySettings(),
   };
 }
 
@@ -96,10 +148,33 @@ function readAudio(data: unknown, out: AudioSettings): void {
   }
 }
 
+function readGraphics(data: unknown, out: GraphicsSettings): void {
+  if (typeof data !== 'object' || data === null) return;
+  const g = data as Record<string, unknown>;
+  const preset = g['preset'];
+  if (typeof preset === 'string' && (GRAPHICS_PRESETS as readonly string[]).includes(preset))
+    out.preset = preset as GraphicsPreset;
+  const r = GRAPHICS_LIMITS.resolutionScale;
+  const v = GRAPHICS_LIMITS.viewDistance;
+  out.resolutionScale = clampNumber(g['resolutionScale'], r.min, r.max, out.resolutionScale);
+  out.viewDistance = clampNumber(g['viewDistance'], v.min, v.max, out.viewDistance);
+}
+
+function readGameplay(data: unknown, out: GameplaySettings): void {
+  if (typeof data !== 'object' || data === null) return;
+  const g = data as Record<string, unknown>;
+  for (const key of Object.keys(out) as (keyof GameplaySettings)[]) {
+    const value = g[key];
+    if (typeof value === 'boolean') out[key] = value;
+  }
+}
+
 /**
  * Validates and normalises parsed JSON of any known version into current settings.
  * v1 → v2: v1 had bindings and controls only; audio starts at the default mix (new actions such
  * as the radio keys get their default bindings from `parseBindings`).
+ * v2 → v3: graphics (preset, resolution scale, view distance) and gameplay options start at
+ * their defaults.
  */
 export function migrateSettings(data: unknown): GameSettings {
   const result = defaultSettings();
@@ -110,6 +185,10 @@ export function migrateSettings(data: unknown): GameSettings {
   // v1 is the first stored format; older/unversioned data carries nothing worth keeping.
   if (version < 1) return result;
   if (version >= 2) readAudio(record['audio'], result.audio);
+  if (version >= 3) {
+    readGraphics(record['graphics'], result.graphics);
+    readGameplay(record['gameplay'], result.gameplay);
+  }
   if (record['bindings'] !== undefined) result.bindings = parseBindings(JSON.stringify(record['bindings']));
   const controls = record['controls'];
   if (typeof controls === 'object' && controls !== null) {

@@ -6,18 +6,19 @@ import {
   PlayerCameraSystem,
   PlayerPresentation,
 } from '../../characters/player/player-systems';
-import { PLAYER_APPEARANCE } from '../../characters/rig/appearance';
-import { buildCharacter, createCharacterMaterial } from '../../characters/rig/character-mesh';
+import { PLAYER_APPEARANCE, type CharacterAppearance } from '../../characters/rig/appearance';
+import {
+  buildCharacter,
+  createCharacterMaterial,
+  restyleCharacter,
+} from '../../characters/rig/character-mesh';
 import { CharacterView } from '../../characters/rig/character-view';
 import { addArmor, heal } from '../../characters/stats/vitals';
 import { ANIMATION_CLIPS } from '../../content/animations';
-import { cloneBindings } from '../../core/input/bindings';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import type { RenderSystem } from '../../ecs/scheduler';
 import { teleport, Transform } from '../../ecs/transform';
 import { PlayerHud } from '../../ui/hud/player-hud';
-import type { AudioPanelModel } from '../../ui/menus/audio-panel';
-import { PauseMenu } from '../../ui/menus/pause-menu';
 import { StatusScreen } from '../../ui/screens/status-screen';
 import { pointInPolygon } from '../../world/gen/geometry2d';
 import type { TerrainModel } from '../../world/gen/islands';
@@ -31,8 +32,6 @@ export interface PlayerSceneContext {
   waterLevel: number;
   /** Where the course is searched for (near the docks). */
   courseNear: { x: number; z: number };
-  /** The pause menu's Audio page (absent: no Audio button). */
-  audioPanel?: AudioPanelModel;
 }
 
 export interface PlayerHandle {
@@ -51,6 +50,11 @@ export interface PlayerHandle {
   /** Where the player comes back after FLATLINED (default: the spawn point). */
   readonly setRespawnPoint: (point: () => CourseSpot) => void;
   readonly status: StatusScreen;
+  /** A menu or screen is open: the player stands still (the game is paused too). */
+  readonly setUiOpen: (open: boolean) => void;
+  /** Dresses the player (an outfit: same body, new clothes). */
+  readonly restyle: (appearance: CharacterAppearance) => void;
+  readonly hud: PlayerHud;
 }
 
 const DEATH_LINES: Record<string, string> = {
@@ -120,7 +124,7 @@ export function sidewalkSpawn(layout: CityLayout, x: number, z: number): CourseS
 
 /** Builds the on-foot player and everything around it: view, camera, HUD, menus, settings, debug. */
 export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: CourseSpot): PlayerHandle {
-  const { gfx, physics, world, scheduler, commands, probes, bus, input, keyboardMouse } = engine;
+  const { gfx, physics, world, scheduler, commands, probes, bus, input } = engine;
   const env: MotorEnvironment = {
     waterLevel: ctx.waterLevel,
     isWater: createWaterTest(ctx.terrain, ctx.layout),
@@ -173,54 +177,14 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
   scheduler.addRender(cam);
   player.placeAt(spawn.x, spawn.z, spawn.y + 2, spawn.yaw);
 
-  // ---- HUD, FLATLINED, pause menu ----------------------------------------------------------------
+  // ---- HUD, FLATLINED (menus: menu-setup) -----------------------------------------------------------
   const hud = new PlayerHud(engine.root);
   const status = new StatusScreen(engine.root);
   let flying = false;
-  let menuOpen = false;
+  let uiOpen = false;
   const setControls = (): void => {
-    player.controlsEnabled = !flying && !menuOpen;
+    player.controlsEnabled = !flying && !uiOpen;
   };
-  const menu = new PauseMenu(
-    engine.root,
-    {
-      getBindings: () => cloneBindings(settings.current.bindings),
-      setBindings: (map) => settings.update((s) => ({ ...s, bindings: cloneBindings(map) })),
-      getControls: () => ({ ...settings.current.controls }),
-      setControls: (controls) => settings.update((s) => ({ ...s, controls: { ...controls } })),
-      resetDefaults: () => settings.resetControls(),
-    },
-    {
-      resume: () => closeMenu(true),
-      respawn: () => player.respawn(),
-    },
-    ctx.audioPanel ?? null,
-  );
-  function openMenu(): void {
-    if (menuOpen) return;
-    menuOpen = true;
-    menu.setOpen(true);
-    setControls();
-    engine.setPaused(true);
-    keyboardMouse.exitPointerLock();
-    bus.emitNow('menu:opened', { menu: 'pause' });
-  }
-  function closeMenu(relock: boolean): void {
-    if (!menuOpen) return;
-    menuOpen = false;
-    menu.setOpen(false);
-    setControls();
-    engine.setPaused(false);
-    if (relock && !engine.params.test) keyboardMouse.requestPointerLock();
-    bus.emitNow('menu:closed', { menu: 'pause' });
-  }
-  engine.pauseAction = () => {
-    if (menuOpen) menu.handlePauseAction();
-    else openMenu();
-  };
-  document.addEventListener('pointerlockchange', () => {
-    if (!keyboardMouse.pointerLocked && !engine.consoleOpen && !flying) openMenu();
-  });
 
   const hudSystem: RenderSystem = {
     name: 'playerHud',
@@ -427,11 +391,6 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
       fov: gfx.camera.fov,
     };
   });
-  probes.register('menu', () => ({
-    open: menuOpen,
-    page: menu.currentPage,
-    listening: menu.controls.isListening,
-  }));
   probes.register('status', () => ({ visible: status.isVisible, text: status.text }));
   probes.register('course', () =>
     course ? Object.fromEntries(COURSE_SPOTS.map((n) => [n, course?.spot(n)])) : null,
@@ -455,5 +414,11 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
       respawnPoint = point;
     },
     status,
+    setUiOpen: (open) => {
+      uiOpen = open;
+      setControls();
+    },
+    restyle: (appearance) => restyleCharacter(rig, appearance),
+    hud,
   };
 }

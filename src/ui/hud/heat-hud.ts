@@ -10,18 +10,21 @@ export interface HeatHudState {
   arrest: number;
   /** Civilian calls in progress. */
   calls: number;
+  /** Time of day, 'HH:MM'. */
+  clock: string;
 }
 
 const MAX_LEVEL = 6;
 
 /**
- * Heat badges (top right, under the weapon readout), cash, the cuffing bar and short police
+ * Heat badges (top right, under the weapon readout), the clock, cash, the cuffing bar and short police
  * messages ("A witness is calling HCPD", "Fresh Coat: heat cleared").
  */
 export class HeatHud {
   readonly element: HTMLDivElement;
   private readonly badges: HTMLSpanElement[] = [];
   private readonly money: HTMLDivElement;
+  private readonly clock: HTMLDivElement;
   private readonly evade: HTMLDivElement;
   private readonly evadeFill: HTMLDivElement;
   private readonly arrest: HTMLDivElement;
@@ -29,7 +32,7 @@ export class HeatHud {
   private readonly calls: HTMLDivElement;
   private readonly toast: HTMLDivElement;
   private toastTime = 0;
-  private readonly last = { level: -1, seen: true, money: -1, evade: -1, arrest: -1, calls: -1 };
+  private readonly last = { level: -1, seen: true, money: -1, evade: -1, arrest: -1, calls: -1, clock: '' };
 
   constructor(parent: HTMLElement) {
     this.element = document.createElement('div');
@@ -50,9 +53,13 @@ export class HeatHud {
     this.evade.appendChild(this.evadeFill);
     this.money = document.createElement('div');
     this.money.className = 'hc-money';
+    this.money.dataset['testid'] = 'hud-money';
+    this.clock = document.createElement('div');
+    this.clock.className = 'hc-clock';
+    this.clock.dataset['testid'] = 'hud-clock';
     this.calls = document.createElement('div');
     this.calls.className = 'hc-heat-calls';
-    this.element.append(row, this.evade, this.money, this.calls);
+    this.element.append(row, this.evade, this.clock, this.money, this.calls);
     parent.appendChild(this.element);
 
     this.arrest = document.createElement('div');
@@ -102,6 +109,10 @@ export class HeatHud {
       this.evade.hidden = evade <= 0;
       this.evadeFill.style.width = `${(evade * 100).toFixed(0)}%`;
       l.evade = evade;
+    }
+    if (s.clock !== l.clock) {
+      this.clock.textContent = s.clock;
+      l.clock = s.clock;
     }
     if (s.money !== l.money) {
       this.money.textContent = `$${s.money.toLocaleString('en-US')}`;

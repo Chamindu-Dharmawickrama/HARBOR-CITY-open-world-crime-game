@@ -108,3 +108,22 @@ export function getQuality(name: QualityPresetName): QualitySettings {
 export function effectivePixelRatio(devicePixelRatio: number, quality: QualitySettings): number {
   return Math.min(devicePixelRatio, quality.maxPixelRatio) * quality.renderScale;
 }
+
+/**
+ * A preset with the player's graphics multipliers: resolution scale (on the preset's render
+ * scale) and view distance (draw and street-furniture distance; the full-detail ring, which
+ * also bounds physics and AI work, keeps the preset's value).
+ */
+export function scaleQuality(
+  base: QualitySettings,
+  resolutionScale: number,
+  viewDistance: number,
+): QualitySettings {
+  if (resolutionScale === 1 && viewDistance === 1) return base;
+  return {
+    ...base,
+    renderScale: base.renderScale * resolutionScale,
+    drawDistance: Math.round(base.drawDistance * viewDistance),
+    propDistance: Math.round(base.propDistance * viewDistance),
+  };
+}

@@ -40,6 +40,14 @@ export const BUTTON_ACTIONS = [
   'slot5',
   'slot6',
   'slot7',
+  'weaponWheel',
+  'map',
+  'menuUp',
+  'menuDown',
+  'menuLeft',
+  'menuRight',
+  'menuAccept',
+  'menuBack',
 ] as const;
 
 export type AxisAction = (typeof AXIS_ACTIONS)[number];
@@ -82,13 +90,21 @@ export const ACTION_LABELS: Record<InputAction, string> = {
   slot5: 'Rifle (slot 5)',
   slot6: 'Sniper (slot 6)',
   slot7: 'Thrown (slot 7)',
+  weaponWheel: 'Weapon wheel (hold)',
+  map: 'Map',
+  menuUp: 'Menu up',
+  menuDown: 'Menu down',
+  menuLeft: 'Menu left / decrease',
+  menuRight: 'Menu right / increase',
+  menuAccept: 'Menu select',
+  menuBack: 'Menu back',
 };
 
 /**
  * Where an action is used. Rebinding a control removes it only from actions that can be active
  * at the same time (same context, or a global action), so W can drive both on foot and in a car.
  */
-export type ActionContext = 'foot' | 'vehicle' | 'global' | 'debug';
+export type ActionContext = 'foot' | 'vehicle' | 'global' | 'menu' | 'debug';
 
 export const ACTION_CONTEXT: Record<InputAction, ActionContext> = {
   moveX: 'foot',
@@ -111,6 +127,7 @@ export const ACTION_CONTEXT: Record<InputAction, ActionContext> = {
   slot5: 'foot',
   slot6: 'foot',
   slot7: 'foot',
+  weaponWheel: 'foot',
   throttle: 'vehicle',
   brake: 'vehicle',
   steer: 'vehicle',
@@ -125,14 +142,25 @@ export const ACTION_CONTEXT: Record<InputAction, ActionContext> = {
   cameraMode: 'global',
   pause: 'global',
   interact: 'global',
+  map: 'global',
+  menuUp: 'menu',
+  menuDown: 'menu',
+  menuLeft: 'menu',
+  menuRight: 'menu',
+  menuAccept: 'menu',
+  menuBack: 'menu',
   flyY: 'debug',
 };
 
-/** True if both actions can be live at once (so one control must not drive both). */
+/**
+ * True if both actions can be live at once (so one control must not drive both). Menu actions
+ * only run while a menu is open (and the game is paused), so they share controls with play.
+ */
 export function actionsConflict(a: InputAction, b: InputAction): boolean {
   const ca = ACTION_CONTEXT[a];
   const cb = ACTION_CONTEXT[b];
   if (ca === 'debug' || cb === 'debug') return ca === cb;
+  if (ca === 'menu' || cb === 'menu') return ca === cb;
   return ca === cb || ca === 'global' || cb === 'global';
 }
 

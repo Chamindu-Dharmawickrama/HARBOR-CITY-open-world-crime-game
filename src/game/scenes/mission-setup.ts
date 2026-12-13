@@ -55,6 +55,12 @@ export interface MissionHandle {
   readonly board: MissionBoard;
   readonly stage: MissionStage;
   readonly places: ReadonlyMap<string, MissionPlace>;
+  /** A mission is on (running, its failure card, the retry prompt or its pass card). */
+  readonly busy: () => boolean;
+  /** Drops any mission quietly and restores story progress (loading a saved game). */
+  readonly restore: (passed: Iterable<string>) => void;
+  /** HUD options from the settings (subtitles, tutorial hints). */
+  readonly options: { subtitles: boolean; hints: boolean };
 }
 
 /**
@@ -77,6 +83,7 @@ export function setupMissions(
 ): MissionHandle {
   const { gfx, physics, scheduler, commands, probes, bus, input, root } = engine;
   const { player } = handle;
+  const options = { subtitles: true, hints: true };
 
   // ---- places and content checks ------------------------------------------------------------------
   const spawnPlace: MissionPlace = {
@@ -154,7 +161,9 @@ export function setupMissions(
       if (def) combat.player.give(def, ammo, true);
     },
     pay: (amount) => police.pay(amount, 'mission'),
-    help: (text, seconds) => hud.showHint(keys(text), seconds),
+    help: (text, seconds) => {
+      if (options.hints) hud.showHint(keys(text), seconds);
+    },
     placePlayer: (x, y, z, yaw) => handle.placePlayer({ x, y, z, yaw }),
   });
   stage.setPlaces(places.values());
@@ -317,9 +326,10 @@ export function setupMissions(
       state.prompt = prompt;
       const line = runner.dialogue.current;
       const who = line ? characters.get(line.speaker) : undefined;
-      state.speaker = who?.name ?? line?.speaker ?? '';
+      const subtitled = line !== null && options.subtitles;
+      state.speaker = subtitled ? (who?.name ?? line.speaker) : '';
       state.speakerColour = who?.colour ?? '#ffffff';
-      state.line = line?.text ?? '';
+      state.line = subtitled ? line.text : '';
       // Waypoint: projected onto the screen, or an arrow on the edge pointing toward it.
       const w = state.waypoint;
       const t = running ? o.target : null;
@@ -469,5 +479,22 @@ export function setupMissions(
     if (flow === 'free') return '';
     return `mission ${runner.def?.id ?? '-'} ${flow} step ${runner.step?.id ?? '-'} (${runner.index}) t ${runner.stepTime.toFixed(1)}`;
   });
-  return { runner, board, stage, places };
+  return {
+    runner,
+    board,
+    stage,
+    places,
+    busy: () => flow !== 'free',
+    restore: (passed) => {
+      if (runner.running) runner.fail('Loaded a saved game.');
+      if (runner.state === 'failed') runner.abandon();
+      else if (runner.state !== 'idle') runner.reset();
+      flow = 'free';
+      prompt = '';
+      retryAsked = false;
+      hud.clearHint();
+      board.restore(passed);
+    },
+    options,
+  };
 }

@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "savedAt": 1797000000000,
+  "seed": 74613,
+  "playTime": 7385,
+  "location": "Linden Heights safehouse",
+  "player": {
+    "x": -55,
+    "y": 12.4,
+    "z": -702.75,
+    "yaw": -0.5,
+    "health": 100,
+    "armor": 100,
+    "money": 18420,
+    "outfit": "dockhand",
+    "outfits": ["", "dockhand", "night-out"],
+    "weapons": [
+      { "id": "fists", "mag": 0 },
+      { "id": "bat", "mag": 0 },
+      { "id": "smg", "mag": 30 },
+      { "id": "rifle", "mag": 22 },
+      { "id": "grenade", "mag": 1 }
+    ],
+    "ammo": { "smg": 210, "rifle": 150, "grenade": 3 },
+    "equipped": "rifle"
+  },
+  "world": { "hours": 7.25, "weather": "fog" },
+  "progress": {
+    "missions": ["fresh-off-the-ferry", "tailgate", "precious-cargo"],
+    "stashes": [5, 0],
+    "activities": { "fare-game": { "best": 12, "level": 3 } }
+  },
+  "garages": {
+    "linden": [
+      { "model": "vortex", "colour": 13107200 },
+      { "model": "arbor", "colour": 3100495 }
+    ],
+    "gantry": []
+  },
+  "stats": { "kills": 41, "shots": 960, "missionsPassed": 3, "drivenKm": 58.5 }
+}

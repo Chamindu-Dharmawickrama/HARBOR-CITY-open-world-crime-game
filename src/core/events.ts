@@ -106,6 +106,13 @@ export interface GameEvents {
   'weather:thunder': { distance: number };
   'menu:opened': { menu: string };
   'menu:closed': { menu: string };
+  /** The player walked over a pickup (`kind`: health/armor/weapon/cash; `item` the weapon id or ''). */
+  'pickup:collected': { kind: string; item: string; amount: number; x: number; z: number };
+  /** Bought at a shop (`item` is the shop item id). */
+  'shop:purchased': { shop: string; item: string; price: number };
+  /** The game was written to a save slot (`auto` for the autosave). */
+  'game:saved': { slot: string; auto: boolean };
+  'game:loaded': { slot: string };
 }
 
 export type EventHandler<P> = (payload: P) => void;
