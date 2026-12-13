@@ -216,6 +216,10 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     }).observe({ type: 'longtask', buffered: false });
   }
   let api: HarborTestApi | null = null;
+  let programBase = -1;
+  /** Countdown to the next awake-body sample while a bench records (counting is O(bodies)). */
+  let bodySample = 0;
+  const programLabels: string[] = [];
   let frameStart = 0;
   let frames = 0;
 
@@ -259,7 +263,20 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
         bench.frame(frameSeconds, cpuMs, renderStats.drawCalls, renderStats.triangles, readHeapMB(), () =>
           profiler.lastFrame(5),
         );
-        if (!wasRecording && bench.recording) profiler.resetCumulative();
+        bodySample -= frameSeconds;
+        if (bench.recording && bodySample <= 0) {
+          bodySample = 0.5;
+          bench.bodies(physics.countAwakeDynamic());
+        }
+        if (!wasRecording && bench.recording) {
+          profiler.resetCumulative();
+          api.benchRecording = true;
+          programBase = renderStats.programs;
+        } else if (bench.recording && renderStats.programs > programBase) {
+          programLabels.length = 0;
+          for (const label of gfx.programLabels(programBase, programLabels)) bench.lateShader(label);
+          programBase = renderStats.programs;
+        }
         if (bench.done) engine.finishBench(params.bench ?? 'none');
       }
       if (api && !api.ready && frames >= 3) api.ready = true;
@@ -312,6 +329,33 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     },
   });
   probes.register('stats', snapshot);
+  // Scene-graph census (profiling): every Object3D costs a visit per view and shadow cascade.
+  probes.register('sceneGraph', () => {
+    const byType: Record<string, number> = {};
+    let objects = 0;
+    let visible = 0;
+    let casters = 0;
+    let autoMatrix = 0;
+    let rigs = 0;
+    let hiddenRigs = 0;
+    let sharedDepth = 0;
+    gfx.scene.traverse((o) => {
+      objects++;
+      const bone = (o as THREE.Bone).isBone;
+      const type = bone ? 'Bone' : o.type;
+      byType[type] = (byType[type] ?? 0) + 1;
+      if (o.visible) visible++;
+      if (o.castShadow) casters++;
+      if (o.matrixAutoUpdate) autoMatrix++;
+      if (bone && !(o.parent as THREE.Bone | null)?.isBone) {
+        rigs++;
+        if (!o.visible) hiddenRigs++;
+      }
+      if ((o as THREE.Mesh).customDepthMaterial?.name.startsWith('shadowDepth:')) sharedDepth++;
+    });
+    return { objects, visible, casters, autoMatrix, byType, rigs, hiddenRigs, sharedDepth };
+  });
+  probes.register('programs', () => gfx.programKeys());
   probes.register('camera', () => ({
     x: gfx.camera.position.x,
     y: gfx.camera.position.y,

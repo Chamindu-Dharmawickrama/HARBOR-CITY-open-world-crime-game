@@ -9,11 +9,11 @@ external art or audio assets.
 
 **Built by [Chamindu Dharmawickrama](https://github.com/Chamindu-Dharmawickrama) using Claude Opus 5.5.**
 
-> **🚧 Work in progress: 12 of 13 milestones done (M0–M11).** The whole game is playable: the city on foot, by car
-> and by boat, traffic, pedestrians, combat and the police, the full ten-mission story and the side activities (taxi
-> fares, courier runs, Night Watch, three street races, Mayhem, the Export Board and 50 Stashes), through a day and
-> night cycle with changing weather, synthesised sound and three radio stations, with a map, shops, safehouses and
-> saves. What is left is optimisation and polish. See [Project status](#project-status).
+> **✅ All 13 milestones done (M0–M12).** The whole game is playable from the ferry to the end of the story and on in
+> free roam: the city on foot, by car and by boat, traffic, pedestrians, combat and the police, the ten-mission story
+> and the side activities (taxi fares, courier runs, Night Watch, three street races, Mayhem, the Export Board and 50
+> Stashes), through a day and night cycle with changing weather, synthesised sound and three radio stations, with a
+> map, shops, safehouses and saves. See [Project status](#project-status).
 
 | | | | |
 |---|---|---|---|
@@ -174,6 +174,8 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
      badges of heat and the roadblocks over the Halvard Bridge.
   10. **Harbor Lights**: the finale at night: storm Krane's tower with Marla's guns, ride up to his roof, finish
       him, and get out through every cruiser in the city.
+- Passing the finale ends the story with a closing card: a short epilogue and your play statistics. Then the city
+  stays open: free roam, every side activity, the Stashes and the Export Board go on.
 - An amber column marks where the next mission starts. Walk into it (or stop a car in it) with no heat.
 - On screen: the objective, subtitles with the speaker's name, a waypoint (or an arrow at the screen edge when it is
   behind you), title cards and key hints.
@@ -283,7 +285,7 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 
 ## Project status
 
-_Last updated: 13 December 2026. Milestone M11 is done and M12 is next._
+_Last updated: 14 December 2026. All milestones are done; M12 (optimisation, polish, final playtest) was the last._
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -299,16 +301,14 @@ _Last updated: 13 December 2026. Milestone M11 is done and M12 is next._
 | M9 | Audio and radio | ✅ Done | Everything synthesised in code: engines, sirens with Doppler, gunshots with distance and echo, ambience by district, hour and weather, babble voices, three radio stations of generated music |
 | M10 | HUD, menus, map, economy, save/load | ✅ Done | Minimap with GPS and the police search circle, full map with waypoints, title and pause menus with settings and gamepad navigation, weapon wheel, Ironside Arms and Threadline, safehouses with garages, pickups and drops, IndexedDB saves with versioned migrations |
 | M11 | Missions 4–10 and side activities | ✅ Done | Missions 4–10 (stealth, getaway, boat chase, sniper roof, rooftop fight, ambush, finale), sneak takedowns, Fare Game, Rush Delivery, Night Watch, three street races against AI, Mayhem, Export Board, 50 Stashes that unlock weapons |
-| M12 | Optimisation, polish, final playtest | 🔜 Next | Profile-driven optimisation, bug-bash, final playtest |
+| M12 | Optimisation, polish, final playtest | ✅ Done | Profile-driven optimisation (street level: a sixth to a third less main-thread time, a quarter fewer draw calls), no more shader or drawing-pipeline stalls in play, story-complete ending, scripted playthrough of the story in the engine, Definition-of-Done checklist ([PLAN.md §9](PLAN.md#9-definition-of-done-verified-at-m12)) |
 
-**Test counts at M11:** 755 unit and physics integration tests, 63 Playwright end-to-end tests. Every story
+**Test counts at M12:** 761 unit and physics integration tests, 65 Playwright end-to-end tests. Every story
 mission and every side activity is played through headless on each test run.
 
-**Not in yet:** the final optimisation pass (the Medium frame-time budget is to be checked again on an idle machine)
-and a full hand playtest of the whole game.
-
-**Coming next (M12, optimisation, polish, final playtest):** profiling on the target laptops, the hitches noted
-under [Performance](#performance), a bug-bash and a full playthrough of the story and every activity.
+**Still open:** the owner's own hand playtest of the whole game, and benchmarks on an idle machine (every M8–M12
+benchmark ran while a foreign background program kept part of the processor busy; under it, free roam at street level
+on Medium uses 10–13 ms of main thread per frame against a 10 ms target, see [Performance](#performance)).
 
 ## Getting started
 
@@ -496,7 +496,7 @@ criteria for each milestone.
 | `npm run test` | Vitest unit tests and physics integration tests (Rapier in Node) |
 | `npm run test:e2e` | Production build, then Playwright smoke tests (screenshots in `test-results/screenshots/`) |
 | `npm run ci` | All of the above: the gate every milestone has to pass |
-| `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|traffic\|combat\|police\|playground --vsync --time=HH:MM --weather=<kind>`; benchmarks run in clear weather unless `--weather` is given) |
+| `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|street\|traffic\|combat\|police\|playground --vsync --time=HH:MM --weather=<kind>`; benchmarks run in clear weather unless `--weather` is given). It reports frame times, main-thread time per system, draw calls, triangles, heap growth, the tab's memory, the most awake physics bodies, hitches with their costliest systems, and any shader compiled while recording. `--profile[=seconds]` also samples the main thread with the DevTools profiler (unminified build; `.cpuprofile` saved); `--dist=<dir>` benchmarks an already built copy (for comparing two builds back to back) |
 
 The end-to-end tests play the game through a virtual input device, the same input path a player uses, with no
 shortcuts. GitHub Actions runs `npm run ci` on every push to `main` and on every pull request.
@@ -537,6 +537,13 @@ Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** o
 | Arena firefight, uncapped: the M10 and M11 builds taking turns (M11, M10, M11, M10) | Radeon 780M · Medium | M11 120.1 and 123.8 fps (7.2 and 7.0 ms CPU per frame); M10 122.7 and 112.6 fps (7.1 and 7.7 ms) | M11 † |
 | City flythrough, vsync: the M10 and M11 builds back to back | Radeon 780M · Medium | M10 69.2 fps, 13.2 ms CPU per frame; M11 68.6 fps, 13.3 ms; about 194 draw calls, 0 frames over 50 ms | M11 † |
 | Side activities in play (development build, vsync off): free roam at a Mayhem marker / a Mayhem crew of eight attacking / the first 10 s of a race against three AI drivers | Radeon 780M · Medium | 56.5 / 46.5 / 50.3 fps, 17.0 / 20.7 / 19.2 ms CPU per frame. The activity systems take 0.01–0.09 ms, the mission systems 0.05–0.3 ms, the eight fighters' AI 1.35 ms | M11 † |
+| Walking the sidewalks at noon (new street-level benchmark), uncapped: the M11 and M12 builds taking turns (M11, M12, M11, M12) | Radeon 780M · Medium | M11 48.5 and 57.5 fps (18.9 and 16.2 ms CPU per frame, p95 35.3 and 33.7 ms, 268 draw calls, 400k triangles); M12 70.1 and 75.4 fps (12.7 and 11.9 ms CPU, p95 20.5 and 15.9 ms, 192 draw calls, 282k triangles) | M12 ‡ |
+| Rush-hour traffic, uncapped: the M11 and M12 builds taking turns | Radeon 780M · Medium | M11 67.3 and 74.5 fps (14.2 and 12.7 ms CPU per frame, 255–289 draw calls); M12 79.0 and 94.6 fps (11.9 and 9.9 ms CPU, p95 15.2 and 14.2 ms, 183–210 draw calls) | M12 ‡ |
+| City flythrough | Radeon 780M · Medium | Uncapped 111.4 fps (9.0 ms average, 12.7 ms p95, 8.1 ms CPU per frame, 161 draw calls); vsync 89.6 fps; 0 frames over 50 ms | M12 ‡ |
+| Street walk, vsync | Radeon 780M · Low / Medium / High | 89.9 / 87.0 / 61.5 fps; Medium 9.4 ms CPU per frame, 201 draw calls (an earlier Medium run in the same session: 71.6 fps, 12.4 ms CPU) | M12 ‡ |
+| Arena firefight, vsync | Radeon 780M · Medium | 90.0 fps, 4.2 ms CPU per frame, 0 frames over 50 ms (the single t ≈ 31.7 s frame since M5 is gone) | M12 ‡ |
+| Police at heat 5, at night, vsync | Radeon 780M · Medium | 65.7 fps, 14.1 ms CPU per frame, 288 draw calls, 50 awake physics bodies at most, 0 frames over 50 ms | M12 ‡ |
+| Street walk, uncapped / rush-hour traffic, vsync | RTX 3050 Laptop · High | 63.2 fps (14.4 ms CPU per frame, 371 draw calls, 36 cars, 78 pedestrians) / 89.7 fps (8.4 ms CPU, 332 draw calls) | M12 ‡ |
 
 † Measured while another program kept about 10 of the processor's 16 threads busy for the whole session. On this
 laptop the CPU and the Radeon 780M share one power budget, so the load slows both: the M7 build ran rush-hour traffic
@@ -560,6 +567,19 @@ under 0.5 ms per frame together. Free roam at street level on Medium already tak
 frame under this load (10 ms of it submitting the frame to the GPU), over the 10 ms budget: profiling that on an
 idle machine is the first job of M12.
 
+‡ At M12 the background program was still running (about four of the sixteen threads), on mains power. Every M12
+change was chosen from a CPU profile of the street-level walk and kept only when the M11 and M12 builds, run in turns
+back to back, agreed. The main-thread time per frame fell by a sixth to a third at street level and in traffic, the
+draw calls by about a quarter; the shadow pass (shared depth materials, characters' and cars' shadows limited to 60 m and
+100 m, bones out of the render traversals) and the props batch (only props in range) made most of it. No benchmark
+compiled a shader while recording any more: shader warm-ups now compile for the HDR target the game really draws into,
+with every light in place, and the HUD's gradients and shadows are drawn once behind the loading screen (the
+firefight's one long frame since M5 was the browser compiling a drawing pipeline for the first kill marker). Under
+this load, free roam on Medium averages 11–14 ms per frame (within the 16.6 ms budget) with 10–13 ms of main thread
+(the 10 ms target holds in the flythrough, the firefight and on lighter moments: 9.4 ms in the street walk with
+vsync). The tab itself uses 550–640 MB; the browser's GPU process adds 700–940 MB on the Radeon (shared system memory)
+and about 330 MB on the RTX 3050.
+
 At M10 the background program was still running, lighter (about 30 % of the processor in total), and the laptop
 was on mains power. Its speed still drifted by up to a third within minutes, for both builds alike: in the flythrough
 (which has no player, so no minimap) the M9 build ran at 109.7 fps uncapped and the M10 build at 82.8 fps, with every
@@ -570,11 +590,12 @@ the firefight shows the M10 interface itself costs well under 0.1 ms per frame.
 
 The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-working-versions). The main ones today:
 
-- Everything listed under **Not in yet** in [Project status](#project-status).
+- Everything listed under **Still open** in [Project status](#project-status).
 - Rain falls under bridges and in the tunnel too, and cars and people do not look wet. Street lamp light is baked at
   load (a knocked-down lamp still lights the ground) and lights only the ground and low walls; headlight pools lie
   flat on the road. Lightning is a flash without a bolt.
-- Sun shadows reach 110 m (Low), 200 m (Medium) or 320 m (High) from the camera, in two cascades on every preset.
+- Sun shadows reach 110 m (Low), 200 m (Medium) or 320 m (High) from the camera, in two cascades on every preset;
+  people cast them within about a third of that distance and vehicles within half (Medium: 60 m and 100 m).
   A car's shadow is cast by its whole body, windows included, so a car with shattered glass still casts a solid
   shadow. Ambient occlusion is not masked behind glass, water or rain, so a dark corner can show faintly through a
   window.

@@ -160,17 +160,18 @@ export class MissionMarkers {
     m.rotation.y = this.time * 2;
   }
 
-  /** Builds one of everything and compiles the shaders now (the first mission would stall a frame). */
-  warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
-    const at = camera.position;
+  /**
+   * Shader warm-up: one of every marker near `at` (the first mission would stall a frame compiling
+   * them). Returns their removal.
+   */
+  warmUp(at: THREE.Vector3): () => void {
     this.begin(0);
     this.start(at.x, at.y - 30, at.z - 20);
     this.destinationAt(at.x, at.y - 30, at.z - 20, 4);
     for (const kind of ['target', 'friend', 'vehicle'] as const)
       this.chevron(kind, at.x, at.y - 30, at.z - 20, 1);
     this.pickup(at.x, at.y - 30, at.z - 20);
-    renderer.compile(this.root, camera);
-    this.begin(0);
+    return () => this.begin(0);
   }
 
   private makeStart(): THREE.Object3D {

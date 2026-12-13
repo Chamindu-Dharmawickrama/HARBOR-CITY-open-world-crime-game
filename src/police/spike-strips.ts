@@ -60,7 +60,12 @@ export class SpikeStrips {
   totalBursts = 0;
 
   constructor(private readonly scene: THREE.Scene | null) {
-    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.4 });
+    this.material = new THREE.MeshStandardMaterial({
+      name: 'spikeStrip',
+      vertexColors: true,
+      roughness: 0.6,
+      metalness: 0.4,
+    });
   }
 
   /** Lays a strip of `length` m centred at (x, y, z), running along (ax, az). */

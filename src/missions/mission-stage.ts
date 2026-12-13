@@ -957,7 +957,12 @@ export class MissionStage implements MissionWorld {
       colour !== undefined
         ? {
             ...materials,
-            paint: new THREE.MeshStandardMaterial({ color: colour, roughness: 0.5, metalness: 0.3 }),
+            paint: new THREE.MeshStandardMaterial({
+              name: 'heliPaint',
+              color: colour,
+              roughness: 0.5,
+              metalness: 0.3,
+            }),
           }
         : materials,
     );

@@ -87,6 +87,30 @@ describe('BenchRecorder', () => {
     expect(bench.result(META).frames).toBe(60);
   });
 
+  it('lists shaders compiled while recording only', () => {
+    const bench = new BenchRecorder(0.5, 1);
+    bench.lateShader('during warm-up');
+    for (let i = 0; i < 10; i++) bench.frame(0.05, 1, 1, 1, null);
+    bench.lateShader('character');
+    for (let i = 0; i < 20; i++) bench.frame(0.05, 1, 1, 1, null);
+    bench.lateShader('after the end');
+    const late = bench.result(META).lateShaders;
+    expect(late.map((x) => x.label)).toEqual(['character']);
+    expect(late[0]?.atSeconds).toBeCloseTo(0, 5);
+  });
+
+  it('keeps the most awake bodies seen while recording', () => {
+    const bench = new BenchRecorder(0.5, 1);
+    bench.bodies(400);
+    for (let i = 0; i < 10; i++) bench.frame(0.05, 1, 1, 1, null);
+    bench.bodies(12);
+    bench.bodies(30);
+    bench.bodies(18);
+    for (let i = 0; i < 20; i++) bench.frame(0.05, 1, 1, 1, null);
+    bench.bodies(500);
+    expect(bench.result(META).awakeBodiesMax).toBe(30);
+  });
+
   it('reports null heap growth without heap data', () => {
     const bench = new BenchRecorder(0, 0.1);
     for (let i = 0; i < 10; i++) bench.frame(0.05, 1, 1, 1, null);

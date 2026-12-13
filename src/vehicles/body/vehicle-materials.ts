@@ -27,11 +27,17 @@ export interface LightUniforms {
 
 /** Shared paint material (colour is baked into vertex colours). */
 export function createPaintMaterial(): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.35 });
+  return new THREE.MeshStandardMaterial({
+    name: 'vehiclePaint',
+    vertexColors: true,
+    roughness: 0.35,
+    metalness: 0.35,
+  });
 }
 
 export function createGlassMaterial(cracked = false): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
+    name: 'vehicleGlass',
     color: cracked ? 0x6f7b86 : 0x1c2833,
     roughness: cracked ? 0.6 : 0.05,
     metalness: cracked ? 0.1 : 0.6,
@@ -40,7 +46,12 @@ export function createGlassMaterial(cracked = false): THREE.MeshStandardMaterial
 
 /** Burnt-out wreck look (replaces paint and glass). */
 export function createBurntMaterial(): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color: 0x1b1816, roughness: 0.95, metalness: 0.15 });
+  return new THREE.MeshStandardMaterial({
+    name: 'vehicleBurnt',
+    color: 0x1b1816,
+    roughness: 0.95,
+    metalness: 0.15,
+  });
 }
 
 /**
@@ -57,7 +68,12 @@ export function createLightMaterial(): { material: THREE.MeshStandardMaterial; u
     uBar: { value: 0 },
     uBarOn: { value: 0 },
   };
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0 });
+  const material = new THREE.MeshStandardMaterial({
+    name: 'vehicleLights',
+    vertexColors: true,
+    roughness: 0.3,
+    metalness: 0,
+  });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader

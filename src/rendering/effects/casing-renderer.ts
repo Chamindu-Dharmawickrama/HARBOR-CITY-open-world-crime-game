@@ -26,7 +26,12 @@ export class CasingRenderer {
   ) {
     this.data = new Float32Array(capacity * STRIDE);
     const geometry = new THREE.CylinderGeometry(0.0055, 0.0055, 0.022, 6).rotateZ(Math.PI / 2);
-    const material = new THREE.MeshStandardMaterial({ color: colour, metalness: 0.8, roughness: 0.35 });
+    const material = new THREE.MeshStandardMaterial({
+      name: 'casing',
+      color: colour,
+      metalness: 0.8,
+      roughness: 0.35,
+    });
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;

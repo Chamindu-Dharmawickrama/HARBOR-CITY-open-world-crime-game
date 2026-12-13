@@ -1517,3 +1517,40 @@ body {
   font: 700 15px var(--hc-mono);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }
+
+/* ---- M12: story complete --------------------------------------------------------------------- */
+.hc-story-complete .hc-menu-panel {
+  width: min(520px, calc(100vw - 60px));
+  text-align: center;
+}
+
+.hc-story-complete .hc-menu-page {
+  align-items: center;
+  gap: 14px;
+  flex: 1 1 auto;
+}
+
+/* The stats list scrolls inside the card, so the button stays on screen in a small window. */
+.hc-story-complete .hc-stats {
+  flex: 0 1 auto;
+  min-height: 60px;
+  overflow-y: auto;
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+}
+
+.hc-story-complete .hc-stats table {
+  height: max-content;
+}
+
+.hc-story-epilogue {
+  margin: 0;
+  color: var(--hc-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.hc-story-complete .hc-button {
+  text-align: center;
+}

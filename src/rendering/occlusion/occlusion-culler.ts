@@ -11,7 +11,11 @@ const BOX_TRIANGLES = [
  * geometry) are rasterised into a small depth buffer storing view depth (clip w). Each
  * occluder triangle writes its FARTHEST vertex depth, so the buffer never claims an occluder is
  * nearer than it is — culling is conservative (may keep hidden things, never hides visible
- * ones). A per-tile max-depth level makes most tests O(tiles).
+ * ones). A per-tile max-depth level makes most tests O(tiles). For a box wholly in front of the
+ * camera only the faces turned toward it are drawn (half the work): they cover its whole
+ * silhouette; at a few edge pixels a back face's farthest corner would have been nearer, so
+ * skipping it only keeps more. A box reaching past the near plane loses the faces that cross it,
+ * so its back faces are drawn too.
  */
 export class OcclusionCuller {
   readonly depth: Float32Array;
@@ -25,6 +29,8 @@ export class OcclusionCuller {
   occluders = 0;
   tested = 0;
   culled = 0;
+  /** Draw back faces too (tests compare both). */
+  backFaces = false;
 
   constructor(
     readonly width = 256,
@@ -69,9 +75,12 @@ export class OcclusionCuller {
         cz + axisZ * halfLength * sl + pz * halfWidth * sw,
       );
     }
+    let backFaces = this.backFaces;
+    for (let i = 0; i < 8; i++) if (this.sw[i] < NEAR_W) backFaces = true;
     let drawn = false;
     for (let t = 0; t < BOX_TRIANGLES.length; t += 3) {
-      if (this.rasterize(BOX_TRIANGLES[t], BOX_TRIANGLES[t + 1], BOX_TRIANGLES[t + 2])) drawn = true;
+      if (this.rasterize(BOX_TRIANGLES[t], BOX_TRIANGLES[t + 1], BOX_TRIANGLES[t + 2], backFaces))
+        drawn = true;
     }
     if (drawn) this.occluders++;
   }
@@ -155,7 +164,7 @@ export class OcclusionCuller {
     this.sy[i] = (1 - (cy * inv * 0.5 + 0.5)) * this.height;
   }
 
-  private rasterize(a: number, b: number, c: number): boolean {
+  private rasterize(a: number, b: number, c: number, backFaces: boolean): boolean {
     const wa = this.sw[a];
     const wb = this.sw[b];
     const wc = this.sw[c];
@@ -168,6 +177,8 @@ export class OcclusionCuller {
     const cy = this.sy[c];
     const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     if (Math.abs(area) < 1e-6) return false;
+    // The box triangles wind inward: a face toward the camera has a positive area on screen (y down).
+    if (area < 0 && !backFaces) return false;
     const sign = area > 0 ? 1 : -1;
     const depth = Math.max(wa, wb, wc);
     const minX = Math.max(0, Math.floor(Math.min(ax, bx, cx)));

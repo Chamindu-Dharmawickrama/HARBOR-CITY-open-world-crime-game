@@ -74,7 +74,11 @@ export class VehicleDamage {
   private flashTime = 0;
   private emitTimer = 0;
   private readonly wheelGeometry: THREE.BufferGeometry;
-  private readonly wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.9 });
+  private readonly wheelMaterial = new THREE.MeshStandardMaterial({
+    name: 'looseWheel',
+    color: 0x161616,
+    roughness: 0.9,
+  });
   /** Explosions so far (tests / stats). */
   explosions = 0;
 
@@ -183,6 +187,18 @@ export class VehicleDamage {
   }
 
   /** Damages a vehicle directly (debug command, weapons later). */
+  /**
+   * Shader warm-up: a loose wheel near `at` (the first wheel torn off in a crash would stall a frame
+   * compiling its shader). Returns its removal.
+   */
+  warmUp(at: THREE.Vector3): () => void {
+    const mesh = new THREE.Mesh(this.wheelGeometry, this.wheelMaterial);
+    mesh.position.set(at.x, at.y - 2, at.z - 8);
+    mesh.castShadow = true;
+    this.scene.add(mesh);
+    return () => this.scene.remove(mesh);
+  }
+
   damage(v: VehicleInstance, amount: number): void {
     if (v.wrecked) return;
     v.engineHealth = Math.max(0, v.engineHealth - amount);

@@ -20,7 +20,12 @@ import {
  * the ground under the street lamps.
  */
 export function createGroundMaterial(shared: SharedMaterialUniforms): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  const material = new THREE.MeshStandardMaterial({
+    name: 'ground',
+    vertexColors: true,
+    roughness: 0.9,
+    metalness: 0,
+  });
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uNight'] = shared.uNight;
     shader.uniforms['uTime'] = shared.uTime;

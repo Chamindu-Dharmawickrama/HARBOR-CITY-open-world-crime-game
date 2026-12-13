@@ -12,6 +12,11 @@ import type { PropSpec } from '../gen/types';
 import { CONTAINER_COLORS, PROP_PHYSICS, propGeometryKey } from './prop-library';
 
 const MAX_DEBRIS = 40;
+/**
+ * Most props shown at once (the batch's capacity). Only props in range are instances, so three's
+ * per-pass loop over the batch (main view and each shadow cascade) stays short.
+ */
+const MAX_SHOWN = 8192;
 const DEBRIS_LIFETIME = 45;
 
 interface Debris {
@@ -21,13 +26,24 @@ interface Debris {
 }
 
 /**
- * All street furniture in one BatchedMesh (a single draw call). Instances are culled by
- * distance; static colliders are created per streamed chunk; props hit hard enough are knocked
- * loose and become pooled dynamic debris bodies.
+ * All street furniture in one BatchedMesh (a single draw call). Only props within the prop
+ * distance are instances (added and removed as the camera moves); static colliders are created
+ * per streamed chunk; props hit hard enough are knocked loose and become pooled dynamic debris
+ * bodies.
  */
 export class PropManager {
   readonly mesh: THREE.BatchedMesh;
+  /** Batch instance of each prop while shown, else −1. */
   private readonly instanceOf: Int32Array;
+  /** Batch geometry of each prop (−1: no geometry). */
+  private readonly geometryOf: Int32Array;
+  private readonly capacity: number;
+  /**
+   * Knocked-loose debris draws with its own copy of the props material: sharing the batch's would
+   * flip that material between its batched and plain shader variants, and the first knock would
+   * stall a frame compiling the plain one (see `warmUp`).
+   */
+  private readonly debrisMaterial: THREE.Material;
   private readonly knocked: Uint8Array;
   private readonly colliders = new Map<number, Collider>();
   private readonly propByHandle = new Map<number, number>();
@@ -45,7 +61,7 @@ export class PropManager {
   constructor(
     private readonly props: readonly PropSpec[],
     private readonly library: Map<string, THREE.BufferGeometry>,
-    private readonly material: THREE.Material,
+    material: THREE.Material,
     private readonly physics: PhysicsWorld,
     private readonly world: World,
     private readonly scene: THREE.Scene,
@@ -63,7 +79,12 @@ export class PropManager {
       const spec = PROP_PHYSICS[this.props[id].type];
       if (spec && magnitude >= spec.knockForce) this.pendingKnocks.push(id);
     });
-    this.mesh = new THREE.BatchedMesh(Math.max(1, props.length), vertices, indices, material);
+    this.debrisMaterial = material.clone();
+    this.debrisMaterial.name = `${material.name}:debris`;
+    this.debrisMaterial.onBeforeCompile = (shader, renderer) => material.onBeforeCompile(shader, renderer);
+    this.debrisMaterial.customProgramCacheKey = () => material.customProgramCacheKey();
+    this.capacity = Math.max(1, Math.min(props.length, MAX_SHOWN));
+    this.mesh = new THREE.BatchedMesh(this.capacity, vertices, indices, material);
     this.mesh.perObjectFrustumCulled = true;
     this.mesh.sortObjects = false;
     this.mesh.castShadow = true;
@@ -72,26 +93,25 @@ export class PropManager {
     const geometryIds = new Map<string, number>();
     for (const [key, g] of library) geometryIds.set(key, this.mesh.addGeometry(g));
     this.instanceOf = new Int32Array(props.length).fill(-1);
+    this.geometryOf = new Int32Array(props.length).fill(-1);
     this.knocked = new Uint8Array(props.length);
     props.forEach((p, i) => {
-      const geometryId = geometryIds.get(propGeometryKey(p.type, p.variant));
-      if (geometryId === undefined) return;
-      const instance = this.mesh.addInstance(geometryId);
-      this.instanceOf[i] = instance;
-      this.mesh.setMatrixAt(instance, this.propMatrix(p));
-      this.color.setHex(
-        p.type === 'container' ? CONTAINER_COLORS[p.variant % CONTAINER_COLORS.length] : 0xffffff,
-      );
-      this.mesh.setColorAt(instance, this.color);
-      this.mesh.setVisibleAt(instance, false);
+      this.geometryOf[i] = geometryIds.get(propGeometryKey(p.type, p.variant)) ?? -1;
     });
+    // The colour texture exists from the start (it is part of the batch's shader variant).
+    if (geometryIds.size > 0) {
+      const probe = this.mesh.addInstance(0);
+      this.mesh.setColorAt(probe, this.color.setHex(0xffffff));
+      this.mesh.deleteInstance(probe);
+    }
     scene.add(this.mesh);
   }
 
-  get stats(): { visible: number; knocked: number; debris: number; colliders: number } {
+  get stats(): { total: number; visible: number; knocked: number; debris: number; colliders: number } {
     let knocked = 0;
     for (let i = 0; i < this.knocked.length; i++) knocked += this.knocked[i];
     return {
+      total: this.props.length,
       visible: this.visibleCount,
       knocked,
       debris: this.debris.length,
@@ -99,21 +119,51 @@ export class PropManager {
     };
   }
 
-  /** Shows props within `radius` of (x, z); hides the rest. */
+  /**
+   * Shader warm-up: a piece of debris near `at` (the first knock would stall a frame compiling its
+   * shader). Returns its removal.
+   */
+  warmUp(at: THREE.Vector3): () => void {
+    const geometry = this.library.values().next().value;
+    if (!geometry) return () => undefined;
+    const mesh = new THREE.Mesh(geometry, this.debrisMaterial);
+    mesh.position.set(at.x, at.y - 2, at.z - 6);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+    return () => this.scene.remove(mesh);
+  }
+
+  /** Shows props within `radius` of (x, z) (cranes farther); removes the rest from the batch. */
   updateVisibility(x: number, z: number, radius: number): void {
     const r2 = radius * radius;
-    let visible = 0;
+    // Leaving props first, so their batch slots are free for the ones coming into range.
     for (let i = 0; i < this.props.length; i++) {
-      const instance = this.instanceOf[i];
-      if (instance < 0) continue;
-      const p = this.props[i];
-      const dx = p.x - x;
-      const dz = p.z - z;
-      const show = this.knocked[i] === 0 && dx * dx + dz * dz < r2 * (p.type === 'crane' ? 6 : 1);
-      this.mesh.setVisibleAt(instance, show);
-      if (show) visible++;
+      if (this.instanceOf[i] < 0 || this.inRange(i, x, z, r2)) continue;
+      this.mesh.deleteInstance(this.instanceOf[i]);
+      this.instanceOf[i] = -1;
     }
-    this.visibleCount = visible;
+    for (let i = 0; i < this.props.length; i++) {
+      if (this.instanceOf[i] >= 0) continue;
+      const geometryId = this.geometryOf[i];
+      if (geometryId < 0 || this.mesh.instanceCount >= this.capacity || !this.inRange(i, x, z, r2)) continue;
+      const p = this.props[i];
+      const instance = this.mesh.addInstance(geometryId);
+      this.instanceOf[i] = instance;
+      this.mesh.setMatrixAt(instance, this.propMatrix(p));
+      this.color.setHex(
+        p.type === 'container' ? CONTAINER_COLORS[p.variant % CONTAINER_COLORS.length] : 0xffffff,
+      );
+      this.mesh.setColorAt(instance, this.color);
+    }
+    this.visibleCount = this.mesh.instanceCount;
+  }
+
+  private inRange(i: number, x: number, z: number, r2: number): boolean {
+    const p = this.props[i];
+    const dx = p.x - x;
+    const dz = p.z - z;
+    return this.knocked[i] === 0 && dx * dx + dz * dz < r2 * (p.type === 'crane' ? 6 : 1);
   }
 
   addColliders(propIds: readonly number[]): void {
@@ -159,7 +209,10 @@ export class PropManager {
     this.knocked[id] = 1;
     this.removeColliders([id]);
     const instance = this.instanceOf[id];
-    if (instance >= 0) this.mesh.setVisibleAt(instance, false);
+    if (instance >= 0) {
+      this.mesh.deleteInstance(instance);
+      this.instanceOf[id] = -1;
+    }
     if (this.debris.length >= MAX_DEBRIS) this.despawn(this.debris.shift() as Debris);
 
     this.quat.setFromAxisAngle(this.up, p.rotY);
@@ -178,7 +231,7 @@ export class PropManager {
         .setCollisionGroups(GROUPS_DYNAMIC_PROP),
       body,
     );
-    const mesh = new THREE.Mesh(geometry, this.material);
+    const mesh = new THREE.Mesh(geometry, this.debrisMaterial);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.scene.add(mesh);

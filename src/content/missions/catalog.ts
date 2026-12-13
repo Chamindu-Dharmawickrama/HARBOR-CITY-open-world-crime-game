@@ -26,3 +26,13 @@ export const MISSIONS: readonly MissionDef[] = [
   M09_DOUBLE_CROSS,
   M10_HARBOR_LIGHTS,
 ];
+
+/** The end card after the last story mission. */
+export const STORY_ENDING = {
+  title: 'HARBOR CITY',
+  subtitle: 'STORY COMPLETE',
+  epilogue:
+    "Krane's tower is dark and Halloran has left town. Cass came off the ferry with nothing; now the whole harbor knows the name.",
+  freeRoam:
+    'The city is still yours: fares, deliveries, Night Watch, street races, Mayhem, the Export Board and every Stash you have not found yet.',
+} as const;

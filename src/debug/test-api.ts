@@ -11,6 +11,8 @@ export interface HarborTestApi {
   readonly version: string;
   ready: boolean;
   bench: { done: boolean; result: unknown };
+  /** The benchmark has passed its warm-up and is recording (the bench script profiles from here). */
+  benchRecording: boolean;
   tick(): number;
   run(command: string): CommandResult;
   probe(name: string): unknown;
@@ -48,6 +50,7 @@ export function installTestApi(deps: TestApiDeps): HarborTestApi {
     version: deps.version,
     ready: false,
     bench: { done: false, result: null },
+    benchRecording: false,
     tick: deps.tick,
     run: (command) => deps.commands.execute(command),
     probe: (name) => deps.probes.read(name),

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { installHeightFog } from './environment/height-fog';
 import { PostPipeline } from './post/post-pipeline';
+import { assignShadowDepthMaterials } from './shadow-depth';
 import { effectivePixelRatio, type QualitySettings } from './quality';
 
 export type GpuPreference = 'default' | 'low-power' | 'high-performance';
@@ -25,6 +26,34 @@ export interface ColorProbe {
 const PROBE_WIDTH = 64;
 const PROBE_HEIGHT = 36;
 
+/** How program `i`'s cache key differs from the most alike older program ("#part: old → new"). */
+function keyChange(programs: readonly unknown[], i: number): string {
+  const parts = ((programs[i] as { cacheKey?: string }).cacheKey ?? '').split(',');
+  let best: string[] | null = null;
+  let bestSame = -1;
+  for (let j = 0; j < i; j++) {
+    const other = ((programs[j] as { cacheKey?: string }).cacheKey ?? '').split(',');
+    if (other.length !== parts.length || other[0] !== parts[0]) continue;
+    let same = 0;
+    for (let k = 0; k < parts.length; k++) if (parts[k] === other[k]) same++;
+    if (same > bestSame) {
+      bestSame = same;
+      best = other;
+    }
+  }
+  if (!best) return '(new kind)';
+  const changes: string[] = [];
+  for (let k = 0; k < parts.length && changes.length < 4; k++)
+    if (parts[k] !== best[k]) changes.push(`#${k}: ${best[k].slice(0, 24)} → ${parts[k].slice(0, 24)}`);
+  return `(${changes.join('; ')})`;
+}
+
+/**
+ * A shader warm-up: puts objects that the loaded scene does not show yet (effects, rare variants)
+ * into the scene and returns how to take them away again.
+ */
+export type ShaderWarmUp = () => () => void;
+
 /**
  * Owns the WebGL renderer, the main scene, the main camera and the post pipeline (every frame is
  * rendered into HDR targets, then ambient occlusion, bloom, tone mapping and SMAA).
@@ -37,6 +66,9 @@ export class GameRenderer {
   private quality: QualitySettings;
   private cssWidth = 1;
   private cssHeight = 1;
+  /** Seconds until new shadow casters get their per-variant depth material (see shadow-depth). */
+  private depthSweep = 0;
+  private readonly warmUps: ShaderWarmUp[] = [];
   private probeTarget: THREE.WebGLRenderTarget | null = null;
   readonly post: PostPipeline;
 
@@ -102,6 +134,15 @@ export class GameRenderer {
     this.post.setSize(this.cssWidth, this.cssHeight);
   }
 
+  /** View size in CSS pixels (cached at resize: reading the DOM per frame would force a layout). */
+  get viewWidth(): number {
+    return this.cssWidth;
+  }
+
+  get viewHeight(): number {
+    return this.cssHeight;
+  }
+
   get drawingBufferSize(): { width: number; height: number; pixelRatio: number } {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     return { width: size.x, height: size.y, pixelRatio: this.renderer.getPixelRatio() };
@@ -111,7 +152,50 @@ export class GameRenderer {
     this.renderer.info.reset();
   }
 
+  /**
+   * Registers a warm-up for `warmUpShaders`. Warm-ups run together at the end of loading, when
+   * every light is in the scene: the light counts are part of each shader, so a warm-up compiled
+   * before a later system adds its light (the helicopter searchlight, say) would miss the variant
+   * the game draws with.
+   */
+  addWarmUp(warmUp: ShaderWarmUp): void {
+    this.warmUps.push(warmUp);
+  }
+
+  /**
+   * Runs every registered warm-up, compiles the scene's shaders for the HDR target and draws one
+   * frame of it all, then removes the warm-up objects. The frame is drawn without frustum culling
+   * (warm-up objects sit out of view) and with fresh shadow maps: shadow-depth programs compile
+   * only when drawn.
+   */
+  warmUpShaders(): void {
+    const undo = this.warmUps.splice(0).map((warmUp) => warmUp());
+    assignShadowDepthMaterials(this.scene);
+    // Compiled for the target frames really draw into: every scene render goes into the post
+    // pipeline's linear HDR buffer, and a plain `renderer.compile` (made for the sRGB canvas)
+    // would warm up programs nothing uses.
+    const previous = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.post.composer.inputBuffer);
+    this.renderer.compile(this.scene, this.camera);
+    this.renderer.setRenderTarget(previous);
+    const culled: THREE.Object3D[] = [];
+    this.scene.traverse((o) => {
+      if (o.frustumCulled) {
+        o.frustumCulled = false;
+        culled.push(o);
+      }
+    });
+    this.render(0);
+    for (const o of culled) o.frustumCulled = true;
+    for (const u of undo) u();
+  }
+
   render(dt?: number): void {
+    this.depthSweep -= dt ?? 1 / 60;
+    if (this.depthSweep <= 0) {
+      this.depthSweep = 0.5;
+      assignShadowDepthMaterials(this.scene);
+    }
     // Consumed by the first scene render that has shadow-casting lights (the post RenderPass).
     this.renderer.shadowMap.needsUpdate = true;
     this.post.render(dt ?? 1 / 60);
@@ -126,6 +210,44 @@ export class GameRenderer {
     out.textures = info.memory.textures;
     out.programs = info.programs?.length ?? 0;
     return out;
+  }
+
+  /**
+   * Labels of the compiled shader programs from index `from` on (material name, else the start of
+   * the program cache key): the benchmark lists shaders compiled after its warm-up.
+   */
+  programLabels(from: number, out: string[]): string[] {
+    const programs = this.renderer.info.programs ?? [];
+    for (let i = from; i < programs.length; i++) {
+      const program = programs[i];
+      const p = program as unknown as { name?: string; cacheKey?: string };
+      // Which objects draw with it (a debug aid: one traversal per new program).
+      const users = new Set<string>();
+      this.scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.material || users.size >= 3) return;
+        for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          const props = this.renderer.properties.get(m) as { currentProgram?: unknown };
+          if (props.currentProgram === program)
+            users.add(`${object.name || object.type}/${m.name || m.type}`);
+        }
+      });
+      const label = p.name ? p.name : (p.cacheKey ?? '?').slice(0, 24);
+      out.push(
+        `${label}${users.size > 0 ? ` [${[...users].join(', ')}]` : ''} ${keyChange(programs, i)}`.trimEnd(),
+      );
+    }
+    return out;
+  }
+
+  /** Every compiled shader program, oldest first: name, cache key and the driver's info log (warnings). */
+  programKeys(): { name: string; key: string; log: string }[] {
+    const gl = this.renderer.getContext();
+    return (this.renderer.info.programs ?? []).map((program) => {
+      const p = program as unknown as { name?: string; cacheKey?: string; program?: WebGLProgram };
+      const log = p.program ? (gl.getProgramInfoLog(p.program) ?? '').trim() : '';
+      return { name: p.name ?? '', key: p.cacheKey ?? '', log };
+    });
   }
 
   /** Renders the current view into a small offscreen target and summarises its colours. */

@@ -250,7 +250,12 @@ export const PROP_PHYSICS: Partial<Record<PropType, PropPhysicsSpec>> = {
  * foliage sways with the wind (gusting, a phase per tree), and everything turns glossier when wet.
  */
 export function createPropMaterial(shared: SharedMaterialUniforms): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 });
+  const material = new THREE.MeshStandardMaterial({
+    name: 'props',
+    vertexColors: true,
+    roughness: 0.7,
+    metalness: 0.1,
+  });
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uNight'] = shared.uNight;
     shader.uniforms['uTime'] = shared.uTime;

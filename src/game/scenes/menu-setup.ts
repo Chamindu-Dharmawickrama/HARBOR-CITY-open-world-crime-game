@@ -1,9 +1,11 @@
 import type { AudioEngine } from '../../audio/audio-engine';
+import { STORY_ENDING } from '../../content/missions/catalog';
 import { cloneBindings } from '../../core/input/bindings';
 import type { SaveSlot } from '../../save/save-game';
 import { ActivityIndicator } from '../../ui/hud/activity-indicator';
 import { WeaponWheel, type WheelEntry } from '../../ui/hud/weapon-wheel';
 import { GameMenu } from '../../ui/menus/game-menu';
+import { StoryCompleteScreen } from '../../ui/screens/story-complete';
 import type { SettingsModel } from '../../ui/menus/settings-panel';
 import type { ChunkStreamer } from '../../world/streaming/chunk-streamer';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
@@ -14,7 +16,7 @@ import { audioPanelModel } from './audio-setup';
 import type { CombatHandle } from './combat-setup';
 import type { EconomyHandle } from './economy-setup';
 import type { MapHandle } from './map-setup';
-import type { MissionHandle } from './mission-setup';
+import { MISSION_FLOW, type MissionHandle } from './mission-setup';
 import type { PlayerHandle } from './player-setup';
 
 /** Simulation speed while the weapon wheel is open. */
@@ -195,6 +197,38 @@ export function setupMenus(engine: Engine, deps: MenuSceneDeps): MenuHandle {
     const screen = buildTitle();
     if (screen) host.open(screen);
   };
+
+  // ---- the end card: after the last story mission's pass card, back to free roam -----------------------
+  const finalMission = missions?.board.missions.at(-1)?.id ?? null;
+  let ending: StoryCompleteScreen | null = null;
+  let endingIn = -1;
+  let endings = 0;
+  engine.bus.on('mission:passed', ({ mission, job }) => {
+    if (!job && mission === finalMission) endingIn = MISSION_FLOW.passCard + 0.5;
+  });
+  scheduler.addRender({
+    name: 'storyEnding',
+    phase: 'ui',
+    renderUpdate: (ctx) => {
+      if (endingIn < 0 || host.isOpen) return;
+      endingIn -= ctx.frameSeconds;
+      if (endingIn > 0) return;
+      endingIn = -1;
+      ending ??= new StoryCompleteScreen(
+        root,
+        STORY_ENDING,
+        () => (economy ? economy.statLines() : []),
+        () => host.close(),
+      );
+      endings++;
+      host.open(ending);
+    },
+  });
+  probes.register('ending', () => ({
+    shown: endings,
+    open: ending?.visible ?? false,
+    pending: endingIn >= 0,
+  }));
 
   // ---- weapon wheel (held; slow motion; mouse or right stick points) ---------------------------------
   const wheel = new WeaponWheel(root);

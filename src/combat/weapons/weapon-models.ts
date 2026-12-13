@@ -185,7 +185,12 @@ export const WEAPON_MODEL_IDS = Object.keys(BUILDERS);
 
 /** One shared material for every weapon (vertex colours). */
 export function createWeaponMaterial(): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
+  return new THREE.MeshStandardMaterial({
+    name: 'weapon',
+    vertexColors: true,
+    roughness: 0.55,
+    metalness: 0.35,
+  });
 }
 
 export const CASING_COLOUR = BRASS;

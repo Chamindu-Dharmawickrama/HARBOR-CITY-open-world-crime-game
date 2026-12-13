@@ -152,7 +152,7 @@ export function setupMissions(
   // ---- HUD and markers ----------------------------------------------------------------------------
   const hud = new MissionHud(root);
   const markers = new MissionMarkers(gfx.scene);
-  markers.warm(gfx.renderer, gfx.camera);
+  gfx.addWarmUp(() => markers.warmUp(gfx.camera.position));
   const bindingOf = (action: string): Binding | undefined =>
     (input.getBindings() as Record<string, readonly Binding[] | undefined>)[action]?.[0];
   /** "{interact}" → the bound key. */
@@ -399,8 +399,8 @@ export function setupMissions(
       const t = running ? o.target : null;
       w.visible = t !== null;
       if (t) {
-        const width = root.clientWidth || 1;
-        const height = root.clientHeight || 1;
+        const width = engine.gfx.viewWidth;
+        const height = engine.gfx.viewHeight;
         v3.set(t.x, t.y + 1.4, t.z).project(camera);
         const behind = v3.z > 1;
         let nx = behind ? -v3.x : v3.x;

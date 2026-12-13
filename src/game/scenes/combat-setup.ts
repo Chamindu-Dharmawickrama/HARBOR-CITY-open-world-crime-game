@@ -34,11 +34,11 @@ export interface CombatHandle {
 const VEHICLE_BLAST = { radius: 10, damage: 150 } as const;
 
 /**
- * Compiles every combat material up front (tracers, bullet holes, casings, weapons and thrown
+ * Shader warm-up for every combat material (tracers, bullet holes, casings, weapons and thrown
  * projectiles, the throw arc), so the first shot, hole or grenade does not stall a frame on shader
- * compilation.
+ * compilation. Returns the clean-up.
  */
-function warmUpCombatShaders(engine: Engine, world: CombatWorld, player: PlayerCombat): void {
+function warmUpCombatShaders(engine: Engine, world: CombatWorld, player: PlayerCombat): () => void {
   const { gfx } = engine;
   const at = gfx.camera.position;
   const fx = world.fx;
@@ -53,12 +53,13 @@ function warmUpCombatShaders(engine: Engine, world: CombatWorld, player: PlayerC
   const arc = player.arc;
   arc.visible = true;
   arc.geometry.setDrawRange(0, 2);
-  gfx.renderer.compile(gfx.scene, gfx.camera);
-  arc.visible = false;
-  held.setModel(null);
-  fx?.tracers.clear();
-  fx?.decals.clear();
-  fx?.casings.clear();
+  return () => {
+    arc.visible = false;
+    held.setModel(null);
+    fx?.tracers.clear();
+    fx?.decals.clear();
+    fx?.casings.clear();
+  };
 }
 
 function weapon(id: string): WeaponDef {
@@ -134,7 +135,7 @@ export function setupCombat(
     gfx.scene,
     () => driving.busy,
   );
-  warmUpCombatShaders(engine, world, playerCombat);
+  engine.gfx.addWarmUp(() => warmUpCombatShaders(engine, world, playerCombat));
   scheduler.addFixed({
     name: 'playerCombat',
     phase: 'gameplay',
@@ -225,14 +226,14 @@ export function setupCombat(
       hudState.melee = !ranged;
       hudState.scoped = v.scoped;
       const cam = gfx.camera;
-      const height = root.clientHeight || 1;
+      const height = gfx.viewHeight;
       hudState.gap = (Math.tan(v.spread) / Math.tan((cam.fov * Math.PI) / 360)) * (height / 2);
       hudState.sinceHit = v.sinceHit;
       hudState.sinceKill = v.sinceKill;
       hudState.headshot = v.lastHeadshot;
       if (v.lock) {
         projected.copy(v.lock).project(cam);
-        hudState.lockX = ((projected.x + 1) / 2) * root.clientWidth;
+        hudState.lockX = ((projected.x + 1) / 2) * gfx.viewWidth;
         hudState.lockY = ((1 - projected.y) / 2) * height;
       } else hudState.lockX = null;
       hud.update(hudState, ctx.frameSeconds);

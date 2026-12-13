@@ -46,6 +46,8 @@ import { MenuHost } from '../menu-host';
 import { SaveService } from '../save-service';
 import { createCombatBench } from './combat-bench';
 import { createPoliceBench } from './police-bench';
+import { createStreetBench } from './street-bench';
+import { addStyleSamples } from '../../ui/style-warm-up';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
 import type { TrafficManager } from '../../ai/traffic/traffic-manager';
 import type { CombatHandle } from './combat-setup';
@@ -54,6 +56,12 @@ import type { CombatHandle } from './combat-setup';
 const SPAWN_NEAR = { x: 560, z: 430 };
 /** The developer obstacle course is placed in open water nearest this point (by the docks). */
 const COURSE_NEAR = { x: -930, z: 760 };
+
+/**
+ * Share of the shadow distance within which people and vehicles cast shadows (Medium: 60 m and
+ * 100 m). Farther out a person's shadow is a few texels of the far cascade.
+ */
+const SHADOW_RANGE = { people: 0.3, vehicles: 0.5 } as const;
 
 /** GPU upload volume per frame while streaming (keeps the command buffer from stalling). */
 const UPLOAD_BYTES_PER_FRAME = 768 * 1024;
@@ -260,6 +268,15 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     () => camera.position,
   );
   environment.attachVehicles(vehicleWorld.manager);
+  // People and vehicles stop casting shadows with distance (each caster is a draw per cascade).
+  vehicleWorld.manager.shadowViewer = camera;
+  vehicleWorld.npcs.shadowViewer = camera;
+  const applyShadowRanges = (): void => {
+    vehicleWorld.manager.shadowCastDistance = gfx.settings.shadowDistance * SHADOW_RANGE.vehicles;
+    vehicleWorld.npcs.shadowCastDistance = gfx.settings.shadowDistance * SHADOW_RANGE.people;
+  };
+  applyShadowRanges();
+  engine.bus.on('settings:qualityChanged', applyShadowRanges);
   probes.register('parking', () => ({
     spots: parkingSpots.length,
     lot: parkingSpots.filter((s) => s.kind === 'lot').length,
@@ -438,6 +455,8 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     });
     if (params.bench === 'combat') scheduler.addRender(createCombatBench(engine));
     if (params.bench === 'police') scheduler.addRender(createPoliceBench(engine));
+    if (params.bench === 'street')
+      scheduler.addRender(createStreetBench(engine, playerHandle, population.nav));
   }
   if (params.bench === 'traffic') scheduler.addRender(createTrafficChaseCamera(camera, population.traffic));
   setupAudio(engine, audio, {
@@ -450,6 +469,8 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     isWater: waterQuery.isWater,
   });
 
+  gfx.addWarmUp(() => props.warmUp(camera.position));
+
   // ---- prime streaming around the start position before showing the world -------------------
   const primeStart = performance.now();
   for (;;) {
@@ -460,6 +481,25 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     await nextFrame();
   }
   props.updateVisibility(camera.position.x, camera.position.z, gfx.settings.propDistance);
+  const primeMs = performance.now() - primeStart;
+
+  // ---- shaders: every one now, with every light in place and the start view streamed in --------
+  // Compiled for the HDR target and drawn once behind the loading screen (shadow-depth programs
+  // compile only when drawn), so the first explosion, helicopter or knocked lamp does not stall.
+  engine.loading.setStatus('Compiling shaders…');
+  await nextFrame();
+  const shadersStart = performance.now();
+  gfx.warmUpShaders();
+  // The same for the browser's own raster pipelines (HUD gradients, masks and blurred shadows).
+  const removeStyleSamples = addStyleSamples(engine.root);
+  for (let i = 0; i < 3; i++) await nextFrame();
+  removeStyleSamples();
+  const loading = {
+    primeMs: Math.round(primeMs),
+    shadersMs: Math.round(performance.now() - shadersStart),
+    programs: gfx.renderer.info.programs?.length ?? 0,
+  };
+  probes.register('loading', () => loading);
   // Normal play opens on the title menu (tests ask for it with ?title=1; a ?load= goes straight in).
   if (menus?.hasTitle && (!params.test || params.title) && !params.load) menus.showTitle();
 

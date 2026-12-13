@@ -92,6 +92,9 @@ export class VehicleManager {
   night = 0;
   private headlights: Headlights | null = null;
   private viewer: THREE.Object3D | null = null;
+  /** Vehicles farther than this from `shadowViewer` (the camera) cast no shadow (a draw per cascade). */
+  shadowViewer: THREE.Object3D | null = null;
+  shadowCastDistance = Infinity;
   readonly listeners: {
     spawned: ((v: VehicleInstance) => void)[];
     removed: ((v: VehicleInstance) => void)[];
@@ -279,9 +282,14 @@ export class VehicleManager {
         const beams = this.headlights !== null && this.viewer !== null && this.night > 0.05;
         const head = 0.35 + 0.65 * this.night;
         if (beams) this.headlights!.begin();
+        const shadowViewer = this.shadowViewer;
+        const shadowR2 = this.shadowCastDistance * this.shadowCastDistance;
         for (const v of this.vehicles) {
           interpolatePose(this.transforms, v.entity, ctx.alpha, pose);
           v.view.setTransform(pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw);
+          if (shadowViewer)
+            v.view.shadowCaster.castShadow =
+              (pose.x - shadowViewer.position.x) ** 2 + (pose.z - shadowViewer.position.z) ** 2 < shadowR2;
           if (v.sim instanceof RaycastVehicle) {
             v.view.updateWheels(v.sim.wheels);
             if (v.def.kind === 'bike') v.view.setLean(v.sim.lean);

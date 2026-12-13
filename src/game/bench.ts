@@ -31,6 +31,10 @@ export interface BenchResult extends BenchMeta {
   hitches: BenchHitch[];
   /** Whole-run average ms per frame of the costliest systems. */
   systems?: { name: string; avgMs: number }[];
+  /** Shader programs compiled while recording (each one stalls the frame it is first drawn in). */
+  lateShaders: { atSeconds: number; label: string }[];
+  /** Most awake dynamic physics bodies seen while recording (sampled twice a second). */
+  awakeBodiesMax: number;
 }
 
 export interface BenchHitch {
@@ -61,12 +65,14 @@ export class BenchRecorder {
   private triMax = 0;
   private heapStart: number | null = null;
   private heapEnd: number | null = null;
+  private awakeMax = 0;
   private over33 = 0;
   private over50 = 0;
   private readonly hitches: BenchHitch[] = [];
   private longTaskCount = 0;
   private longTaskMax = 0;
   private longTaskTotal = 0;
+  private readonly lateShaders: { atSeconds: number; label: string }[] = [];
 
   constructor(
     readonly warmupSeconds: number,
@@ -134,6 +140,17 @@ export class BenchRecorder {
     this.longTaskTotal += durationMs;
   }
 
+  /** Records a count of awake dynamic bodies (only while recording). */
+  bodies(awake: number): void {
+    if (this.phase === 'recording' && awake > this.awakeMax) this.awakeMax = awake;
+  }
+
+  /** Records a shader program compiled while recording. */
+  lateShader(label: string): void {
+    if (this.phase !== 'recording' || this.lateShaders.length >= 64) return;
+    this.lateShaders.push({ atSeconds: this.elapsed, label });
+  }
+
   result(meta: BenchMeta): BenchResult {
     const frameMs = summarize(this.frameMs, this.count);
     const n = Math.max(1, this.count);
@@ -158,6 +175,8 @@ export class BenchRecorder {
       framesOver50ms: this.over50,
       longTasks: { count: this.longTaskCount, maxMs: this.longTaskMax, totalMs: this.longTaskTotal },
       hitches: [...this.hitches],
+      lateShaders: [...this.lateShaders],
+      awakeBodiesMax: this.awakeMax,
     };
   }
 }

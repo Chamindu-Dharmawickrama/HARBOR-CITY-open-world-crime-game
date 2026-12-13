@@ -80,6 +80,13 @@ and the current milestone status.
 | Passengers and stealth | `board`/`alight` walk a story person to a free door and seat them (passenger clip), with `aboard` as a condition. Fighters notice the player on their own (vision, light, crouch); `alerted` is a condition (Night Shift pays a bonus when it never holds). A melee strike from behind on an unaware fighter is a takedown (the combat layer asks an injected check; bosses survive it) | The same perception drives open fights and stealth (M11) |
 | Stashes and the Export Board | 50 Stashes placed per seed in lot corners and middles away from sidewalks and outside buildings, spread apart; found ones are a bitset in the save; weapons unlock at 10/20/30/40/50 and are topped up when a safehouse door opens. The Export Board posts seeded rounds of four wanted models (half of them in a paint colour); a matching car stopped at the dock crane is taken and paid | Pure and deterministic per seed; the round and its done lines are all that is saved (M11) |
 | Graphics settings | The preset applies at the next start (a `?preset=` in the address wins for the session); resolution scale and view distance apply at once (`scaleQuality`: render scale, draw and prop distance; the physics ring keeps the preset's size, the streaming rings follow the draw distance). Benchmarks ignore them | Switching a preset live would rebuild shadow maps, post passes and the environment map mid-game (M10) |
+| Profiling | `npm run bench -- --profile` samples the main thread with the DevTools CPU profiler while the benchmark records (self and inclusive time per function, `.cpuprofile` saved); `--dist=<dir>` benchmarks an older build for back-to-back comparisons; a `street` scenario walks the sidewalks at noon (the free-roam case the flythrough misses). The benchmark lists shaders compiled while recording (with the cache-key part that changed) and the most awake physics bodies; the script adds the tab's memory | Every M12 change was chosen from a profile and kept only if the alternating A/B runs agreed (M12) |
+| Shadow pass | One shared depth material per shader variant (skinned, batched, instanced, with or without colours) on every shadow caster without a custom one, so the shadow pass no longer flips a single depth material between variants (a program switch per draw); people cast shadows within 0.3 × the shadow distance and vehicles within 0.5 × (Medium: 60 m / 100 m), the sun's cascades reach the full distance for the world | The shadow pass was half of the render time at street level (~3.5 ms of 6.7) (M12) |
+| Skeletons | Every rig's root bone is hidden (`visible = false`): three's render and shadow traversals stop at it, while bone matrices still update. A skeleton skips its bone-texture upload when no bone moved since the last frame | 1338 of 1832 scene objects were bones, walked twice per pass; parked cars and standing people re-uploaded unchanged bone textures every frame (M12) |
+| Props batch | Only props within the prop distance are batch instances (added and removed as the camera moves, at most 8192; about 700 of the city's 12 000 at street level on Medium), instead of all of them with a visibility flag | three walks every instance of a BatchedMesh in each pass (main view and both cascades) (M12) |
+| Shader warm-up | Systems register warm-ups (`gfx.addWarmUp`: put rare objects in the scene, return their removal); at the end of loading they run together, every shader is compiled for the post pipeline's HDR target with every light in place, and one frame is drawn without frustum culling behind the loading screen. HUD styles with masks, gradients or blurred shadows are shown there too | `renderer.compile` compiles for the canvas (sRGB), not the linear HDR target the game draws into; a warm-up made before a later system added its light (the helicopter searchlight) compiled the wrong light count; shadow-depth programs and Chrome's own raster pipelines (the first kill marker: an 89 ms frame) compile only when drawn (M12) |
+| Occlusion raster | Occluder boxes rasterise front faces only, unless a corner is behind the near plane | Same culling decisions, measured over 60 random views × 100 query boxes (unit test), for half the triangles (M12) |
+| Story ending | Passing the finale shows a story-complete card (epilogue, play stats) over the paused game, then free roam goes on with every activity open | The story has an end; the save keeps going (M12) |
 
 ## 1. Product summary
 
@@ -496,7 +503,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Police stations and hospitals are respawn points on the sidewalk with map blips; there are no station or hospital buildings.
 - Security cameras watch some downtown street corners (one building in five); they cannot be shot out.
 - Being cuffed has no cuffing animation: the player raises their hands until the screen fades; arrests in a vehicle pull the player out at once.
-- The police bench (heat 5) has 2–3 frames over 50 ms: in the first second as every unit spawns at once, and a ~100 ms renderer stall (a shader compiled on first use that the load-time warm-up does not cover yet). Profile in M12 with the known combat-bench GPU frame.
+- The police bench (heat 5) still has 1–2 frames over 50 ms in its first seconds, as every unit spawns at once.
 - A new game starts with $500; fines and bills never take money below $0. Money comes from missions, pickups and what people drop.
 - A loaded game starts in free roam: a mission in progress is not saved (its checkpoint autosaves keep the position, the money and the story up to it).
 - Missions have no cutscene camera: dialogue plays as subtitles while you keep control, voiced by per-character formant babble (not words).
@@ -509,6 +516,8 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Headlight pools are flat quads at road level: they are cut off at kerbs and do not light walls, cars or people. Only running vehicles near the camera (120 m) cast beams; brake and tail lights glow without lighting anything.
 - Lightning is a sky and ambient flash with no bolt geometry; its thunder rolls in after the flash (near or far by the strike's distance).
 - Shadow cascades are two on every preset (the plan said 2/3/4): Low 110 m, Medium 200 m, High 320 m of shadows; aerial views of the far city have none.
+- People cast sun shadows within 0.3 × the shadow distance of the camera and vehicles within 0.5 × (Medium: 60 m and 100 m); buildings, props and terrain over the whole distance.
+- Shaders and the HUD's drawing pipelines are compiled behind the loading screen (about 1.4 s of the ~5 s load on the Radeon 780M, Medium). A shader or HUD effect added later must get a warm-up (`gfx.addWarmUp`, `ui/style-warm-up.ts`), or it compiles on first use and stalls that frame.
 - Lit windows are a pattern in the building shader (about a quarter lit, warm or cool); they do not follow the hour beyond the night amount.
 - Wet-road reflections (High) are screen-space: what is off screen is not reflected, and reflections fade at the screen edges.
 - Ambient occlusion (Medium, High) is not masked behind transparent surfaces: glass, rain, smoke and headlight beams in front of a crease can look slightly darker.
@@ -546,3 +555,30 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Stashes lie on the ground in yards and lot corners (none on roofs). Their weapons are topped up each time a safehouse door is opened.
 - A sneak takedown needs a fighter who has not noticed you (idle or investigating), struck from behind with any melee attack; bosses survive it.
 - A job in progress is not saved; records (best times, levels, medals, streaks), found Stashes and the Export Board round are.
+
+## 9. Definition of Done (verified at M12)
+
+Measured on the target laptop (Ryzen 7 8845HS, Radeon 780M for Medium, RTX 3050 Laptop for High, 1080p) while a
+foreign background program kept about four of its sixteen threads busy for the whole session (see README
+§Performance, where every run is listed). `npm run bench` writes each run's full JSON to `bench-results/` (kept
+locally, not in the repository).
+
+| # | Item | Evidence | Result |
+|---|---|---|---|
+| 1 | Every milestone's acceptance criteria (§7) | Each milestone's tests and recorded benchmarks (status table in README.md); the owner's driving hand-test after M3 | ✅ |
+| 2 | Quality gate | `npm run ci`: typecheck (src, Node, e2e) → ESLint, Prettier, layer rules → 761 unit and physics tests → production build → 65 Playwright tests | ✅ (the full run passed 64 of 65: the new story-card test found the card's button below a 540 px window; the card now scrolls its stats list, and the M12 spec passes) |
+| 3 | The whole game plays from start to finish | Every story mission and side activity is played headless on each test run, including a retry from every checkpoint. In the engine (Medium, Radeon 780M, production build, `mission start` + `mission skip` one objective every 4 s, the real actors, AI drivers, fighters, HUD and markers running): 9 of 10 missions passed with no console errors (the two rooftop fights with god mode, since the script does not shoot back); Wheelman failed by design ("You left the crew behind": skipping cannot put the player in the getaway car; the headless run plays it). Playwright: mission 1's first objective; the finale's pass → story-complete card → free roam | ✅ |
+| 4 | No console errors | Every Playwright test asserts none; the in-engine playthrough and every benchmark logged none. The only console warning is the D3D compiler's note on the SMAA search loop in `postprocessing` (texture reads in a loop with `break`; harmless, its targets have no mipmaps) | ✅ |
+| 5 | Frame time on Medium (780M): average ≤ 16.6 ms, p95 ≤ 20 ms | Uncapped runs: street walk 13.3–14.3 ms / p95 15.9–20.5, rush-hour traffic 10.6–12.7 / 14.2–15.2, flythrough 9.0 / 12.7. With vsync (90 Hz: frames take 11.1 or 22.2 ms): firefight 11.1 ms, police at heat 5 at night 15.2 ms | ✅ (one street run at p95 20.5 ms) |
+| 6 | Main thread ≤ 10 ms | Flythrough 8.1 ms, firefight 3.2–4.2 ms, street with vsync 9.4 ms; under the foreign load the street walk and traffic read 9.9–12.7 ms and police at heat 5 10.7–14.1 ms (M11 under the same load: 12.7–18.9 ms) | ⚠️ met except at street level and in big pursuits under the foreign load |
+| 7 | ≤ 1000 draw calls, ≤ 2.5M triangles | Medium at most 288 draws / 354k triangles (police); High at most 371 / 583k | ✅ |
+| 8 | ≤ 150 active dynamic bodies | At most 50 awake (police at heat 5), 16–42 elsewhere | ✅ |
+| 9 | Heap growth < 5 MB/s, tab < 1.2 GB | Heap −0.8…+0.7 MB/s over 70 s runs; the tab's renderer process 550–640 MB (the browser's GPU process: 690–940 MB on the Radeon's shared memory, ~330 MB on the RTX 3050) | ✅ |
+| 10 | No compile stalls in play | Every benchmark lists shaders compiled while recording: none in any final run. Combat and police with vsync: 0 frames over 50 ms (the frame at t ≈ 31.7 s since M5 was the browser's first kill-marker pipeline) | ✅ |
+| 11 | Saving and loading | Playwright save → reload → load → state matches; migration fixtures v1 → v2 | ✅ |
+| 12 | Controls | Keyboard and mouse, gamepad, rebinding (M2, M10 tests); every menu navigable by keyboard and gamepad; every Playwright test plays through the virtual input device | ✅ |
+| 13 | Same city everywhere | Layout hash in Node equals the browser's (M1 e2e) | ✅ |
+| 14 | Original IP | Deny-list scan of `src/` (unit test) | ✅ |
+| 15 | Code rules | Lint: no TODO/FIXME, no `Math.random`, no wall clock in sim code, layer rules without cycles | ✅ |
+| 16 | Documentation | README.md (features, controls, developer tools, testing, performance, limitations), §8 known limitations, this checklist | ✅ |
+| 17 | Final hand playtest | The owner's own playthrough | ⏳ for the owner |

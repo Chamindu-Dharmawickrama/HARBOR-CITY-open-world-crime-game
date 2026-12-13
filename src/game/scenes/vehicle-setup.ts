@@ -66,8 +66,9 @@ export function setupVehicles(
   const smoke = new ParticleSystem(1600, false, 'smoke');
   const glow = new ParticleSystem(1200, true, 'glow');
   gfx.scene.add(smoke.points, glow.points);
-  warmUpShaders(engine, materials, smoke, glow);
+  engine.gfx.addWarmUp(() => warmUpShaders(engine, materials, smoke, glow));
   const damage = new VehicleDamage(physics, manager, gfx.scene, smoke, glow, bus, rngs.get('vehicleFx'));
+  gfx.addWarmUp(() => damage.warmUp(gfx.camera.position));
   const parked = new ParkedVehicles(
     spots,
     ALL_VEHICLES,
@@ -116,17 +117,17 @@ export function setupVehicles(
 /**
  * Compiles every vehicle/particle shader variant up front (paint, glass, cracked glass, burnt,
  * lights, skinning, both particle blends) so the first parked car or explosion does not stall a
- * frame on shader compilation.
+ * frame on shader compilation. A shader warm-up: returns the clean-up.
  */
 function warmUpShaders(
   engine: Engine,
   materials: VehicleMaterials,
   smoke: ParticleSystem,
   glow: ParticleSystem,
-): void {
+): () => void {
   const { gfx } = engine;
   const def = ALL_VEHICLES.find((d) => d.kind === 'car');
-  if (!def) return;
+  if (!def) return () => undefined;
   const model = buildVehicleModel(def, def.colours[0]);
   const views = [
     new VehicleView(model, def, materials),
@@ -144,10 +145,11 @@ function warmUpShaders(
   glow.emit(at.x, at.y, at.z - 10, 0, 0, 0, PARTICLES.fire);
   smoke.update(0, gfx.camera, 1);
   glow.update(0, gfx.camera, 1);
-  gfx.renderer.compile(gfx.scene, gfx.camera);
-  for (const v of views) v.dispose();
-  smoke.clear();
-  glow.clear();
+  return () => {
+    for (const v of views) v.dispose();
+    smoke.clear();
+    glow.clear();
+  };
 }
 
 /** The player's driving: controller, chase camera, HUD, explosion damage, debug commands, probes. */

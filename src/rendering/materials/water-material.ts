@@ -21,7 +21,12 @@ export function createWaterMaterial(
   shared: SharedMaterialUniforms,
   holes: readonly WaterHole[],
 ): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ color: 0x1b3846, roughness: 0.12, metalness: 0.0 });
+  const material = new THREE.MeshStandardMaterial({
+    name: 'water',
+    color: 0x1b3846,
+    roughness: 0.12,
+    metalness: 0.0,
+  });
   const holeA = Array.from({ length: MAX_WATER_HOLES }, (_, i) => {
     const h = holes[i];
     return h

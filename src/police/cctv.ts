@@ -64,6 +64,7 @@ export function createCctvMesh(cameras: readonly CctvCamera[]): THREE.InstancedM
   const geo = new THREE.BoxGeometry(0.22, 0.2, 0.45);
   geo.translate(0, 0, 0.18);
   const mat = new THREE.MeshStandardMaterial({
+    name: 'cctv',
     color: 0xd9dadc,
     roughness: 0.5,
     emissive: 0x330000,

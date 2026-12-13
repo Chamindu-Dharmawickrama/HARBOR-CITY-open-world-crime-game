@@ -386,6 +386,12 @@ export class NpcManager {
     };
   /** At most this many ragdolls simulate at once (the oldest is frozen when a new one starts). */
   maxRagdolls = 8;
+  /**
+   * Characters farther than `shadowCastDistance` from `shadowViewer` (the camera) cast no shadow:
+   * at that range it is a few texels of the far cascade, and each caster costs a draw per cascade.
+   */
+  shadowViewer: THREE.Object3D | null = null;
+  shadowCastDistance = Infinity;
   private readonly transforms: TransformStore;
   private readonly ragdolls: NpcCharacter[] = [];
 
@@ -492,6 +498,15 @@ export class NpcManager {
       phase: 'animation',
       renderUpdate: (ctx): void => {
         for (const npc of this.npcs) npc.render(ctx, this.transforms);
+        const viewer = this.shadowViewer;
+        if (!viewer) return;
+        const r2 = this.shadowCastDistance * this.shadowCastDistance;
+        const vx = viewer.position.x;
+        const vz = viewer.position.z;
+        for (const npc of this.npcs) {
+          const p = npc.view.root.position;
+          npc.view.rig.mesh.castShadow = (p.x - vx) ** 2 + (p.z - vz) ** 2 < r2;
+        }
       },
     };
   }

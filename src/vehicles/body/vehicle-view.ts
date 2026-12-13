@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { skipUnchangedBones } from '../../rendering/lazy-skeleton';
 import { SHADOW_PROXY_LAYER } from '../../rendering/shadow-layers';
 import type { WheelState } from '../sim/raycast-vehicle';
 import type { VehicleDef } from '../vehicle-def';
@@ -72,7 +73,11 @@ export class VehicleView {
       if (b.parent >= 0) this.bones[b.parent].add(bone);
     });
     this.mesh.add(this.bones[0]);
+    // Never drawn: hidden bones keep their world matrices but leave the render traversals.
+    this.bones[0].visible = false;
     this.mesh.bind(new THREE.Skeleton(this.bones));
+    // Parked and stopped cars keep their bone texture (the proxy below shares the skeleton).
+    skipUnchangedBones(this.mesh.skeleton);
     this.mesh.boundingSphere = model.bounds.clone();
     this.root.add(this.mesh);
     // Attached binding cancels the proxy's own transform, so it skins exactly like the mesh; it

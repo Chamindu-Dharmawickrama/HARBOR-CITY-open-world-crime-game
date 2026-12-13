@@ -16,7 +16,12 @@ import {
  * map) light the lowest floors at night.
  */
 export function createBuildingMaterial(shared: SharedMaterialUniforms): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+  const material = new THREE.MeshStandardMaterial({
+    name: 'buildings',
+    vertexColors: true,
+    roughness: 0.85,
+    metalness: 0,
+  });
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uNight'] = shared.uNight;
     bindWeatherUniforms(shader.uniforms, shared);
@@ -67,46 +72,51 @@ vec2 hc_windows(int style, vec2 cell, vec2 idx, float seed) {
   return vec2(mask, lit * (0.35 + 0.65 * hc_hash13(vec3(idx, seed + 5.0))));
 }
 vec3 hc_building(vec3 base, out float rough, out float metal, out vec3 emissiveOut) {
+  // One exit (early returns make the D3D compiler warn about an uninitialised result).
   rough = 0.85;
   metal = 0.0;
   emissiveOut = vec3(0.0);
+  vec3 result;
   int style = int(vBData.x + 0.5);
   float seed = vBData.w;
+  vec2 uv = vBUv;
   if (style >= 20) {
     vec2 w = vBWorld.xz;
-    if (style == 20) { rough = 0.95; return base * (0.75 + 0.35 * hc_fbm(w * 0.7)); }
-    if (style == 21) { rough = 0.8; float row = hc_band(fract(vBWorld.y / 0.32), 0.0, 0.12); return base * (1.0 - 0.3 * row) * (0.9 + 0.2 * hc_noise(w * 2.0)); }
-    if (style == 22) { rough = 0.5; metal = 0.6; return vec3(0.55, 0.57, 0.58) * (0.85 + 0.15 * hc_band(fract((w.x + w.y) / 0.6), 0.0, 0.2)); }
-    if (style == 23) { rough = 0.12; metal = 0.4; emissiveOut = vec3(1.0, 0.85, 0.6) * uNight * 0.6; return vec3(0.12, 0.16, 0.2); }
+    if (style == 20) { rough = 0.95; result = base * (0.75 + 0.35 * hc_fbm(w * 0.7)); }
+    else if (style == 21) { rough = 0.8; float row = hc_band(fract(vBWorld.y / 0.32), 0.0, 0.12); result = base * (1.0 - 0.3 * row) * (0.9 + 0.2 * hc_noise(w * 2.0)); }
+    else if (style == 22) { rough = 0.5; metal = 0.6; result = vec3(0.55, 0.57, 0.58) * (0.85 + 0.15 * hc_band(fract((w.x + w.y) / 0.6), 0.0, 0.2)); }
+    else if (style == 23) { rough = 0.12; metal = 0.4; emissiveOut = vec3(1.0, 0.85, 0.6) * uNight * 0.6; result = vec3(0.12, 0.16, 0.2); }
+    else { rough = 0.9; result = vec3(0.62, 0.61, 0.58); }
+  } else if (uv.y < 0.0) {
     rough = 0.9;
-    return vec3(0.62, 0.61, 0.58);
+    result = base * 0.55;
+  } else {
+    float floorH = max(2.4, vBData.y);
+    float bay = max(1.0, vBData.z);
+    vec2 cell = vec2(fract(uv.x / bay), fract(uv.y / floorH));
+    vec2 idx = vec2(floor(uv.x / bay), floor(uv.y / floorH));
+    vec2 win = hc_windows(style, cell, idx, seed);
+    vec3 wall = base * (0.86 + 0.18 * hc_fbm(vBWorld.xz * 0.2 + vBWorld.y * 0.13));
+    if (style == 2) {
+      float course = hc_band(fract(uv.y / 0.3), 0.0, 0.08) + hc_band(fract((uv.x + step(0.5, fract(uv.y / 0.6)) * 0.45) / 0.9), 0.0, 0.04);
+      wall *= 1.0 - 0.18 * clamp(course, 0.0, 1.0);
+    }
+    if (style == 4) wall *= 0.9 + 0.1 * hc_band(fract(uv.x / 0.5), 0.0, 0.5);
+    if (style == 0) {
+      float mullion = 1.0 - win.x;
+      wall = mix(vec3(0.22, 0.25, 0.28), base, 0.35);
+      win.x = 1.0 - mullion * 0.85;
+    }
+    vec3 glass = mix(vec3(0.05, 0.07, 0.09), vec3(0.16, 0.2, 0.26), hc_hash13(vec3(idx, seed + 3.0)));
+    rough = mix(0.88, 0.06, win.x);
+    metal = mix(0.0, style == 0 ? 0.7 : 0.35, win.x);
+    // Mostly warm interiors, some cool (screens, fluorescent offices).
+    vec3 warm = mix(vec3(1.0, 0.52, 0.2), vec3(0.5, 0.7, 1.0), step(0.82, hc_hash13(vec3(idx, seed + 9.0))));
+    // Ceiling lights: brighter toward the top of the window.
+    emissiveOut = warm * win.x * win.y * uNight * (style == 0 ? 0.32 : 0.5) * (0.55 + 0.6 * cell.y);
+    result = mix(wall, glass, win.x);
   }
-  float floorH = max(2.4, vBData.y);
-  float bay = max(1.0, vBData.z);
-  vec2 uv = vBUv;
-  if (uv.y < 0.0) { rough = 0.9; return base * 0.55; }
-  vec2 cell = vec2(fract(uv.x / bay), fract(uv.y / floorH));
-  vec2 idx = vec2(floor(uv.x / bay), floor(uv.y / floorH));
-  vec2 win = hc_windows(style, cell, idx, seed);
-  vec3 wall = base * (0.86 + 0.18 * hc_fbm(vBWorld.xz * 0.2 + vBWorld.y * 0.13));
-  if (style == 2) {
-    float course = hc_band(fract(uv.y / 0.3), 0.0, 0.08) + hc_band(fract((uv.x + step(0.5, fract(uv.y / 0.6)) * 0.45) / 0.9), 0.0, 0.04);
-    wall *= 1.0 - 0.18 * clamp(course, 0.0, 1.0);
-  }
-  if (style == 4) wall *= 0.9 + 0.1 * hc_band(fract(uv.x / 0.5), 0.0, 0.5);
-  if (style == 0) {
-    float mullion = 1.0 - win.x;
-    wall = mix(vec3(0.22, 0.25, 0.28), base, 0.35);
-    win.x = 1.0 - mullion * 0.85;
-  }
-  vec3 glass = mix(vec3(0.05, 0.07, 0.09), vec3(0.16, 0.2, 0.26), hc_hash13(vec3(idx, seed + 3.0)));
-  rough = mix(0.88, 0.06, win.x);
-  metal = mix(0.0, style == 0 ? 0.7 : 0.35, win.x);
-  // Mostly warm interiors, some cool (screens, fluorescent offices).
-  vec3 warm = mix(vec3(1.0, 0.52, 0.2), vec3(0.5, 0.7, 1.0), step(0.82, hc_hash13(vec3(idx, seed + 9.0))));
-  // Ceiling lights: brighter toward the top of the window.
-  emissiveOut = warm * win.x * win.y * uNight * (style == 0 ? 0.32 : 0.5) * (0.55 + 0.6 * cell.y);
-  return mix(wall, glass, win.x);
+  return result;
 }`,
       )
       .replace(

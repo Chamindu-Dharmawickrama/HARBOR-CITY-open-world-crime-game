@@ -238,9 +238,24 @@ export interface HeliMaterials {
 
 export function createHeliMaterials(): HeliMaterials {
   return {
-    paint: new THREE.MeshStandardMaterial({ color: 0x1c2c4f, roughness: 0.45, metalness: 0.3 }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.7, metalness: 0.2 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.1, metalness: 0.6 }),
+    paint: new THREE.MeshStandardMaterial({
+      name: 'heliPaint',
+      color: 0x1c2c4f,
+      roughness: 0.45,
+      metalness: 0.3,
+    }),
+    dark: new THREE.MeshStandardMaterial({
+      name: 'heliDark',
+      color: 0x15171b,
+      roughness: 0.7,
+      metalness: 0.2,
+    }),
+    glass: new THREE.MeshStandardMaterial({
+      name: 'heliGlass',
+      color: 0x223040,
+      roughness: 0.1,
+      metalness: 0.6,
+    }),
     beam: new THREE.MeshBasicMaterial({
       color: 0xfff3d6,
       transparent: true,

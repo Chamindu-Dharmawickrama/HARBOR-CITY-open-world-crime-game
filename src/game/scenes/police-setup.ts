@@ -184,17 +184,18 @@ export function setupPolice(
   for (const s of services) if (s.def.kind === 'freshCoat') gfx.scene.add(freshCoatMarker(s));
   const strips = new SpikeStrips(gfx.scene);
   const heliMaterials = createHeliMaterials();
-  // Compile the helicopter, beam and spike-strip shaders now (the first unit would stall a frame).
-  {
+  // Helicopter, beam and spike-strip shaders at load (the first unit would stall a frame).
+  gfx.addWarmUp(() => {
     const at = gfx.camera.position;
     const heli = new HeliView(heliMaterials);
     heli.root.position.set(at.x, at.y - 40, at.z - 30);
     gfx.scene.add(heli.root, heli.cone);
     const strip = strips.add(at.x, at.y - 40, at.z - 20, 1, 0, 4);
-    gfx.renderer.compile(gfx.scene, gfx.camera);
-    strips.remove(strip);
-    heli.dispose();
-  }
+    return () => {
+      strips.remove(strip);
+      heli.dispose();
+    };
+  });
   const rng = engine.rngs.get('police');
   const sidewalks = layout.sidewalks.filter((n) => n.links.length >= 2);
 

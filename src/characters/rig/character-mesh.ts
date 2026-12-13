@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { skipUnchangedBones } from '../../rendering/lazy-skeleton';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp01 } from '../../core/math';
 import type { CharacterAppearance } from './appearance';
@@ -325,7 +326,11 @@ export function buildCharacter(appearance: CharacterAppearance, material: THREE.
   const mesh = new THREE.SkinnedMesh(merged, material);
   mesh.name = 'character';
   mesh.add(bones[0]);
+  // Bones are never drawn: hidden, three's render and shadow passes skip the whole subtree (their
+  // world matrices are still updated, so skinning and hitboxes are unaffected).
+  bones[0].visible = false;
   mesh.bind(new THREE.Skeleton(bones));
+  skipUnchangedBones(mesh.skeleton);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return { mesh, bones, rest: bones.map((b) => b.position.clone()) };
@@ -345,5 +350,10 @@ export function restyleCharacter(rig: CharacterRig, appearance: CharacterAppeara
 
 /** Shared material for every character (vertex colours carry the look). */
 export function createCharacterMaterial(): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
+  return new THREE.MeshStandardMaterial({
+    name: 'character',
+    vertexColors: true,
+    roughness: 0.78,
+    metalness: 0,
+  });
 }

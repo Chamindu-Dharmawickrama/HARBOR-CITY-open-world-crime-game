@@ -109,7 +109,12 @@ export class SignRenderer {
     const atlasIndex = new Float32Array(signs.length);
     signs.forEach((s, i) => (atlasIndex[i] = s.atlas));
     geometry.setAttribute('aAtlas', new THREE.InstancedBufferAttribute(atlasIndex, 1));
-    const material = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.55, metalness: 0 });
+    const material = new THREE.MeshStandardMaterial({
+      name: 'signs',
+      map: atlas,
+      roughness: 0.55,
+      metalness: 0,
+    });
     material.onBeforeCompile = (shader) => {
       shader.uniforms['uNight'] = uNight;
       shader.vertexShader = shader.vertexShader
