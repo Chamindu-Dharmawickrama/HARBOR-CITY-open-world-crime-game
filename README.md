@@ -9,11 +9,10 @@ external art or audio assets.
 
 **Built by [Chamindu Dharmawickrama](https://github.com/Chamindu-Dharmawickrama) using Claude Opus 5.5.**
 
-> **✅ All 13 milestones done (M0–M12).** The whole game is playable from the ferry to the end of the story and on in
-> free roam: the city on foot, by car and by boat, traffic, pedestrians, combat and the police, the ten-mission story
-> and the side activities (taxi fares, courier runs, Night Watch, three street races, Mayhem, the Export Board and 50
-> Stashes), through a day and night cycle with changing weather, synthesised sound and three radio stations, with a
-> map, shops, safehouses and saves. See [Project status](#project-status).
+> **✅ Complete.** All 13 milestones (M0–M12) are done. You can play from the ferry to the end of the ten-mission
+> story, and the city stays open after it: side jobs, street races, Mayhem, the Export Board and 50 Stashes, through a
+> day and night cycle with changing weather, synthesised sound and three radio stations, with a map, shops,
+> safehouses and saves. To play, see [Getting started](#getting-started) and [How to play](#how-to-play).
 
 | | | | |
 |---|---|---|---|
@@ -31,24 +30,25 @@ external art or audio assets.
 | ![Mission 1 title card, objective and key hint](docs/screenshots/mission-start.png) | ![Dez greets Cass on the corner, with a subtitle](docs/screenshots/mission-dialogue.png) |
 | Mission 1 starts: title card, objective, waypoint and a key hint | Dialogue subtitles with the speaker's name |
 
-<sub>The top row was captured in the game on the Medium preset on a Radeon 780M at 1920 × 1080 (M8 lighting, weather
-and post-processing). The other screenshots come from the automated end-to-end tests (Low preset, software renderer
-without a GPU) and were taken before M8.</sub>
+<sub>The top row was captured in the game on the Medium preset on a Radeon 780M at 1920 × 1080. The other screenshots
+come from the automated end-to-end tests (Low preset, software renderer without a GPU) and were taken before the
+lighting, weather and post-processing were added.</sub>
 
 ---
 
 ## Contents
 
 - [The game](#the-game)
-- [What works today](#what-works-today)
-- [Project status](#project-status)
+- [Features](#features)
 - [Getting started](#getting-started)
+- [How to play](#how-to-play)
 - [Controls](#controls)
 - [Developer tools](#developer-tools)
 - [Tech stack](#tech-stack)
 - [Architecture](#architecture)
 - [Testing and quality gate](#testing-and-quality-gate)
 - [Performance](#performance)
+- [Project status](#project-status)
 - [Known limitations](#known-limitations)
 - [Original IP](#original-ip)
 - [Credits](#credits)
@@ -57,9 +57,17 @@ without a GPU) and were taken before M8.</sub>
 
 ## The game
 
-You arrive in Harbor City with nothing. The finished game will have you stealing cars, taking jobs from crime bosses,
-fighting the HCPD and working through 10 story missions and a set of side activities. The design is in
-[PLAN.md](PLAN.md). This README describes what is built so far.
+Cass Moreno steps off the ferry into Harbor City with $500 and nothing else. An old friend, Dez, has a car waiting.
+Marla Voss, who runs a smuggling yard on the docks, needs a driver. Teo Krane, a club owner, has bigger plans for
+Cass, until he sells Cass out to a police captain. Over ten story missions Cass goes from delivering a borrowed car
+across the bridge to storming Krane's tower. On the way there are car chases, an escort through an ambush, a
+midnight stealth job, a bank getaway, a speedboat chase, a sniper's roof, a rooftop fight and a run through
+police roadblocks.
+
+Between missions the city is yours. You can steal any car, drive fares in a cab, deliver parcels, chase suspects in
+a police car, race three AI drivers, take on Mayhem challenges, sell cars to the Export Board and hunt 50 hidden
+Stashes. You can buy guns and clothes, keep cars in your safehouse garages, and try to stay ahead of the Harbor City
+Police Department. When the story ends, the city stays open.
 
 The city is three islands joined by two bridges and a tunnel, with about 3 km² of land in a 2.6 × 2.2 km world:
 
@@ -72,14 +80,15 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 **Copperline Bridge** joins the docks and downtown, **Halvard Bridge** joins downtown and the suburbs, and the
 **Undertow Tunnel** runs under the water from the docks to the suburbs.
 
-## What works today
+## Features
 
 ### The city
 - Generated from a seed: islands, road network (warped grids, ring road, bridges, tunnel), blocks, lots, buildings,
   shop signs, street furniture and parking spots.
 - Deterministic: the same seed produces a byte-identical city in Node and in Chrome, and a test checks this.
-- Generated in Web Workers and streamed in 128 m chunks, with near/mid/far detail rings and occlusion culling. The
-  visible city takes about 95 draw calls on the Medium preset.
+- Generated in Web Workers and streamed in 128 m chunks, with near/mid/far detail rings and occlusion culling. A
+  whole frame on the Medium preset takes about 160–290 draw calls: the city, traffic, people, shadows and
+  post-processing all included.
 
 ### On foot
 - Walk, sprint (with stamina), crouch, jump, climb ledges and swim. Falls cause damage. When you die the
@@ -122,12 +131,13 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Grenades bounce and go off on a fuse; molotovs break on impact and the fire spreads over the ground. Blasts knock
   people down, push and damage cars, and set off chain reactions.
 - Effects: muzzle flashes, tracers, bullet holes, ejected casings, sparks and dust by surface, blood, glass, splashes.
-- Ragdolls for everyone, the player included: shots push the body part that was hit, people get back up after a
-  knockdown, and cars now knock the player over.
+- Ragdolls for everyone, the player included: shots push the body part that was hit, a car that hits you knocks you
+  down, and people get back up after a knockdown.
 - Enemy AI: fighters notice you by distance, light, stance and movement, hear gunshots and footsteps, remember where
   you were and tell their squad. They take cover, peek and shoot, flank a hiding player, throw grenades at you behind
   cover, rush when they have the upper hand, fall back when morale breaks, and some surrender. A test arena
   (`arena` command) shows it all, and a headless test checks cover, flanking and retreat every build.
+- Sneak takedowns: come up behind a guard who has not spotted you and one melee strike takes them down.
 - Gamepad lock-on (flick the right stick to switch targets), optional mouse aim assist, a sniper scope, and wall cover
   for the player (crouch behind low cover, step out from a corner).
 - Punched pedestrians sometimes fight back. Drivers shot at the wheel slump over and their car rolls to a stop.
@@ -152,8 +162,7 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   wake up at the nearest hospital with a $250 bill and no armour. Your cash is shown under the badges.
 
 ### Story missions
-- Ten story missions. Cass Moreno steps off the ferry with nothing; an old friend, Dez, has a car waiting, a docks
-  smuggler, Marla Voss, needs a driver, and a club owner, Teo Krane, has bigger plans for Cass.
+- Ten story missions, paying $500 to $15,000 each; better guns unlock at Ironside Arms as the story goes on.
   1. **Fresh Off the Ferry** (tutorial): meet Dez, take the car, drive it across the bridge to Marla's yard in Gantry
      Point. Hints show the keys as you go.
   2. **Tailgate**: Nico Pell is taking Marla's books to the police. Find his car outside the diner and wreck it before
@@ -277,43 +286,18 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   preset (applies at the next start), resolution scale and view distance (apply at once).
 - A **weapon wheel** (hold Tab or LB): the game slows down while you point at a weapon with the mouse or the right
   stick.
-- The HUD now has a clock, and a "Saving…" / "Loading area…" indicator.
+- The HUD also shows a clock and a "Saving…" / "Loading area…" indicator.
 
 ### Engine and tooling
 - Fixed 60 Hz simulation with interpolated rendering, a custom entity-component-system and Rapier physics (WASM).
+- Every shader and every HUD style is compiled while the city loads, so play does not stall the first time something
+  new appears (a police helicopter's searchlight, a kill marker).
 - Debug overlay with per-system timings, a developer console, a free-fly camera and a GPU benchmark runner.
-
-## Project status
-
-_Last updated: 14 December 2026. All milestones are done; M12 (optimisation, polish, final playtest) was the last._
-
-| # | Milestone | Status | Highlights |
-|---|---|---|---|
-| M0 | Scaffold, game loop, debug overlay, CI | ✅ Done | Fixed-step loop, ECS, Rapier physics, input (keyboard, mouse, gamepad), dev console, CI |
-| M1 | Terrain, roads, buildings, streaming | ✅ Done | Seeded city, worker generation, chunk streaming, LOD, occlusion culling |
-| M2 | Player controller, camera, animation | ✅ Done | Character controller, climbing, swimming, procedural animation, camera never clips |
-| M3 | Vehicles | ✅ Done | 13 road vehicles and 2 boats pass the handling harness; stealing, damage, explosions |
-| M4 | Traffic and pedestrians | ✅ Done | Lane AI, traffic signals, crowds, ragdolls; 0 red-light runs in the 10-minute city sim |
-| M5 | Combat, weapons, enemy AI | ✅ Done | 9 weapons, per-bone hitboxes, ragdolls, enemies that take cover, flank and retreat, gamepad lock-on |
-| M6 | Heat (wanted level) and police | ✅ Done | Witnesses, six heat badges, pursuits with PIT and boxing, roadblocks, spike strips, searchlight helicopter, evasion, Fresh Coat, CUFFED / FLATLINED |
-| M7 | Mission framework, missions 1–3 | ✅ Done | Missions as data with a validator, start markers, objectives, subtitles, waypoints, checkpoints and retry; Fresh Off the Ferry, Tailgate, Precious Cargo |
-| M8 | Day/night, weather, lighting, post-processing | ✅ Done | Sun and moon, five blended weathers, rain and wet roads, cascaded shadows, SSAO, bloom, AgX, SMAA, lit windows, lamp light, headlight beams |
-| M9 | Audio and radio | ✅ Done | Everything synthesised in code: engines, sirens with Doppler, gunshots with distance and echo, ambience by district, hour and weather, babble voices, three radio stations of generated music |
-| M10 | HUD, menus, map, economy, save/load | ✅ Done | Minimap with GPS and the police search circle, full map with waypoints, title and pause menus with settings and gamepad navigation, weapon wheel, Ironside Arms and Threadline, safehouses with garages, pickups and drops, IndexedDB saves with versioned migrations |
-| M11 | Missions 4–10 and side activities | ✅ Done | Missions 4–10 (stealth, getaway, boat chase, sniper roof, rooftop fight, ambush, finale), sneak takedowns, Fare Game, Rush Delivery, Night Watch, three street races against AI, Mayhem, Export Board, 50 Stashes that unlock weapons |
-| M12 | Optimisation, polish, final playtest | ✅ Done | Profile-driven optimisation (street level: a sixth to a third less main-thread time, a quarter fewer draw calls), no more shader or drawing-pipeline stalls in play, story-complete ending, scripted playthrough of the story in the engine, Definition-of-Done checklist ([PLAN.md §9](PLAN.md#9-definition-of-done-verified-at-m12)) |
-
-**Test counts at M12:** 761 unit and physics integration tests, 65 Playwright end-to-end tests. Every story
-mission and every side activity is played through headless on each test run.
-
-**Still open:** the owner's own hand playtest of the whole game, and benchmarks on an idle machine (every M8–M12
-benchmark ran while a foreign background program kept part of the processor busy; under it, free roam at street level
-on Medium uses 10–13 ms of main thread per frame against a 10 ms target, see [Performance](#performance)).
 
 ## Getting started
 
 **You need** Node.js 22.12 or newer (developed on Node 24) and a desktop browser with WebGL2. It is developed and tested
-in Chromium-based browsers.
+in Chromium-based browsers (Chrome, Edge).
 
 ```bash
 git clone https://github.com/Chamindu-Dharmawickrama/HARBOR-CITY-open-world-crime-game.git
@@ -327,6 +311,10 @@ and Load; then click the view to capture the mouse and start playing.
 
 For a production build, run `npm run build` (output in `dist/`) and then `npm run preview`.
 
+The game picks the **Medium** preset by default. On an older or slower GPU, choose **Low** in **Esc → Settings →
+Graphics** (it applies at the next start) or lower the resolution scale (it applies at once); on a dedicated GPU,
+**High** adds full-resolution ambient occlusion, wet-road reflections and longer shadows.
+
 **URL options**
 
 | Option | Effect |
@@ -337,6 +325,25 @@ For a production build, run `npm run build` (output in `dist/`) and then `npm ru
 | `?scene=playground` | Load the physics playground instead of the city |
 | `?time=HH:MM` | Start at this time of day (default 10:00) |
 | `?weather=clear\|overcast\|rain\|storm\|fog` | Start in this weather and hold it (by default the weather changes by itself) |
+
+## How to play
+
+1. **Start.** Choose **New game** in the title menu, then click the view to capture the mouse (this also turns the
+   sound on). Cass stands on a Meridian sidewalk near the ferry landing with $500.
+2. **The first mission.** The amber column a short walk away starts **Fresh Off the Ferry**. It shows the keys as
+   you need them: running, getting into a car, driving across the bridge. After each mission the minimap marks
+   where the next one starts. A mission starts only when you have no heat.
+3. **Money.** Missions pay $500 to $15,000. Side jobs, races, Mayhem, the Export Board, Stashes and the cash people
+   drop add more. Spend it at **Ironside Arms** (armour, weapons and ammo; more guns unlock as the story goes on) and
+   **Threadline** (outfits).
+4. **Heat.** A crime someone sees earns heat badges. To lose them, get out of sight and out of the search circle on
+   the minimap, hide, switch cars where nobody sees you, or pay $200 for a **Fresh Coat** respray. Getting **CUFFED**
+   costs a fine and your weapons; being **FLATLINED** costs a hospital bill and your armour.
+5. **Saving.** Save at any of the three safehouses (three slots; saving also restores your health). The game
+   autosaves at mission checkpoints and when a mission passes. A mission or side job in progress is not saved.
+6. **Failing.** If a mission fails, press **F** within 15 seconds to retry from the last checkpoint.
+7. **After the story.** Passing the finale shows a closing card with your statistics. Then free roam goes on with
+   every side activity still open.
 
 ## Controls
 
@@ -463,7 +470,7 @@ src/
 ├── combat/      weapons, hitboxes, hitscan, melee, projectiles, explosions, fire, effects, player weapons
 ├── ai/          traffic simulation, lane network, pedestrians and crowd, density, combat AI
 ├── police/      heat, witnesses, dispatch, pursuit driving, roadblocks, helicopter, arrests
-├── missions/    mission data types, runner, validator, place resolver, start board, live stage, markers
+├── missions/    mission data types, runner, validator, place resolver, start board, live stage, markers, side jobs
 ├── economy/     shop offers, pickups, garages, outfits, play statistics, shop and safehouse placement
 ├── ui/          HUD (vitals, heat, clock, mission objective, subtitles, weapon wheel), minimap and map, menus, status screens
 ├── debug/       overlay, console commands, probes, test API
@@ -484,8 +491,8 @@ Main ideas:
 - **Procedural everything.** No textures, models or sound files are loaded. Looks come from per-vertex data and custom shader
   chunks on Three.js standard materials, so shadows and fog keep working.
 
-[PLAN.md](PLAN.md) has the full architecture, system designs, performance budgets, risk register and the acceptance
-criteria for each milestone.
+[PLAN.md](PLAN.md) has the full architecture, system designs, performance budgets, risk register, the acceptance
+criteria for each milestone and the Definition of Done the finished game was checked against.
 
 ## Testing and quality gate
 
@@ -495,7 +502,7 @@ criteria for each milestone.
 | `npm run lint` | ESLint, Prettier check, layer rules (dependency-cruiser) |
 | `npm run test` | Vitest unit tests and physics integration tests (Rapier in Node) |
 | `npm run test:e2e` | Production build, then Playwright smoke tests (screenshots in `test-results/screenshots/`) |
-| `npm run ci` | All of the above: the gate every milestone has to pass |
+| `npm run ci` | All of the above: the gate every milestone had to pass |
 | `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|street\|traffic\|combat\|police\|playground --vsync --time=HH:MM --weather=<kind>`; benchmarks run in clear weather unless `--weather` is given). It reports frame times, main-thread time per system, draw calls, triangles, heap growth, the tab's memory, the most awake physics bodies, hitches with their costliest systems, and any shader compiled while recording. `--profile[=seconds]` also samples the main thread with the DevTools profiler (unminified build; `.cpuprofile` saved); `--dist=<dir>` benchmarks an already built copy (for comparing two builds back to back) |
 
 The end-to-end tests play the game through a virtual input device, the same input path a player uses, with no
@@ -503,7 +510,47 @@ shortcuts. GitHub Actions runs `npm run ci` on every push to `main` and on every
 
 ## Performance
 
-Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** on an NVIDIA RTX 3050 Laptop GPU.
+Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** on an NVIDIA RTX 3050 Laptop GPU. The
+Medium budget is 16.6 ms per frame on average, 20 ms at the 95th percentile, 10 ms of main-thread time per frame and at
+most 1000 draw calls.
+
+Results for the finished game (M12 build):
+
+| Benchmark | Hardware · preset | Result |
+|---|---|---|
+| City flythrough (70 s loop over the city) | Radeon 780M · Medium | 111 fps uncapped (9.0 ms average, 12.7 ms p95, 8.1 ms CPU per frame, 161 draw calls); 89.6 fps with vsync; 0 frames over 50 ms |
+| Street walk at noon (sidewalks, crowds, traffic) | Radeon 780M · Medium | 70–75 fps uncapped (11.9–12.7 ms CPU per frame, 15.9–20.5 ms p95, 192 draw calls, 282k triangles) |
+| Street walk at noon, vsync | Radeon 780M · Low / Medium / High | 89.9 / 87.0 / 61.5 fps |
+| Rush-hour traffic | Radeon 780M · Medium | 79–95 fps uncapped (9.9–11.9 ms CPU per frame, 14.2–15.2 ms p95, 183–210 draw calls) |
+| Arena firefight (a squad of four against the player) | Radeon 780M · Medium | 90.0 fps with vsync, 4.2 ms CPU per frame, 0 frames over 50 ms |
+| Police at heat 5, at night (cruisers, SWAT, officers, helicopters) | Radeon 780M · Medium | 65.7 fps with vsync, 14.1 ms CPU per frame, 288 draw calls, 0 frames over 50 ms |
+| Street walk at noon | RTX 3050 Laptop · High | 63.2 fps uncapped, 14.4 ms CPU per frame, 371 draw calls (36 cars, 78 pedestrians) |
+| Rush-hour traffic | RTX 3050 Laptop · High | 89.7 fps with vsync, 8.4 ms CPU per frame, 332 draw calls |
+
+Every run above was measured while a program outside the game kept about four of the laptop's sixteen processor
+threads busy. On this laptop the processor and the Radeon 780M share one power budget, so that load slows both, and
+an idle machine will do better. With vsync on a 90 Hz screen a frame takes 11.1 or 22.2 ms, so vsync averages fall
+between those two steps. Uncapped ranges are from two runs.
+
+**Against the budget:** draw calls stay far below 1000 everywhere (161–371). On Medium the average frame stays within
+16.6 ms in every scenario, and the flythrough, the firefight and the police chase had no frame over 50 ms. The main
+thread meets 10 ms in the flythrough and the firefight and in traffic at its best, but takes 10–13 ms at street level
+among crowds and about 14 ms in a heat-5 police chase under this background load.
+
+**Loading and memory:** the city loads in about 5 s on the test laptop, 1.4 s of it compiling shaders. Every shader and
+HUD style is compiled during loading, and no benchmark compiled a shader while recording. The tab uses 550–640 MB;
+the browser's GPU process adds about 700–940 MB on the Radeon (shared system memory) and about 330 MB on the RTX 3050.
+
+**The optimisation pass (M12):** every change was chosen from a CPU profile of the street walk and kept only when the
+old and new builds, run in turns back to back, agreed. At street level and in traffic the main-thread time per frame
+fell by a sixth to a third and the draw calls by about a quarter (street walk: 48–58 → 70–75 fps). Most of it came
+from the shadow pass (shared depth materials, people's and cars' shadows limited to 60 m and 100 m, skeleton bones
+out of the render traversals) and the props batch (only props in range). The single long frame the firefight had
+shown since M5 was the browser compiling a drawing pipeline for the first kill marker. HUD styles are now drawn once
+behind the loading screen, which removed it.
+
+<details>
+<summary><b>Benchmark history, M1–M12</b> (results recorded at each milestone)</summary>
 
 | Benchmark | Hardware · preset | Result | Measured at |
 |---|---|---|---|
@@ -549,36 +596,13 @@ Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** o
 laptop the CPU and the Radeon 780M share one power budget, so the load slows both: the M7 build ran rush-hour traffic
 at 13.7 ms CPU per frame under it, against 6.9 ms when it was measured at M6. These rows are therefore not comparable
 with the earlier ones; the back-to-back comparison shows what M8 itself costs. Earlier the same day, under a lighter
-load, Medium rush-hour traffic ran at 97.6 fps uncapped (10.2 ms average, 13.7 ms p95, 9.6 ms CPU per frame). The
-Medium budget (16.6 ms average, 20 ms p95, 10 ms main thread, 1000 draw calls) holds for draw calls everywhere; the
-frame times will be checked again on an idle machine. With vsync on a 90 Hz screen a frame takes 11.1 or 22.2 ms, so
-the vsync averages above fall between those two steps.
+load, Medium rush-hour traffic ran at 97.6 fps uncapped (10.2 ms average, 13.7 ms p95, 9.6 ms CPU per frame).
 
 At M9 the same background program was still running. The sound systems take about 0.2 ms of the main thread per
 frame (the target was at most 0.5 ms); the generated music and the engine synth run on the browser's audio thread.
 The M9 rush-hour traffic, police and RTX 3050 runs are not listed: the laptop was running on battery and, partway
 through the session, slowed to about a quarter of its speed for both builds alike, and Chrome ran the High benchmark
-on the Radeon. They will be measured again on mains power.
-
-At M11 the background program was busier again (about four of the sixteen threads), on mains power. The flythrough
-read 69 fps with vsync for both the M10 and the M11 build, against 89 fps at M10, so the difference is the machine,
-not the build; the firefight runs of the two builds overlap. The new side-activity and mission systems cost well
-under 0.5 ms per frame together. Free roam at street level on Medium already takes about 17 ms of main thread per
-frame under this load (10 ms of it submitting the frame to the GPU), over the 10 ms budget: profiling that on an
-idle machine is the first job of M12.
-
-‡ At M12 the background program was still running (about four of the sixteen threads), on mains power. Every M12
-change was chosen from a CPU profile of the street-level walk and kept only when the M11 and M12 builds, run in turns
-back to back, agreed. The main-thread time per frame fell by a sixth to a third at street level and in traffic, the
-draw calls by about a quarter; the shadow pass (shared depth materials, characters' and cars' shadows limited to 60 m and
-100 m, bones out of the render traversals) and the props batch (only props in range) made most of it. No benchmark
-compiled a shader while recording any more: shader warm-ups now compile for the HDR target the game really draws into,
-with every light in place, and the HUD's gradients and shadows are drawn once behind the loading screen (the
-firefight's one long frame since M5 was the browser compiling a drawing pipeline for the first kill marker). Under
-this load, free roam on Medium averages 11–14 ms per frame (within the 16.6 ms budget) with 10–13 ms of main thread
-(the 10 ms target holds in the flythrough, the firefight and on lighter moments: 9.4 ms in the street walk with
-vsync). The tab itself uses 550–640 MB; the browser's GPU process adds 700–940 MB on the Radeon (shared system memory)
-and about 330 MB on the RTX 3050.
+on the Radeon.
 
 At M10 the background program was still running, lighter (about 30 % of the processor in total), and the laptop
 was on mains power. Its speed still drifted by up to a third within minutes, for both builds alike: in the flythrough
@@ -586,11 +610,53 @@ was on mains power. Its speed still drifted by up to a third within minutes, for
 system slower by the same share, and then with vsync M9 read 75.8 fps and M10 89.4 fps. Alternating the two builds in
 the firefight shows the M10 interface itself costs well under 0.1 ms per frame.
 
+At M11 the background program was busier again (about four of the sixteen threads), on mains power. The flythrough
+read 69 fps with vsync for both the M10 and the M11 build, against 89 fps at M10, so the difference is the machine,
+not the build; the firefight runs of the two builds overlap. The new side-activity and mission systems cost well
+under 0.5 ms per frame together.
+
+‡ At M12 the background program was still running (about four of the sixteen threads), on mains power. These are the
+results summarised above.
+
+</details>
+
+## Project status
+
+_Last updated: 14 December 2026._ **Complete.** The game was built in 13 milestones, each closed by the full quality
+gate (typecheck, lint, unit and integration tests, and end-to-end tests on a production build). The checklist the
+finished game was verified against is the Definition of Done in [PLAN.md §9](PLAN.md#9-definition-of-done-verified-at-m12).
+
+| # | Milestone | Status | Highlights |
+|---|---|---|---|
+| M0 | Scaffold, game loop, debug overlay, CI | ✅ Done | Fixed-step loop, ECS, Rapier physics, input (keyboard, mouse, gamepad), dev console, CI |
+| M1 | Terrain, roads, buildings, streaming | ✅ Done | Seeded city, worker generation, chunk streaming, LOD, occlusion culling |
+| M2 | Player controller, camera, animation | ✅ Done | Character controller, climbing, swimming, procedural animation, camera never clips |
+| M3 | Vehicles | ✅ Done | 13 road vehicles and 2 boats pass the handling harness; stealing, damage, explosions |
+| M4 | Traffic and pedestrians | ✅ Done | Lane AI, traffic signals, crowds, ragdolls; 0 red-light runs in the 10-minute city sim |
+| M5 | Combat, weapons, enemy AI | ✅ Done | 9 weapons, per-bone hitboxes, ragdolls, enemies that take cover, flank and retreat, gamepad lock-on |
+| M6 | Heat (wanted level) and police | ✅ Done | Witnesses, six heat badges, pursuits with PIT and boxing, roadblocks, spike strips, searchlight helicopter, evasion, Fresh Coat, CUFFED / FLATLINED |
+| M7 | Mission framework, missions 1–3 | ✅ Done | Missions as data with a validator, start markers, objectives, subtitles, waypoints, checkpoints and retry; Fresh Off the Ferry, Tailgate, Precious Cargo |
+| M8 | Day/night, weather, lighting, post-processing | ✅ Done | Sun and moon, five blended weathers, rain and wet roads, cascaded shadows, SSAO, bloom, AgX, SMAA, lit windows, lamp light, headlight beams |
+| M9 | Audio and radio | ✅ Done | Everything synthesised in code: engines, sirens with Doppler, gunshots with distance and echo, ambience by district, hour and weather, babble voices, three radio stations of generated music |
+| M10 | HUD, menus, map, economy, save/load | ✅ Done | Minimap with GPS and the police search circle, full map with waypoints, title and pause menus with settings and gamepad navigation, weapon wheel, Ironside Arms and Threadline, safehouses with garages, pickups and drops, IndexedDB saves with versioned migrations |
+| M11 | Missions 4–10 and side activities | ✅ Done | Missions 4–10 (stealth, getaway, boat chase, sniper roof, rooftop fight, ambush, finale), sneak takedowns, Fare Game, Rush Delivery, Night Watch, three street races against AI, Mayhem, Export Board, 50 Stashes that unlock weapons |
+| M12 | Optimisation, polish, final playtest | ✅ Done | Profile-driven optimisation (street level: a sixth to a third less main-thread time, a quarter fewer draw calls), no more shader or drawing-pipeline stalls in play, story-complete ending, scripted playthrough of the story in the engine, Definition-of-Done checklist |
+
+**Tests:** 761 unit and physics integration tests and 65 Playwright end-to-end tests. Every story mission and every
+side activity is played through headless on each test run, including a retry from every checkpoint. A scripted
+playthrough in the real engine passed nine of the ten missions with no console errors; the tenth, Wheelman, needs a
+real drive with the crew aboard, which the script's skips cannot give, and its headless play-through passes.
+
+**Still to do:** the owner's own hand playtest of the whole game, and the benchmarks again on an idle machine (see
+[Performance](#performance)).
+
 ## Known limitations
 
-The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-working-versions). The main ones today:
+The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-working-versions). The main ones:
 
-- Everything listed under **Still open** in [Project status](#project-status).
+- Under the background load described in [Performance](#performance), the main thread takes 10–13 ms per frame at
+  street level and about 14 ms in a heat-5 police chase on the Radeon 780M, above the 10 ms target. Physics runs on
+  the main thread.
 - Rain falls under bridges and in the tunnel too, and cars and people do not look wet. Street lamp light is baked at
   load (a knocked-down lamp still lights the ground) and lights only the ground and low walls; headlight pools lie
   flat on the road. Lightning is a flash without a bolt.
@@ -603,7 +669,7 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
   menu, and the stairs or lift up to a mission roof are a cut.
 - Combat AI has no navmesh: fighters plan around obstacles near them and stay on their own level (no ladders or
   jumps). Gangs and the police fight only the player, not each other.
-- No shooting from vehicles yet, and tyres cannot be shot out (spike strips burst them).
+- You cannot shoot from a vehicle, and tyres cannot be shot out (spike strips burst them).
 - Police helicopters are AI only and cannot be shot down. Fresh Coat is a marked bay on the street rather than a garage,
   and stations and hospitals are respawn points (with map blips) without buildings.
 - Side activities: AI racers follow the traffic lanes and ease off at each checkpoint (no rubber-banding); fares are
@@ -622,7 +688,6 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
   starts with the first click or key press.
 - City generation is verified identical in Chrome and Node. Other browser engines may differ in rare details for the
   same seed.
-- Physics runs on the main thread.
 
 ## Original IP
 
