@@ -1,15 +1,15 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { LaneNetwork } from '../../ai/traffic/lane-network';
-import { EventBus, type GameEvents } from '../../core/events';
-import type { ActionDef, MissionDef, StepDef } from '../../missions/mission-def';
-import { MissionRunner } from '../../missions/mission-runner';
+import type { ActionDef, MissionDef } from '../../missions/mission-def';
 import type { MissionPlace } from '../../missions/mission-world';
 import { resolvePlaces, type ResolvedPlaces } from '../../missions/places';
-import { ScriptWorld } from '../../missions/script-world';
+import { playThrough } from '../../missions/script-play';
 import { validateMissions, validatePlaces, type MissionCatalog } from '../../missions/validate';
 import { emptyLocation, LaneRouter } from '../../police/lane-router';
 import { generateCity, type CityModel } from '../../world/gen/city-layout';
+import { pointInPolygon, type Polygon } from '../../world/gen/geometry2d';
 import { generateParkingSpots } from '../../world/gen/parking';
+import type { BuildingSpec } from '../../world/gen/types';
 import { CITY } from '../city';
 import { ENEMIES } from '../enemies';
 import { ALL_VEHICLES } from '../vehicles';
@@ -17,7 +17,6 @@ import { WEAPONS } from '../weapons';
 import { MISSION_PLACES, MISSIONS, STORY_CHARACTERS } from './catalog';
 
 const SEED = 74613;
-const DT = 1 / 60;
 
 const catalog: MissionCatalog = {
   places: new Set(['spawn', ...MISSION_PLACES.map((p) => p.id)]),
@@ -95,11 +94,20 @@ describe('mission places on the default city', () => {
     }
   });
 
-  it('every AI drive leg has a lane route', () => {
+  it('every AI drive leg has a lane route (boats: open water through their waypoints)', () => {
     const loc = emptyLocation();
     const route: number[] = [];
     for (const m of MISSIONS) {
-      for (const [actor, from, to] of driveLegs(m)) {
+      for (const { actor, from, to, via, boat } of driveLegs(m)) {
+        if (boat) {
+          const stops = [from, ...via, to].map((id) => resolved.places.get(id) as MissionPlace);
+          for (let i = 0; i + 1 < stops.length; i++)
+            expect(
+              waterClearance(model, stops[i], stops[i + 1]),
+              `${m.id}: ${actor} leg ${i}`,
+            ).toBeGreaterThanOrEqual(12);
+          continue;
+        }
         const a = resolved.places.get(from) as MissionPlace;
         const b = resolved.places.get(to) as MissionPlace;
         expect(
@@ -113,11 +121,40 @@ describe('mission places on the default city', () => {
     }
   });
 
+  it('actors stand on open ground, or on top of their roof', () => {
+    const kinds = new Map(MISSION_PLACES.map((p) => [p.id, p.kind]));
+    for (const m of MISSIONS) {
+      for (const a of allActions(m)) {
+        if (a.kind !== 'spawn') continue;
+        const place = resolved.places.get(a.actor.at) as MissionPlace;
+        const kind = kinds.get(a.actor.at);
+        if (kind === 'water' || kind === 'mooring') continue;
+        const [right, forward] = a.actor.offset ?? [0, 0];
+        const x = place.x + forward * Math.sin(place.yaw) - right * Math.cos(place.yaw);
+        const z = place.z + forward * Math.cos(place.yaw) + right * Math.sin(place.yaw);
+        const what = `${m.id}: ${a.actor.id} at ${a.actor.at}`;
+        if (kind === 'roof') {
+          const b = buildingUnder(model, place.x, place.z);
+          expect(b, what).not.toBeNull();
+          const top = (b as BuildingSpec).tiers[(b as BuildingSpec).tiers.length - 1];
+          expect(Math.abs((b as BuildingSpec).baseY + top.top - place.y), what).toBeLessThan(0.5);
+          expect(edgeDistance(top.footprint, x, z), what).toBeGreaterThan(1);
+        } else expect(buildingUnder(model, x, z), what).toBeNull();
+      }
+    }
+  });
+
+  it('the sniper roof looks down on the hotel steps', () => {
+    const roof = resolved.places.get('sniperRoof') as MissionPlace;
+    const steps = resolved.places.get('hotelSteps') as MissionPlace;
+    expect(lineOfSight(model, roof, steps)).toBe(true);
+  });
+
   it('each mission can be played through, and retried from every checkpoint', () => {
     for (const m of MISSIONS) {
       const first = playThrough(m, resolved.places, -1);
       expect(first.state, m.id).toBe('passed');
-      expect(first.money, m.id).toBe(m.reward);
+      expect(first.money, m.id).toBe(m.reward + first.bonuses);
       m.steps.forEach((step, i) => {
         if (!step.checkpoint) return;
         const again = playThrough(m, resolved.places, i);
@@ -153,21 +190,37 @@ function allActions(m: MissionDef): ActionDef[] {
   return out;
 }
 
-/** [vehicle, from place, to place] of every drive order, following each vehicle's last place. */
-function driveLegs(m: MissionDef): [string, string, string][] {
+interface DriveLeg {
+  readonly actor: string;
+  readonly from: string;
+  readonly to: string;
+  readonly via: readonly string[];
+  readonly boat: boolean;
+}
+
+const BOATS = new Set(ALL_VEHICLES.filter((v) => v.kind === 'boat').map((v) => v.id));
+
+/** Every drive order, from the vehicle's last place, following each vehicle's last place. */
+function driveLegs(m: MissionDef): DriveLeg[] {
   const at = new Map<string, string>();
-  const legs: [string, string, string][] = [];
+  const boats = new Set<string>();
+  const legs: DriveLeg[] = [];
+  const spawned = (actor: ActionDef & { kind: 'spawn' }): void => {
+    at.set(actor.actor.id, actor.actor.at);
+    if (actor.actor.kind === 'vehicle' && BOATS.has(actor.actor.model)) boats.add(actor.actor.id);
+  };
   const run = (list: readonly ActionDef[]): void => {
     for (const a of list) {
-      if (a.kind === 'spawn') at.set(a.actor.id, a.actor.at);
+      if (a.kind === 'spawn') spawned(a);
       if (a.kind === 'drive') {
-        legs.push([a.vehicle, at.get(a.vehicle) ?? '?', a.to]);
+        const from = at.get(a.vehicle) ?? '?';
+        legs.push({ actor: a.vehicle, from, to: a.to, via: a.via ?? [], boat: boats.has(a.vehicle) });
         at.set(a.vehicle, a.to);
       }
     }
   };
   for (const s of m.steps) {
-    for (const a of s.checkpoint?.spawn ?? []) at.set(a.id, a.at);
+    for (const a of s.checkpoint?.spawn ?? []) spawned({ kind: 'spawn', actor: a });
     run(s.start ?? []);
     for (const t of s.triggers ?? []) run(t.do);
     run(s.done ?? []);
@@ -175,99 +228,74 @@ function driveLegs(m: MissionDef): [string, string, string][] {
   return legs;
 }
 
-/**
- * Plays a mission in a scripted world by doing what each objective asks. With `failAt` ≥ 0 the
- * mission is failed on reaching that step and retried from its checkpoint.
- */
-function playThrough(
-  def: MissionDef,
-  places: ReadonlyMap<string, MissionPlace>,
-  failAt: number,
-): { state: string; money: number; retries: number } {
-  const world = new ScriptWorld(places.values());
-  const bus = new EventBus<GameEvents>();
-  const runner = new MissionRunner(world, bus);
-  const start = places.get(def.start) as MissionPlace;
-  world.me.x = start.x;
-  world.me.z = start.z;
-  world.me.y = start.y;
-  runner.start(def);
-  let failed = false;
-  for (let tick = 0; tick < 60 * 60 * 10 && runner.state === 'running'; tick++) {
-    const step = runner.step as StepDef;
-    if (!failed && runner.index === failAt) {
-      failed = true;
-      runner.fail('Scripted failure.');
-      runner.retry();
-      continue;
-    }
-    act(step, world);
-    world.advance(DT);
-    runner.tick(DT);
-    bus.flush();
+/** The building whose footprint holds (x, z), or null. */
+function buildingUnder(model: CityModel, x: number, z: number): BuildingSpec | null {
+  for (const b of model.layout.buildings) {
+    const f = b.tiers[0]?.footprint;
+    if (f && pointInPolygon({ x, z }, f)) return b;
   }
-  return { state: runner.state, money: world.money, retries: runner.retries };
+  return null;
 }
 
-/** Does what one objective asks, a little each tick. */
-function act(step: StepDef, w: ScriptWorld): void {
-  const me = w.me;
-  switch (step.kind) {
-    case 'goTo': {
-      if (step.mode === 'vehicle' && !me.inVehicle) w.enterVehicle(null);
-      if (step.mode === 'foot' && me.inVehicle) w.exitVehicle();
-      w.movePlayerTo(step.place ?? step.actor ?? '');
-      break;
-    }
-    case 'enter':
-      if (me.vehicle !== step.vehicle) {
-        w.exitVehicle();
-        w.enterVehicle(step.vehicle);
-      }
-      break;
-    case 'steal':
-      w.enterVehicle(null);
-      break;
-    case 'exit':
-      w.exitVehicle();
-      break;
-    case 'deliver':
-      if (me.vehicle !== step.vehicle) {
-        w.exitVehicle();
-        w.enterVehicle(step.vehicle);
-      }
-      w.movePlayerTo(step.place);
-      break;
-    case 'kill':
-      for (const t of step.targets)
-        for (const id of w.members(t)) if (w.actor(id)?.present) w.setActor(id, { alive: false });
-      break;
-    case 'chase': {
-      const s = w.actor(step.vehicle);
-      if (!s?.present) break;
-      w.movePlayer(s.x + 10, s.z);
-      w.setActor(step.vehicle, { health: step.disableAt });
-      break;
-    }
-    case 'escort': {
-      const s = w.actor(step.vehicle);
-      if (s?.present) w.movePlayer(s.x + 15, s.z, s.speed);
-      break;
-    }
-    case 'follow': {
-      const s = w.actor(step.target);
-      if (s?.present) w.movePlayer(s.x + (step.minDistance + step.maxDistance) / 2, s.z);
-      break;
-    }
-    case 'collect':
-      for (const id of step.pickups) if (w.actor(id)?.present) w.setActor(id, { collected: true });
-      break;
-    case 'evade':
-      w.heatLevel = 0;
-      break;
-    case 'talk':
-    case 'wait':
-    case 'survive':
-      break;
+/** Distance from (x, z) to the nearest edge of a polygon. */
+function edgeDistance(poly: Polygon, x: number, z: number): number {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const ex = b.x - a.x;
+    const ez = b.z - a.z;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez)));
+    best = Math.min(best, Math.hypot(a.x + ex * t - x, a.z + ez * t - z));
   }
+  return best;
+}
+
+/** Smallest shore distance (m, capped at 40) along a straight boat leg. */
+function waterClearance(model: CityModel, a: MissionPlace, b: MissionPlace): number {
+  const t = model.terrain;
+  const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 4);
+  let least = 40;
+  for (let k = 0; k <= n; k++) {
+    const x = a.x + ((b.x - a.x) * k) / n;
+    const z = a.z + ((b.z - a.z) * k) / n;
+    for (let r = 0; r < least; r += 2) {
+      let land = false;
+      for (let i = 0; i < 8 && !land; i++)
+        land = t.isLand(x + Math.cos((i * Math.PI) / 4) * r, z + Math.sin((i * Math.PI) / 4) * r);
+      if (land) least = r;
+    }
+  }
+  return least;
+}
+
+/**
+ * A rifle on the edge of a roof (eye 1.5 m above it, where the line toward the target leaves the
+ * roof) sees a standing person at the target: no building tier rises above the line.
+ */
+function lineOfSight(model: CityModel, roof: MissionPlace, target: MissionPlace): boolean {
+  const own = buildingUnder(model, roof.x, roof.z);
+  if (!own) return false;
+  const top = own.tiers[own.tiers.length - 1].footprint;
+  const dx = target.x - roof.x;
+  const dz = target.z - roof.z;
+  const len = Math.hypot(dx, dz);
+  let edge = 0;
+  while (edge < len && pointInPolygon({ x: roof.x + (dx / len) * edge, z: roof.z + (dz / len) * edge }, top))
+    edge += 0.25;
+  const from = Math.max(0, edge - 0.6);
+  const ey = roof.y + 1.5;
+  const ty = target.y + 1.3;
+  for (let d = from + 0.5; d < len - 1; d += 0.5) {
+    const k = (d - from) / (len - from);
+    const x = roof.x + (dx / len) * d;
+    const z = roof.z + (dz / len) * d;
+    const y = ey + (ty - ey) * k;
+    for (const b of model.layout.buildings) {
+      if (b === own) continue;
+      for (const tier of b.tiers)
+        if (b.baseY + tier.top > y && pointInPolygon({ x, z }, tier.footprint)) return false;
+    }
+  }
+  return true;
 }

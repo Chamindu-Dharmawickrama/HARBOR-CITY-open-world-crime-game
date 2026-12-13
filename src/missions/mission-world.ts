@@ -24,6 +24,8 @@ export interface MissionPlayer {
   vehicle: string | null;
   /** m/s (the vehicle's while driving). */
   speed: number;
+  /** Pressed the interact key this tick (only reported while the runner asks for it). */
+  used: boolean;
 }
 
 /** What the runner knows of one actor. */
@@ -51,12 +53,20 @@ export interface ActorStatus {
   fled: boolean;
   /** Pickups. */
   collected: boolean;
+  /** Enemies: noticed the player at some point (sticky). */
+  alerted: boolean;
+  /** People: riding as a passenger in the player's vehicle ('player'), a vehicle actor (its id), or not (''). */
+  aboard: string;
+  /** Helicopters: landed at their place. */
+  landed: boolean;
 }
 
 export interface DriveOrder {
   readonly to: MissionPlace;
   readonly speed: number;
   readonly style: DriveStyle;
+  /** Boats: waypoints across the water before `to` (empty on roads). */
+  readonly via: readonly MissionPlace[];
 }
 
 /**
@@ -84,6 +94,15 @@ export interface MissionWorld {
   raiseHeat(level: number): void;
   /** Teleports the player (on foot) to a place, or seats them in a vehicle actor once it exists. */
   placePlayer(place: MissionPlace, vehicle: string | null): void;
+  /** Moves the player on foot to a place (stairs, a lift); health stays as it is. */
+  teleport(place: MissionPlace): void;
+  /** A person actor walks to a vehicle (null: the player's) and rides in it as a passenger. */
+  board(actor: string, vehicle: string | null): void;
+  /** A passenger gets out beside the vehicle. */
+  alight(actor: string): void;
+  setClock(hours: number): void;
+  /** A short note on the screen (a bonus, a lap time). */
+  notify(text: string): void;
   /** Clears the heat (a retry starts clean). */
   clearHeat(): void;
   pay(amount: number): void;

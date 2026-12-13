@@ -59,6 +59,7 @@ export const DEFAULT_BINDINGS: BindingMap = {
   slot7: [key('Digit7')],
   weaponWheel: [key('Tab'), padButton(4)],
   map: [key('KeyM')],
+  job: [key('KeyJ'), padButton(13)],
   menuUp: [key('ArrowUp'), key('KeyW'), padButton(12)],
   menuDown: [key('ArrowDown'), key('KeyS'), padButton(13)],
   menuLeft: [key('ArrowLeft'), key('KeyA'), padButton(14)],

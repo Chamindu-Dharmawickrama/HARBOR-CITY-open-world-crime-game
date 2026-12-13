@@ -486,6 +486,7 @@ export function setupCombat(
       lockOn: playerCombat.options.lockOn,
       gunfire: { ...world.gunfire.stats },
       melee: world.melee.hits,
+      takedowns: world.melee.takedowns,
       explosions: world.explosions.count,
       fires: world.fire.field.patches.length,
       ignitions: world.fire.field.ignitions,

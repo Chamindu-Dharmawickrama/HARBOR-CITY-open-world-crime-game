@@ -1266,6 +1266,36 @@ const sitDrive: ClipDef = {
   hips: [[0, 0, -0.67, -0.12]],
 };
 
+/** Riding along as a passenger: seated like a driver, hands resting on the thighs. */
+const sitPassenger: ClipDef = {
+  name: 'sitPassenger',
+  duration: 4,
+  loop: true,
+  tracks: {
+    spine: [[0, -10, 0, 0]],
+    chest: [
+      [0, 2, 0, 0],
+      [0.5, 3, 0, 0],
+    ],
+    neck: [[0, 4, 0, 0]],
+    head: [
+      [0, 0, -8, 0],
+      [0.5, 0, 6, 0],
+    ],
+    upperArmL: [[0, -18, 0, 10]],
+    lowerArmL: [[0, -48, 0, 0]],
+    upperArmR: [[0, -18, 0, -10]],
+    lowerArmR: [[0, -48, 0, 0]],
+    upperLegL: [[0, -82, 0, 6]],
+    lowerLegL: [[0, 72, 0, 0]],
+    footL: [[0, -8, 0, 0]],
+    upperLegR: [[0, -82, 0, -6]],
+    lowerLegR: [[0, 72, 0, 0]],
+    footR: [[0, -8, 0, 0]],
+  },
+  hips: [[0, 0, -0.67, -0.12]],
+};
+
 /** Astride a motorbike, leaning onto the bars. */
 const sitRide: ClipDef = {
   name: 'sitRide',
@@ -1293,6 +1323,7 @@ const sitRide: ClipDef = {
 export const ANIMATION_CLIPS: readonly ClipDef[] = [
   sitDrive,
   sitRide,
+  sitPassenger,
   idle,
   walk,
   run,

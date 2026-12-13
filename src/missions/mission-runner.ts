@@ -16,7 +16,25 @@ export const RUNNER = {
   warnAt: 0.7,
   /** Enemies that ran this far from the player count as gone. */
   fledDistance: 60,
+  /** AI racers pass a checkpoint within this many times its radius. */
+  racerReach: 1.6,
+  /** Seconds a racer may sit out of a vehicle before the race is lost. */
+  raceOnFoot: 12,
+  /** Giving up a mission up on a roof (within this distance of it) takes the player back down. */
+  returnRadius: 60,
 } as const;
+
+/** The race shown on the HUD. */
+export interface RaceView {
+  /** 1-based position, and how many take part (the player included). */
+  position: number;
+  of: number;
+  /** Checkpoints passed and in total (all laps). */
+  passed: number;
+  total: number;
+  lap: number;
+  laps: number;
+}
 
 /** What the HUD and the markers show for the current objective. */
 export interface ObjectiveView {
@@ -30,6 +48,10 @@ export interface ObjectiveView {
   warningTime: number;
   /** Seconds left in a timed or survive step (null: untimed). */
   timer: number | null;
+  /** The interact prompt while the player stands where a `use` step wants a key press ('' none). */
+  use: string;
+  /** The running race (null: no race). */
+  race: RaceView | null;
 }
 
 interface Point {
@@ -64,6 +86,11 @@ export class MissionRunner {
   retries = 0;
   /** Steps completed this attempt (tests / probes). */
   completed = 0;
+  /** Finishing position of the last race (0: none yet) and its time (s). */
+  raceResult = 0;
+  raceTime = 0;
+  /** Extra money paid by bonus actions this attempt. */
+  bonuses = 0;
   readonly dialogue = new Dialogue();
   readonly objective: ObjectiveView = {
     text: '',
@@ -72,6 +99,8 @@ export class MissionRunner {
     warning: '',
     warningTime: 0,
     timer: null,
+    use: '',
+    race: null,
   };
   /** Actors spawned in this attempt, by id. */
   private readonly spawned = new Map<string, ActorDef>();
@@ -82,6 +111,15 @@ export class MissionRunner {
   /** Built-in step timers: escape / too far / too close. */
   private farTimer = 0;
   private closeTimer = 0;
+  /** A race: the checkpoint list over all laps, each racer's next index and the finish order. */
+  private course: string[] = [];
+  private readonly racerNext = new Map<string, number>();
+  private playerNext = 0;
+  private finishers = 0;
+  private readonly raceView: RaceView = { position: 1, of: 1, passed: 0, total: 0, lap: 1, laps: 1 };
+  /** Where a `teleport` with `back` took the player, and the way back down. */
+  private upPlace: string | null = null;
+  private backPlace: string | null = null;
   private readonly target = { x: 0, y: 0, z: 0 };
   private readonly destination = { x: 0, y: 0, z: 0, radius: 0 };
   private player: MissionPlayer | null = null;
@@ -113,11 +151,16 @@ export class MissionRunner {
     this.retries = 0;
     this.completed = 0;
     this.time = 0;
+    this.raceResult = 0;
+    this.raceTime = 0;
+    this.bonuses = 0;
+    this.upPlace = null;
+    this.backPlace = null;
     this.spawned.clear();
     this.dialogue.clear();
     this.missionFailTimers.length = 0;
     for (let i = 0; i < (def.fail?.length ?? 0); i++) this.missionFailTimers.push(0);
-    this.bus.emit('mission:started', { mission: def.id, title: def.title });
+    this.bus.emit('mission:started', { mission: def.id, title: def.title, job: def.job !== undefined });
     this.enter(0, false);
   }
 
@@ -168,7 +211,7 @@ export class MissionRunner {
     this.dialogue.clear();
     this.clearObjective();
     this.world.halt();
-    this.bus.emit('mission:failed', { mission: this.def.id, reason });
+    this.bus.emit('mission:failed', { mission: this.def.id, reason, job: this.def.job !== undefined });
   }
 
   /** Restarts a failed mission from its last checkpoint. */
@@ -200,6 +243,7 @@ export class MissionRunner {
   abandon(): void {
     if (this.state !== 'failed' || !this.def) return;
     const id = this.def.id;
+    this.takeDown();
     this.world.release();
     this.reset();
     this.bus.emit('mission:abandoned', { mission: id });
@@ -232,6 +276,21 @@ export class MissionRunner {
     this.clearObjective();
   }
 
+  /**
+   * The player is still up where a `teleport` with `back` took them (a roof): put them at the way
+   * down. Nothing happens when they are elsewhere (respawned at a hospital, already down).
+   */
+  takeDown(): void {
+    const up = this.upPlace ? this.world.place(this.upPlace) : undefined;
+    const back = this.backPlace ? this.world.place(this.backPlace) : undefined;
+    this.upPlace = null;
+    this.backPlace = null;
+    if (!up || !back) return;
+    const p = this.world.player();
+    if (!p.alive || Math.hypot(p.x - up.x, p.z - up.z) > RUNNER.returnRadius || p.y < up.y - 6) return;
+    this.world.teleport(back);
+  }
+
   /** Actor ids spawned in this attempt. */
   actorIds(): string[] {
     return [...this.spawned.keys()];
@@ -260,9 +319,10 @@ export class MissionRunner {
     this.stepFailTimers.fill(0);
     if (step.checkpoint && !retried) {
       this.checkpoint = index;
-      this.bus.emit('mission:checkpoint', { mission: def.id, step: step.id });
+      this.bus.emit('mission:checkpoint', { mission: def.id, step: step.id, job: def.job !== undefined });
     }
     this.run(step.start ?? []);
+    if (step.kind === 'race' && this.state === 'running') this.startRace(step);
     this.bus.emit('mission:objective', { mission: def.id, step: step.id, text: step.text ?? '' });
     this.clearObjective();
     if (this.state === 'running') this.describe(step, this.world.player());
@@ -283,7 +343,7 @@ export class MissionRunner {
     this.clearObjective();
     this.world.pay(def.reward);
     this.world.release();
-    this.bus.emit('mission:passed', { mission: def.id, reward: def.reward });
+    this.bus.emit('mission:passed', { mission: def.id, reward: def.reward, job: def.job !== undefined });
   }
 
   /** Has the objective of `step` been met? */
@@ -299,7 +359,8 @@ export class MissionRunner {
         const mode = step.mode ?? 'any';
         if ((mode === 'foot' && p.inVehicle) || (mode === 'vehicle' && !p.inVehicle)) return false;
         if (step.stop && p.speed > RUNNER.stopSpeed) return false;
-        return !step.noHeat || this.world.heat() === 0;
+        if (step.noHeat && this.world.heat() > 0) return false;
+        return step.use === undefined || p.used;
       }
       case 'enter':
         return p.inVehicle && (step.any === true || p.vehicle === step.vehicle);
@@ -313,7 +374,9 @@ export class MissionRunner {
         return !step.noHeat || this.world.heat() === 0;
       }
       case 'kill':
-        return this.cleared(step.targets);
+        return step.count !== undefined
+          ? this.neutralisedCount(step.targets) >= step.count
+          : this.cleared(step.targets);
       case 'chase': {
         const s = this.world.actor(step.vehicle);
         if (!s || (!s.present && !s.gone)) return false;
@@ -333,6 +396,10 @@ export class MissionRunner {
         return step.pickups.every((id) => this.world.actor(id)?.collected === true);
       case 'evade':
         return this.world.heat() === 0;
+      case 'until':
+        return this.holds(step.when);
+      case 'race':
+        return this.stepRace(step, p);
     }
   }
 
@@ -402,6 +469,14 @@ export class MissionRunner {
         }
         return false;
       }
+      case 'race': {
+        this.farTimer = p.inVehicle ? 0 : this.farTimer + dt;
+        if (this.farTimer >= RUNNER.raceOnFoot) {
+          this.fail('You left the race.');
+          return true;
+        }
+        return false;
+      }
       case 'talk':
       case 'wait':
       case 'goTo':
@@ -411,6 +486,7 @@ export class MissionRunner {
       case 'survive':
       case 'collect':
       case 'evade':
+      case 'until':
         return false;
     }
   }
@@ -423,6 +499,8 @@ export class MissionRunner {
     o.destination = null;
     o.warning = '';
     o.warningTime = 0;
+    o.use = '';
+    o.race = null;
     o.timer = step.time !== undefined ? Math.max(0, step.time - this.stepTime) : null;
     switch (step.kind) {
       case 'goTo': {
@@ -432,6 +510,7 @@ export class MissionRunner {
         } else this.setTarget(this.actorPoint(step.actor ?? ''));
         if (step.noHeat && this.world.heat() > 0 && this.near(p, o.target, step.radius * 6))
           o.warning = step.heatText ?? 'Lose the heat first.';
+        if (step.use !== undefined && this.usable(step, p)) o.use = step.use;
         break;
       }
       case 'enter':
@@ -514,13 +593,120 @@ export class MissionRunner {
         this.setTarget(best);
         break;
       }
+      case 'evade':
+        if (step.place !== undefined) this.setTarget(this.place(step.place));
+        break;
+      case 'race': {
+        const next = this.course[this.playerNext];
+        if (next !== undefined) {
+          const at = this.place(next);
+          this.setTarget(at);
+          this.setDestination(at, step.radius);
+        }
+        o.race = this.describeRace(step, p);
+        break;
+      }
       case 'talk':
       case 'wait':
       case 'steal':
       case 'exit':
-      case 'evade':
+      case 'until':
         break;
     }
+  }
+
+  /** The player stands where a `use` goTo step wants the key (everything but the press holds). */
+  private usable(step: Extract<StepDef, { kind: 'goTo' }>, p: MissionPlayer): boolean {
+    const at = step.place !== undefined ? this.place(step.place) : this.actorPoint(step.actor ?? '');
+    if (!at || !this.within(p, at, step.radius)) return false;
+    const mode = step.mode ?? 'any';
+    if ((mode === 'foot' && p.inVehicle) || (mode === 'vehicle' && !p.inVehicle)) return false;
+    if (step.stop && p.speed > RUNNER.stopSpeed) return false;
+    return !step.noHeat || this.world.heat() === 0;
+  }
+
+  /** True while the current step waits for the interact key and the player stands right there. */
+  get wantsUse(): boolean {
+    const step = this.step;
+    const p = this.player;
+    return (
+      this.state === 'running' &&
+      step?.kind === 'goTo' &&
+      step.use !== undefined &&
+      p !== null &&
+      this.usable(step, p)
+    );
+  }
+
+  // ---- races -------------------------------------------------------------------------------------
+
+  private startRace(step: Extract<StepDef, { kind: 'race' }>): void {
+    const laps = Math.max(1, step.laps ?? 1);
+    this.course = [];
+    for (let l = 0; l < laps; l++) this.course.push(...step.checkpoints);
+    this.playerNext = 0;
+    this.finishers = 0;
+    this.racerNext.clear();
+    for (const id of this.members(step.racers)) {
+      this.racerNext.set(id, 0);
+      this.orderRacer(id, step, 0);
+    }
+  }
+
+  private orderRacer(id: string, step: Extract<StepDef, { kind: 'race' }>, next: number): void {
+    const to = this.course[next];
+    if (to === undefined) {
+      this.world.stop(id);
+      return;
+    }
+    this.world.drive(id, { to: this.place(to), speed: step.speed, style: 'calm', via: [] });
+  }
+
+  /** Moves racers and the player along the course; true once the player crosses the finish. */
+  private stepRace(step: Extract<StepDef, { kind: 'race' }>, p: MissionPlayer): boolean {
+    for (const [id, next] of this.racerNext) {
+      if (next >= this.course.length) continue;
+      const s = this.world.actor(id);
+      if (!s || !s.present || !s.alive) continue;
+      if (!this.within(s, this.place(this.course[next]), step.radius * RUNNER.racerReach)) continue;
+      this.racerNext.set(id, next + 1);
+      if (next + 1 >= this.course.length) this.finishers++;
+      this.orderRacer(id, step, next + 1);
+    }
+    const next = this.course[this.playerNext];
+    if (next !== undefined && p.inVehicle && this.within(p, this.place(next), step.radius)) {
+      this.playerNext++;
+      if (this.playerNext < this.course.length)
+        this.bus.emit('race:checkpoint', { passed: this.playerNext, total: this.course.length });
+    }
+    if (this.playerNext < this.course.length) return false;
+    this.raceResult = this.finishers + 1;
+    this.raceTime = this.stepTime;
+    return true;
+  }
+
+  private describeRace(step: Extract<StepDef, { kind: 'race' }>, p: MissionPlayer): RaceView {
+    const v = this.raceView;
+    const total = this.course.length;
+    const next = this.course[this.playerNext];
+    const at = next !== undefined ? this.place(next) : null;
+    const mine = at ? this.distance(p, at) : 0;
+    let ahead = 0;
+    for (const [id, n] of this.racerNext) {
+      if (n > this.playerNext) ahead++;
+      else if (n === this.playerNext && at) {
+        const s = this.world.actor(id);
+        if (s && s.present && this.distance(s, at) < mine) ahead++;
+      }
+    }
+    const laps = Math.max(1, step.laps ?? 1);
+    v.position = ahead + 1;
+    v.of = this.racerNext.size + 1;
+    v.passed = this.playerNext;
+    v.total = total;
+    v.laps = laps;
+    v.lap = Math.min(laps, Math.floor(this.playerNext / Math.max(1, step.checkpoints.length)) + 1);
+    return v;
   }
 
   // ---- actions -----------------------------------------------------------------------------------
@@ -540,7 +726,12 @@ export class MissionRunner {
           this.dialogue.say(a.lines);
           break;
         case 'drive':
-          w.drive(a.vehicle, { to: this.place(a.to), speed: a.speed, style: a.style ?? 'calm' });
+          w.drive(a.vehicle, {
+            to: this.place(a.to),
+            speed: a.speed,
+            style: a.style ?? 'calm',
+            via: (a.via ?? []).map((id) => this.place(id)),
+          });
           break;
         case 'stop':
           w.stop(a.vehicle);
@@ -559,6 +750,30 @@ export class MissionRunner {
           break;
         case 'heat':
           w.raiseHeat(a.level);
+          break;
+        case 'teleport':
+          w.teleport(this.place(a.place));
+          if (a.back !== undefined) {
+            this.upPlace = a.place;
+            this.backPlace = a.back;
+          } else {
+            this.upPlace = null;
+            this.backPlace = null;
+          }
+          break;
+        case 'board':
+          w.board(a.actor, a.vehicle ?? null);
+          break;
+        case 'alight':
+          w.alight(a.actor);
+          break;
+        case 'clock':
+          w.setClock(a.hours);
+          break;
+        case 'bonus':
+          this.bonuses += a.amount;
+          w.pay(a.amount);
+          w.notify(a.text);
           break;
       }
     }
@@ -626,6 +841,16 @@ export class MissionRunner {
       }
       case 'dialogueDone':
         return this.dialogue.idle;
+      case 'alerted':
+        return this.members(c.targets).some((id) => this.world.actor(id)?.alerted === true);
+      case 'aboard': {
+        const s = this.world.actor(c.actor);
+        if (s === null || !s.present || s.aboard === '') return false;
+        // A mission vehicle the player drives is both 'player' and its own id: a world may report either.
+        const mine = this.world.player().vehicle;
+        if (c.vehicle === undefined) return s.aboard === 'player' || (mine !== null && s.aboard === mine);
+        return s.aboard === c.vehicle || (s.aboard === 'player' && mine === c.vehicle);
+      }
       case 'all':
         return c.of.every((x) => this.holds(x));
       case 'any':
@@ -654,6 +879,16 @@ export class MissionRunner {
       if (!s.present || !this.neutralised(s)) return false;
     }
     return true;
+  }
+
+  /** How many of the targets are dead, wrecked, surrendered or gone. */
+  private neutralisedCount(targets: readonly string[]): number {
+    let n = 0;
+    for (const id of this.members(targets)) {
+      const s = this.world.actor(id);
+      if (s && (s.gone || (s.present && this.neutralised(s)))) n++;
+    }
+    return n;
   }
 
   private neutralised(s: ActorStatus): boolean {
@@ -728,5 +963,7 @@ export class MissionRunner {
     o.warning = '';
     o.warningTime = 0;
     o.timer = null;
+    o.use = '';
+    o.race = null;
   }
 }

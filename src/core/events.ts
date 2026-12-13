@@ -84,14 +84,20 @@ export interface GameEvents {
   'player:money': { amount: number; balance: number; reason: string };
   'vehicle:resprayed': { vehicle: number; colour: number; heatCleared: boolean };
   'vehicle:tyreBurst': { vehicle: number; wheel: number; byPlayer: boolean };
-  /** A story mission started (or restarted from its first step). */
-  'mission:started': { mission: string; title: string };
+  /**
+   * A story mission started (or restarted from its first step). `job`: a side-activity job run by
+   * the same runner (no story progress, no autosave).
+   */
+  'mission:started': { mission: string; title: string; job: boolean };
   /** A new objective is active (`text` is what the HUD shows; '' for none). */
   'mission:objective': { mission: string; step: string; text: string };
   /** A checkpoint was reached: a retry starts from `step`. */
-  'mission:checkpoint': { mission: string; step: string };
-  'mission:passed': { mission: string; reward: number };
-  'mission:failed': { mission: string; reason: string };
+  'mission:checkpoint': { mission: string; step: string; job: boolean };
+  'mission:passed': { mission: string; reward: number; job: boolean };
+  'mission:failed': { mission: string; reason: string; job: boolean };
+  /** The player passed a race checkpoint (not the finish). */
+  'stash:found': { index: number; found: number; total: number };
+  'race:checkpoint': { passed: number; total: number };
   /** The player retried a failed mission from its last checkpoint. */
   'mission:retried': { mission: string; step: string };
   /** The player walked away from a failed mission. */

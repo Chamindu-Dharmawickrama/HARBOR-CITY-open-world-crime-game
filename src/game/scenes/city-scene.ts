@@ -39,6 +39,7 @@ import { setupEnvironment } from './environment-setup';
 import { createAudioEngine, setupAudio } from './audio-setup';
 import { setupEconomy, type EconomyHandle } from './economy-setup';
 import { setupMap } from './map-setup';
+import { setupActivities } from './activity-setup';
 import { setupMenus, type MenuHandle } from './menu-setup';
 import { setupSaves, type SaveHandle } from './save-setup';
 import { MenuHost } from '../menu-host';
@@ -375,6 +376,22 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
         host,
         saves,
       );
+    // Side activities: jobs, races, Mayhem, Stashes, the Export Board.
+    const activities =
+      missions && economy
+        ? setupActivities(engine, {
+            model,
+            city,
+            parking: parkingSpots,
+            vw: vehicleWorld,
+            handle: playerHandle,
+            driving,
+            combat,
+            police,
+            missions,
+            economy,
+          })
+        : null;
     const map = setupMap(
       engine,
       city,
@@ -386,6 +403,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       missions,
       economy,
       host,
+      activities,
     );
     if (saves && economy)
       saveHandle = setupSaves(engine, {
@@ -397,6 +415,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
         police,
         missions,
         economy,
+        activities,
         environment,
         map,
         districtName: (x, z) => {

@@ -1,5 +1,12 @@
 import { createLanePoint, type LaneNetwork, type LaneProjection } from '../ai/traffic/lane-network';
-import { pointInPolygon, segmentIntersection, type Vec2 } from '../world/gen/geometry2d';
+import {
+  centroid,
+  insetPolygon,
+  minAreaRect,
+  pointInPolygon,
+  segmentIntersection,
+  type Vec2,
+} from '../world/gen/geometry2d';
 import type { ParkingSpot } from '../world/gen/parking';
 import type { CityLayout, DistrictId } from '../world/gen/types';
 import type { PlaceDef } from './mission-def';
@@ -13,6 +20,8 @@ export interface PlaceCity {
   readonly terrain: {
     districtAt(x: number, z: number): DistrictId | null;
     heightAt(x: number, z: number): number;
+    isLand(x: number, z: number): boolean;
+    readonly waterLevel: number;
   };
 }
 
@@ -32,6 +41,12 @@ export const PLACES = {
   laneStep: 4,
   /** Sidewalk nodes need this many links (a through path, not a stub). */
   sidewalkLinks: 2,
+  /** Roofs: the place keeps this far inside the roof edge (m); default building height range. */
+  roofInset: 3,
+  roofHeight: [8, 400] as readonly [number, number],
+  /** Water: grid step of the search (m) and the default shore clearance (m). */
+  waterStep: 6,
+  waterClearance: 25,
 } as const;
 
 interface Candidate {
@@ -74,6 +89,12 @@ export function resolvePlaces(
       }
       return !def.from.clear || !blockers.crosses(from.x, from.z, x, z);
     };
+    // Water has no district (the place keeps one as a label for the map).
+    const okWater = (x: number, z: number): boolean => {
+      if (!def.from || !from) return true;
+      const d = Math.hypot(x - from.x, z - from.z);
+      return d >= def.from.min && d <= def.from.max;
+    };
     // Ahead / behind along a road: street places also run the same way as the other place.
     const along = def.from?.side !== undefined && from !== undefined;
     const facing = (yaw: number): boolean => !along || !from || Math.cos(yaw - from.yaw) > 0.5;
@@ -86,14 +107,25 @@ export function resolvePlaces(
         best = nearestLanePoint(def, city, ok, facing);
         break;
       case 'curb':
-        best = nearestCurb(def, city, ok, facing) ?? nearestLanePoint(def, city, ok, facing);
+        best = nearestSpot('curb', def, city, ok, facing) ?? nearestLanePoint(def, city, ok, facing);
+        break;
+      case 'mooring':
+        best = nearestSpot('boat', def, city, okWater, facing);
         break;
       case 'point':
         best = ok(def.near.x, def.near.z)
           ? { x: def.near.x, y: city.terrain.heightAt(def.near.x, def.near.z), z: def.near.z, yaw: 0 }
           : null;
         break;
+      case 'roof':
+        best = nearestRoof(def, city, ok);
+        break;
+      case 'water':
+        best = nearestWater(def, city, okWater);
+        break;
     }
+    // Water faces the place it relates to; roofs keep their long axis (actor offsets stay on top).
+    if (best && from && def.kind === 'water') best.yaw = Math.atan2(from.x - best.x, from.z - best.z);
     const moved = best ? Math.hypot(best.x - def.near.x, best.z - def.near.z) : Infinity;
     if (!best || moved > PLACES.maxSnap) {
       errors.push(
@@ -163,8 +195,9 @@ function nearestLanePoint(
   return best;
 }
 
-/** Kerb parking spot nearest `near`. */
-function nearestCurb(
+/** Kerb parking spot (or boat mooring beside a pier) nearest `near`. */
+function nearestSpot(
+  kind: 'curb' | 'boat',
   def: PlaceDef,
   city: PlaceCity,
   ok: (x: number, z: number) => boolean,
@@ -173,11 +206,74 @@ function nearestCurb(
   let best: Candidate | null = null;
   let bestD = Infinity;
   for (const s of city.parking) {
-    if (s.kind !== 'curb') continue;
+    if (s.kind !== kind) continue;
     const d = (s.x - def.near.x) ** 2 + (s.z - def.near.z) ** 2;
     if (d >= bestD || !ok(s.x, s.z) || !facing(s.yaw)) continue;
     bestD = d;
     best = { x: s.x, y: s.y, z: s.z, yaw: s.yaw };
+  }
+  return best;
+}
+
+/**
+ * Middle of the top tier of the flat-roofed building nearest `near` (houses have pitched roofs),
+ * kept `roofInset` inside the edge, within the height range.
+ */
+function nearestRoof(
+  def: PlaceDef,
+  city: PlaceCity,
+  ok: (x: number, z: number) => boolean,
+): Candidate | null {
+  const [lo, hi] = def.height ?? PLACES.roofHeight;
+  let best: Candidate | null = null;
+  let bestD = Infinity;
+  for (const b of city.layout.buildings) {
+    if (b.roof !== 'flat' || b.style === 'house' || b.height < lo || b.height > hi) continue;
+    const top = b.tiers[b.tiers.length - 1];
+    if (!top) continue;
+    const usable = insetPolygon(top.footprint, PLACES.roofInset);
+    if (!usable) continue;
+    const c = centroid(usable);
+    if (!pointInPolygon(c, usable)) continue;
+    const d = (c.x - def.near.x) ** 2 + (c.z - def.near.z) ** 2;
+    if (d >= bestD || !ok(c.x, c.z)) continue;
+    bestD = d;
+    // Facing along the roof's long side: forward offsets run the length of it.
+    const box = minAreaRect(usable);
+    best = { x: c.x, y: b.baseY + top.top, z: c.z, yaw: Math.atan2(box.axis.x, box.axis.z) };
+  }
+  return best;
+}
+
+const WATER_RING = 8;
+
+/** Open water nearest `near`: the spot and a ring of `clearance` around it are all water. */
+function nearestWater(
+  def: PlaceDef,
+  city: PlaceCity,
+  ok: (x: number, z: number) => boolean,
+): Candidate | null {
+  const t = city.terrain;
+  const clearance = def.clearance ?? PLACES.waterClearance;
+  const step = PLACES.waterStep;
+  const span = Math.floor(PLACES.maxSnap / step);
+  let best: Candidate | null = null;
+  let bestD = Infinity;
+  for (let i = -span; i <= span; i++) {
+    for (let k = -span; k <= span; k++) {
+      const x = def.near.x + i * step;
+      const z = def.near.z + k * step;
+      const d = (x - def.near.x) ** 2 + (z - def.near.z) ** 2;
+      if (d >= bestD || t.isLand(x, z) || !ok(x, z)) continue;
+      let open = true;
+      for (let n = 0; n < WATER_RING && open; n++) {
+        const ang = (n / WATER_RING) * Math.PI * 2;
+        if (t.isLand(x + Math.cos(ang) * clearance, z + Math.sin(ang) * clearance)) open = false;
+      }
+      if (!open) continue;
+      bestD = d;
+      best = { x, y: t.waterLevel, z, yaw: 0 };
+    }
   }
   return best;
 }

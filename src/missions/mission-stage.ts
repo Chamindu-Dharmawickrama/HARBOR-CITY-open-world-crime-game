@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { EnemyDef } from '../ai/combat/enemy-def';
 import type { Enemy } from '../ai/combat/enemy';
 import type { EnemyManager, Squad } from '../ai/combat/enemy-manager';
@@ -7,15 +8,18 @@ import type { CharacterAppearance } from '../characters/rig/appearance';
 import type { EventBus, GameEvents } from '../core/events';
 import { Group, interactionGroups } from '../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
+import { createHeliMaterials, HeliFlight, HeliView, type HeliMaterials } from '../police/helicopter';
 import type { LaneRouter } from '../police/lane-router';
 import { emptyOrders, PursuitDriver, type PursuitOrders } from '../police/pursuit-driver';
 import type { VehicleDamage } from '../vehicles/damage/vehicle-damage';
 import type { ParkedVehicles } from '../vehicles/parked/parked-vehicles';
 import type { PlayerVehicleController } from '../vehicles/player/player-vehicle-controller';
+import { BoatSim } from '../vehicles/sim/boat-sim';
 import { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import { parkedControls } from '../vehicles/sim/vehicle-controls';
 import type { VehicleDef } from '../vehicles/vehicle-def';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
+import { pilotBoat } from './boat-pilot';
 import type { ActorDef } from './mission-def';
 import type { ActorStatus, DriveOrder, MissionPlace, MissionPlayer, MissionWorld } from './mission-world';
 
@@ -42,6 +46,16 @@ export const STAGE = {
   carWait: 1.5,
   /** Parking spots kept free around a vehicle actor's spot (m). */
   reserveRadius: 7,
+  /** Passengers: walking speed to the car (m/s), they get in this close to the door (m), and wait while it moves faster than this (m/s). */
+  boardSpeed: 3.2,
+  boardReach: 1.1,
+  boardWaitSpeed: 2,
+  /** Rear seats sit this far behind the front ones (m). */
+  rearSeat: 0.95,
+  /** A helicopter actor flies in from this far back and high (m) over this many seconds. */
+  heliFrom: 140,
+  heliHeight: 70,
+  heliSeconds: 14,
 } as const;
 
 const GROUND = interactionGroups(0xffff, Group.WORLD);
@@ -80,6 +94,10 @@ export interface StageHost {
   help(text: string, seconds: number): void;
   /** Teleports the player on foot (waits for streamed ground). */
   placePlayer(x: number, y: number, z: number, yaw: number): void;
+  setClock(hours: number): void;
+  notify(text: string): void;
+  /** Where helicopter actors are drawn. */
+  readonly scene: THREE.Object3D;
 }
 
 interface Actor {
@@ -107,7 +125,30 @@ interface Actor {
   blockerGroups: number;
   /** Seconds spent waiting for a clear spot. */
   waited: number;
+  /** Boats: next `via` waypoint of the order. */
+  via: number;
+  /** People: a ride in a vehicle (null: on foot). */
+  ride: Ride | null;
+  /** Helicopters. */
+  heli: HeliActor | null;
 }
+
+interface Ride {
+  /** Vehicle actor id to get into (null: the player's vehicle). */
+  readonly target: string | null;
+  /** The vehicle they sit in (null: still walking to it). */
+  seated: VehicleInstance | null;
+}
+
+interface HeliActor {
+  readonly flight: HeliFlight;
+  readonly view: HeliView;
+  readonly from: THREE.Vector3;
+  readonly to: THREE.Vector3;
+  t: number;
+}
+
+const doorWorld = new THREE.Vector3();
 
 /**
  * The missions' `MissionWorld` in the running game: actors become real vehicles (with NPC drivers
@@ -129,10 +170,14 @@ export class MissionStage implements MissionWorld {
     inVehicle: false,
     vehicle: null,
     speed: 0,
+    used: false,
   };
   private readonly hit = createRayHit();
   private readonly spot = { x: 0, y: 0, z: 0 };
   private squad: Squad | null = null;
+  private heliMaterials: HeliMaterials | null = null;
+  /** The player pressed interact for a `use` step this tick (the game's input system sets it). */
+  used = false;
   /** Seat the player in this vehicle actor once it exists (retry into a car). */
   private seatIn: string | null = null;
   /** Spawned this attempt (seed strings for looks). */
@@ -140,6 +185,8 @@ export class MissionStage implements MissionWorld {
 
   constructor(private readonly host: StageHost) {
     host.vehicles.listeners.removed.push((v) => {
+      // Passengers of a vehicle that goes away step out first.
+      for (const r of this.actors.values()) if (r.ride?.seated === v) this.unseat(r);
       const a = this.byVehicle.get(v.id);
       if (!a) return;
       this.byVehicle.delete(v.id);
@@ -163,6 +210,11 @@ export class MissionStage implements MissionWorld {
 
   setPlaces(places: Iterable<MissionPlace>): void {
     this.places.clear();
+    for (const p of places) this.places.set(p.id, p);
+  }
+
+  /** Adds (or replaces) places, e.g. a generated job's. */
+  addPlaces(places: Iterable<MissionPlace>): void {
     for (const p of places) this.places.set(p.id, p);
   }
 
@@ -229,6 +281,7 @@ export class MissionStage implements MissionWorld {
     me.cuffed = player.cuffed;
     me.inVehicle = v !== null && driving.driving;
     me.vehicle = me.inVehicle && v ? this.actorOf(v) : null;
+    me.used = this.used;
     return me;
   }
 
@@ -269,6 +322,9 @@ export class MissionStage implements MissionWorld {
         surrendered: false,
         fled: false,
         collected: false,
+        alerted: false,
+        aboard: '',
+        landed: false,
       },
       x,
       y: place.y,
@@ -288,11 +344,15 @@ export class MissionStage implements MissionWorld {
       blockerBody: -1,
       blockerGroups: 0,
       waited: 0,
+      via: 0,
+      ride: null,
+      heli: null,
     };
     this.actors.set(def.id, a);
     if (def.kind === 'vehicle') this.host.parked.reserve(`mission:${def.id}`, x, z, STAGE.reserveRadius);
     // Pickups are only a point and a marker.
     if (def.kind === 'pickup') a.status.present = true;
+    if (def.kind === 'heli') this.spawnHeli(a, def.colour);
   }
 
   remove(id: string): void {
@@ -302,8 +362,14 @@ export class MissionStage implements MissionWorld {
     this.host.parked.release(`mission:${id}`);
     if (this.seatIn === id) this.seatIn = null;
     const { npcs, vehicles, driving } = this.host;
+    if (a.ride?.seated) this.unseat(a);
+    if (a.heli) {
+      a.heli.view.dispose();
+      a.heli = null;
+    }
     const v = a.vehicle;
     if (v) {
+      for (const r of this.actors.values()) if (r.ride?.seated === v) this.unseat(r);
       this.byVehicle.delete(v.id);
       if (v.driver === 'player') driving.forceExit();
       if (v.occupant && v.occupant !== a.npc) {
@@ -323,6 +389,7 @@ export class MissionStage implements MissionWorld {
     if (!a || a.def.kind !== 'vehicle') return;
     a.order = order;
     a.arrived = false;
+    a.via = 0;
     a.driver?.reset();
   }
 
@@ -376,6 +443,36 @@ export class MissionStage implements MissionWorld {
     this.host.placePlayer(x, place.y, z, place.yaw);
   }
 
+  teleport(place: MissionPlace): void {
+    const { driving } = this.host;
+    if (driving.busy) driving.forceExit();
+    this.seatIn = null;
+    this.host.placePlayer(place.x, place.y, place.z, place.yaw);
+  }
+
+  board(actor: string, vehicle: string | null): void {
+    const a = this.actors.get(actor);
+    if (!a || a.def.kind !== 'person') return;
+    if (a.ride?.seated) this.unseat(a);
+    a.ride = { target: vehicle, seated: null };
+  }
+
+  alight(actor: string): void {
+    const a = this.actors.get(actor);
+    if (!a?.ride) return;
+    if (a.ride.seated) this.unseat(a);
+    a.ride = null;
+    a.status.aboard = '';
+  }
+
+  setClock(hours: number): void {
+    this.host.setClock(hours);
+  }
+
+  notify(text: string): void {
+    this.host.notify(text);
+  }
+
   clearHeat(): void {
     this.host.clearHeat();
   }
@@ -401,6 +498,11 @@ export class MissionStage implements MissionWorld {
     const p = this.player();
     for (const [id, a] of [...this.actors]) {
       this.host.parked.release(`mission:${id}`);
+      if (a.ride?.seated) this.unseat(a);
+      if (a.heli) {
+        a.heli.view.dispose();
+        a.heli = null;
+      }
       const v = a.vehicle;
       if (v) {
         if (a.frozen && v.sim instanceof RaycastVehicle) this.thaw(a, v.sim);
@@ -449,6 +551,9 @@ export class MissionStage implements MissionWorld {
             if (d < STAGE.pickupRadius && Math.abs(p.y - a.y) < 2) a.status.collected = true;
           }
           break;
+        case 'heli':
+          this.stepHeli(a, dt);
+          break;
       }
     }
     // A retry into a vehicle: seat the player once it exists.
@@ -462,15 +567,17 @@ export class MissionStage implements MissionWorld {
   private trySpawn(a: Actor, c: { x: number; z: number }, dt: number): void {
     const host = this.host;
     if ((a.x - c.x) ** 2 + (a.z - c.z) ** 2 > (host.ring - STAGE.spawnInside) ** 2) return;
-    const y = this.groundY(a.x, a.y + 4, a.z);
-    if (y === null) return;
     const def = a.def;
+    // Boats float at their (water) place; everything else waits for streamed ground.
+    const afloat = def.kind === 'vehicle' && host.vehicleDef(def.model)?.kind === 'boat';
+    const y = afloat ? a.y : this.groundY(a.x, a.y + 4, a.z);
+    if (y === null) return;
     switch (def.kind) {
       case 'vehicle': {
         const vdef = host.vehicleDef(def.model);
         if (!vdef) return;
         // Someone on the spot (a passing car, the player): after a moment try along the kerb.
-        const spot = this.carSpot(a, y, vdef.width / 2 + 0.6);
+        const spot = afloat ? { x: a.x, y, z: a.z } : this.carSpot(a, y, vdef.width / 2 + 0.6);
         if (!spot) {
           a.waited += dt;
           return;
@@ -526,12 +633,18 @@ export class MissionStage implements MissionWorld {
         if (!edef) return;
         const at = this.freeSpot(a.x, y, a.z);
         this.squad ??= host.enemies.newSquad();
-        const e = host.enemies.spawn(edef, at.x, y + 0.1, at.z, a.yaw, this.squad, false);
+        const look = def.character !== undefined ? host.appearance(def.character, def.id) : null;
+        const e = host.enemies.spawn(edef, at.x, y + 0.1, at.z, a.yaw, this.squad, false, look);
+        if (def.toughness !== undefined) {
+          e.npc.maxHealth *= def.toughness;
+          e.npc.health = e.npc.maxHealth;
+        }
         a.enemy = e;
         a.npc = e.npc;
         break;
       }
       case 'pickup':
+      case 'heli':
         break;
     }
     a.status.present = true;
@@ -553,6 +666,10 @@ export class MissionStage implements MissionWorld {
     s.driverAlive = v.driver === 'npc' && v.occupant !== null && v.occupant.alive;
     a.ramCooldown = Math.max(0, a.ramCooldown - dt);
     const sim = v.sim;
+    if (sim instanceof BoatSim) {
+      this.stepBoat(a, v, sim, p);
+      return;
+    }
     if (!(sim instanceof RaycastVehicle)) return;
     // Near the edge of the collider ring nothing may move (no ground under it farther out).
     const d = Math.hypot(t.x - c.x, t.z - c.z);
@@ -613,6 +730,10 @@ export class MissionStage implements MissionWorld {
     s.alive = npc.alive;
     s.health = npc.health / Math.max(1, npc.maxHealth);
     s.speed = npc.motor.speed;
+    if (a.ride) {
+      this.stepRide(a, a.ride, npc, dt);
+      return;
+    }
     if (this.dormant(a, c)) return;
     // Story characters turn toward the player who comes to talk.
     if (npc.state === 'idle' && npc.alive && !p.inVehicle) {
@@ -639,6 +760,7 @@ export class MissionStage implements MissionWorld {
     s.health = e.npc.health / Math.max(1, e.npc.maxHealth);
     s.surrendered = e.state === 'surrendered';
     s.fled = e.tactic === 'retreat';
+    if (e.state === 'combat' && e.alive) s.alerted = true;
     s.speed = e.npc.motor.speed;
     // Untouched fighters far from the player wait offstage (they keep their post).
     if (e.state === 'idle' && e.alive) this.dormant(a, c);
@@ -660,6 +782,226 @@ export class MissionStage implements MissionWorld {
     a.status.y = a.y;
     a.status.z = a.z;
     return true;
+  }
+
+  /** An AI-driven boat: straight across the water through its waypoints (no lanes, no freezing). */
+  private stepBoat(a: Actor, v: VehicleInstance, sim: BoatSim, p: MissionPlayer): void {
+    const c = sim.controls;
+    const npc = v.occupant;
+    const driverOk = v.driver === 'npc' && npc !== null && npc.alive;
+    if (!driverOk || v.wrecked) {
+      a.order = null;
+      a.bailing = false;
+      v.aiDriven = false;
+      if (v.driver !== 'player') parkedControls(c);
+      return;
+    }
+    if (a.bailing) {
+      v.aiDriven = false;
+      parkedControls(c);
+      if (sim.speed < 1.5) this.ejectDriver(a, v, p);
+      return;
+    }
+    const order = a.order;
+    if (!order || a.arrived) {
+      v.aiDriven = order !== null;
+      parkedControls(c);
+      return;
+    }
+    v.aiDriven = true;
+    const t = sim.body.translation();
+    const q = sim.body.rotation();
+    const yaw = 2 * Math.atan2(q.y, q.w);
+    const final = a.via >= order.via.length;
+    const goal = final ? order.to : order.via[a.via];
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    if (pilotBoat(t.x, t.z, fx, fz, sim.speed, goal.x, goal.z, order.speed, final, c)) {
+      if (final) a.arrived = true;
+      else a.via++;
+    }
+  }
+
+  /** A passenger: walks to the car and gets in, rides along, steps out when the car goes. */
+  private stepRide(a: Actor, ride: Ride, npc: NpcCharacter, dt: number): void {
+    const s = a.status;
+    const { driving, player } = this.host;
+    const mine = player.seated && driving.driving ? driving.vehicle : null;
+    if (ride.seated) {
+      const v = ride.seated;
+      if (v.wrecked) {
+        this.unseat(a);
+        ride.seated = null;
+        return;
+      }
+      s.aboard = v === mine ? 'player' : (this.actorOf(v) ?? 'car');
+      // A passenger is where the car is (the motor stays at the door while seated).
+      const t = v.sim.body.translation();
+      s.x = t.x;
+      s.y = t.y;
+      s.z = t.z;
+      s.speed = v.sim.speed;
+      return;
+    }
+    s.aboard = '';
+    const v = ride.target !== null ? (this.actors.get(ride.target)?.vehicle ?? null) : mine;
+    if (!v || v.wrecked || !npc.alive || npc.knockedDown) return;
+    const seat = this.freeSeat(v);
+    if (seat < 0) return;
+    const door = this.doorFor(v, seat);
+    v.view.mesh.updateMatrixWorld();
+    doorWorld.copy(door).applyMatrix4(v.view.mesh.matrixWorld);
+    const q = npc.motor.position;
+    const dx = doorWorld.x - q.x;
+    const dz = doorWorld.z - q.z;
+    const d = Math.hypot(dx, dz);
+    if (d < STAGE.boardReach) {
+      if (v.sim.speed > STAGE.boardWaitSpeed) return;
+      this.seat(a, npc, v, seat);
+      return;
+    }
+    // A car still moving fast is not boarded; close by, they wait for it to stop.
+    if (v.sim.speed > STAGE.boardWaitSpeed && d < 8) return;
+    const step = Math.min(d, STAGE.boardSpeed * dt);
+    const x = q.x + (dx / d) * step;
+    const z = q.z + (dz / d) * step;
+    const y = this.groundY(x, q.y + 1.2, z) ?? q.y;
+    npc.state = 'walk';
+    npc.driven = true;
+    npc.moveTo(x, y, z, Math.atan2(dx, dz), STAGE.boardSpeed, dt, this.host.npcs.transformStore);
+  }
+
+  /** Index of a free passenger seat in `v` (0 = front passenger, then the rear), or -1. */
+  private freeSeat(v: VehicleInstance): number {
+    const seats = Math.max(0, v.def.seats - 1);
+    for (let i = 0; i < seats; i++) {
+      let taken = false;
+      for (const r of this.actors.values()) if (r.ride?.seated === v && this.seatOf(r) === i) taken = true;
+      if (!taken) return i;
+    }
+    return -1;
+  }
+
+  private readonly seats = new Map<Actor, number>();
+
+  private seatOf(a: Actor): number {
+    return this.seats.get(a) ?? -1;
+  }
+
+  /** Seat position in the vehicle mesh frame: the driver's mirrored, then behind. */
+  private seatVector(v: VehicleInstance, seat: number): THREE.Vector3 {
+    const base = v.view.model.seat;
+    if (v.def.style === 'bike') return base.clone().add(new THREE.Vector3(0, 0.04, -0.55));
+    const out = base.clone();
+    if (seat === 0 || seat === 1) out.x = -base.x;
+    if (seat >= 1) out.z -= STAGE.rearSeat;
+    return out;
+  }
+
+  /** Where a passenger of `seat` stands to get in or out (mesh frame). */
+  private doorFor(v: VehicleInstance, seat: number): THREE.Vector3 {
+    const doors = v.view.model.doors;
+    const side = seat === 2 ? 1 : -1;
+    const front = seat === 0;
+    const door =
+      doors.find((d) => d.front === front && Math.sign(d.side) === side) ??
+      doors.find((d) => Math.sign(d.side) === side) ??
+      doors[0];
+    if (door) return door.stand;
+    // Bikes and boats: beside the seat.
+    const seatV = v.view.model.seat;
+    doorWorld.set(-(Math.abs(seatV.x) + v.def.width / 2 + 0.5), seatV.y, seatV.z);
+    return doorWorld.clone();
+  }
+
+  private seat(a: Actor, npc: NpcCharacter, v: VehicleInstance, seat: number): void {
+    if (!a.ride) return;
+    npc.sit(
+      {
+        anchor: v.view.mesh,
+        seat: this.seatVector(v, seat),
+        door: this.doorFor(v, seat).clone(),
+        blend: 1,
+        clip: v.def.style === 'bike' ? 'sitRide' : 'sitPassenger',
+        steer: 0,
+        hidden: false,
+      },
+      v.id,
+    );
+    a.ride.seated = v;
+    this.seats.set(a, seat);
+  }
+
+  /** A seated passenger steps out beside their door. */
+  private unseat(a: Actor): void {
+    const v = a.ride?.seated;
+    const npc = a.npc;
+    if (!a.ride || !v) return;
+    const seat = this.seatOf(a);
+    a.ride.seated = null;
+    this.seats.delete(a);
+    a.status.aboard = '';
+    if (!npc) return;
+    v.view.mesh.updateMatrixWorld();
+    doorWorld.copy(this.doorFor(v, Math.max(0, seat))).applyMatrix4(v.view.mesh.matrixWorld);
+    const t = v.sim.body.translation();
+    const y = this.groundY(doorWorld.x, t.y + 1.5, doorWorld.z) ?? t.y;
+    npc.standUp(doorWorld.x, y + 0.05, doorWorld.z, Math.atan2(doorWorld.x - t.x, doorWorld.z - t.z));
+    npc.pinned = true;
+  }
+
+  private spawnHeli(a: Actor, colour: number | undefined): void {
+    this.heliMaterials ??= createHeliMaterials();
+    const materials = this.heliMaterials;
+    const view = new HeliView(
+      colour !== undefined
+        ? {
+            ...materials,
+            paint: new THREE.MeshStandardMaterial({ color: colour, roughness: 0.5, metalness: 0.3 }),
+          }
+        : materials,
+    );
+    view.cone.visible = false;
+    this.host.scene.add(view.root);
+    const back = STAGE.heliFrom;
+    const from = new THREE.Vector3(
+      a.x - Math.sin(a.yaw) * back,
+      a.y + STAGE.heliHeight,
+      a.z - Math.cos(a.yaw) * back,
+    );
+    const to = new THREE.Vector3(a.x, a.y + 0.15, a.z);
+    const flight = new HeliFlight(from.x, from.y, from.z, 0);
+    flight.yaw = a.yaw;
+    a.heli = { flight, view, from, to, t: 0 };
+    a.status.present = true;
+  }
+
+  /** Flies in along a gentle curve and settles on its place. */
+  private stepHeli(a: Actor, dt: number): void {
+    const h = a.heli;
+    if (!h) return;
+    h.t = Math.min(1, h.t + dt / STAGE.heliSeconds);
+    const t = h.t;
+    // Across first (ease out), then down (ease in) so it does not clip the roof edge.
+    const across = 1 - (1 - t) ** 2;
+    const down = t * t;
+    const f = h.flight;
+    f.pos.set(
+      h.from.x + (h.to.x - h.from.x) * across,
+      h.from.y + (h.to.y - h.from.y) * down,
+      h.from.z + (h.to.z - h.from.z) * across,
+    );
+    f.pitch = (1 - t) * 0.12;
+    const s = a.status;
+    s.x = f.pos.x;
+    s.y = f.pos.y;
+    s.z = f.pos.z;
+    s.landed = t >= 1;
+  }
+
+  /** Per frame: helicopter views (rotors, pose). */
+  renderUpdate(frameSeconds: number): void {
+    for (const a of this.actors.values()) if (a.heli) a.heli.view.update(a.heli.flight, frameSeconds);
   }
 
   private thaw(a: Actor, sim: RaycastVehicle): void {

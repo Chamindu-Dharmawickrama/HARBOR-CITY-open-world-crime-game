@@ -16,6 +16,9 @@ export const BLIP_KINDS = [
   'friend',
   'vehicle',
   'garage',
+  'race',
+  'mayhem',
+  'export',
 ] as const;
 export type BlipKind = (typeof BLIP_KINDS)[number];
 
@@ -44,6 +47,9 @@ export const BLIP_STYLES: Readonly<Record<BlipKind, BlipStyle>> = {
   enemy: { colour: '#ff4f4f', glyph: '', shape: 'dot', label: 'Hostile', legend: true },
   friend: { colour: '#5fd18a', glyph: '', shape: 'dot', label: 'Friendly', legend: false },
   vehicle: { colour: '#59a8ff', glyph: '', shape: 'diamond', label: 'Mission vehicle', legend: false },
+  race: { colour: '#f2d14c', glyph: 'R', shape: 'disc', label: 'Street race', legend: true },
+  mayhem: { colour: '#ff5c8a', glyph: 'M', shape: 'disc', label: 'Mayhem', legend: true },
+  export: { colour: '#9ad1ff', glyph: 'E', shape: 'disc', label: 'Export crane', legend: true },
 };
 
 /** Map colours (a dark, readable street map). */

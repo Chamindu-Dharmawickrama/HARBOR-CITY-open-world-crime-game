@@ -464,6 +464,7 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
     if (e.text) ui('objective');
   });
   bus.on('mission:checkpoint', () => ui('checkpoint'));
+  bus.on('race:checkpoint', () => ui('checkpoint'));
   bus.on('player:money', (e) => {
     if (e.amount > 0) ui('cash');
   });

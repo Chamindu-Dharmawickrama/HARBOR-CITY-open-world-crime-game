@@ -12,6 +12,7 @@ import { MissionBoard } from '../../missions/mission-board';
 import { MissionMarkers } from '../../missions/mission-markers';
 import { MissionRunner } from '../../missions/mission-runner';
 import { MissionStage } from '../../missions/mission-stage';
+import type { RaceView } from '../../missions/mission-runner';
 import type { ActorStatus, MissionPlace } from '../../missions/mission-world';
 import { resolvePlaces } from '../../missions/places';
 import { placesOf, validateMissions, type MissionCatalog } from '../../missions/validate';
@@ -50,6 +51,26 @@ export const MISSION_FLOW = {
   passCard: 5,
 } as const;
 
+/** A side-activity job run on the mission runner (generated def and its places). */
+export interface JobRun {
+  readonly def: MissionDef;
+  readonly places: readonly MissionPlace[];
+  /** Called once the job is over: passed (after its card), or failed / stopped. */
+  readonly done: (passed: boolean, reason: string) => void;
+}
+
+/** "1st", "2nd", "3rd", "4th". */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+}
+
+function raceLine(text: string, race: RaceView): string {
+  const lap = race.laps > 1 ? ` · lap ${race.lap}/${race.laps}` : '';
+  return `${text} — ${ordinal(race.position)} of ${race.of} · checkpoint ${Math.min(race.passed + 1, race.total)}/${race.total}${lap}`;
+}
+
 export interface MissionHandle {
   readonly runner: MissionRunner;
   readonly board: MissionBoard;
@@ -61,6 +82,18 @@ export interface MissionHandle {
   readonly restore: (passed: Iterable<string>) => void;
   /** HUD options from the settings (subtitles, tutorial hints). */
   readonly options: { subtitles: boolean; hints: boolean };
+  /** Runs a side-activity job (false: something else is on). */
+  readonly runJob: (job: JobRun) => boolean;
+  /** Ends the running job (it fails with `reason`). */
+  readonly stopJob: (reason: string) => void;
+  /** The job running now (null: none). */
+  readonly job: () => JobRun | null;
+  /** A title card (activities use it for their results). */
+  readonly banner: (title: string, sub: string, tone: 'start' | 'passed' | 'failed', seconds: number) => void;
+  /** A short note on the screen (also with tutorial hints off). */
+  readonly notify: (text: string, seconds?: number) => void;
+  /** "{interact}" → the bound key name. */
+  readonly keys: (text: string) => string;
 }
 
 /**
@@ -165,6 +198,9 @@ export function setupMissions(
       if (options.hints) hud.showHint(keys(text), seconds);
     },
     placePlayer: (x, y, z, yaw) => handle.placePlayer({ x, y, z, yaw }),
+    setClock: (hours) => engine.timeOfDay.set(hours),
+    notify: (text) => hud.showHint(text, 4),
+    scene: gfx.scene,
   });
   stage.setPlaces(places.values());
   const runner = new MissionRunner(stage, bus);
@@ -175,6 +211,13 @@ export function setupMissions(
   let prompt = '';
   let retryAsked = false;
   const retryFrom = { x: 0, z: 0 };
+  let job: JobRun | null = null;
+  /** A job's end, reported once its card is down (the next job may start then). */
+  const endJob = (passed: boolean, reason: string): void => {
+    const j = job;
+    job = null;
+    j?.done(passed, reason);
+  };
 
   const begin = (def: MissionDef): void => {
     hud.clearHint();
@@ -191,19 +234,26 @@ export function setupMissions(
 
   bus.on('player:died', () => runner.fail('You were FLATLINED.'));
   bus.on('player:arrested', () => runner.fail('You were CUFFED.'));
-  bus.on('mission:failed', ({ reason }) => {
+  bus.on('mission:failed', ({ reason, job: isJob }) => {
     // Dropped or restarted from the console in the same step: nothing to retry.
     if (runner.state !== 'failed') return;
     flow = 'failed';
     flowTime = 0;
     hud.clearHint();
-    hud.showBanner('MISSION FAILED', reason, 'failed', MISSION_FLOW.failCard + 1);
+    if (!isJob) hud.showBanner('MISSION FAILED', reason, 'failed', MISSION_FLOW.failCard + 1);
+    else {
+      // Jobs have no retry: the activity reports the result.
+      runner.abandon();
+      flow = 'free';
+      endJob(false, reason);
+    }
   });
-  bus.on('mission:passed', ({ mission, reward }) => {
+  bus.on('mission:passed', ({ mission, reward, job: isJob }) => {
     flow = 'passed';
-    board.pass(mission);
     hud.clearHint();
-    hud.showBanner('MISSION PASSED', reward > 0 ? `+$${reward}` : '', 'passed', MISSION_FLOW.passCard);
+    if (isJob) return;
+    board.pass(mission);
+    hud.showBanner('MISSION PASSED', reward > 0 ? `+${reward}` : '', 'passed', MISSION_FLOW.passCard);
   });
 
   // Answering the retry prompt with interact must not also open a car door (vehicles run later).
@@ -211,6 +261,12 @@ export function setupMissions(
     name: 'missionInput',
     phase: 'input',
     fixedUpdate: () => {
+      // A `use` step (stairs, a lift): the key belongs to the mission there.
+      if (flow === 'running' && runner.wantsUse && input.pressed('interact')) {
+        input.consume('interact');
+        stage.used = true;
+        return;
+      }
       if (flow !== 'retry' || !input.pressed('interact')) return;
       input.consume('interact');
       retryAsked = true;
@@ -228,6 +284,7 @@ export function setupMissions(
       const dt = ctx.dt;
       flowTime += dt;
       runner.tick(dt);
+      stage.used = false;
       prompt = '';
       switch (flow) {
         case 'free': {
@@ -238,12 +295,19 @@ export function setupMissions(
           if (r.start) begin(r.start);
           break;
         }
-        case 'running':
+        case 'running': {
+          const use = runner.objective.use;
+          if (use) {
+            const key = bindingOf('interact');
+            prompt = `${key ? keyName(describeBinding(key)) : 'Interact'}  ${use}`;
+          }
           break;
+        }
         case 'passed':
           if (runner.dialogue.idle) {
             runner.reset();
             flow = 'free';
+            if (job) endJob(true, '');
           }
           break;
         case 'failed': {
@@ -319,7 +383,7 @@ export function setupMissions(
       playerPos.y = me.y;
       playerPos.z = me.z;
       markerPlayerVehicle = me.vehicle;
-      state.objective = running ? o.text : '';
+      state.objective = running ? (o.race ? raceLine(o.text, o.race) : o.text) : '';
       state.warning = running ? o.warning : '';
       state.warningTime = running ? o.warningTime : 0;
       state.timer = running ? o.timer : null;
@@ -354,6 +418,7 @@ export function setupMissions(
         w.distance = Math.hypot(t.x - playerPos.x, t.z - playerPos.z);
       }
       hud.update(state, ctx.frameSeconds);
+      stage.renderUpdate(ctx.frameSeconds);
       // World markers.
       markers.begin(ctx.frameSeconds);
       if (flow === 'free') for (const m of board.available) markers.start(m.place.x, m.place.y, m.place.z);
@@ -424,7 +489,8 @@ export function setupMissions(
           return `Available: ${board.available.map((a) => a.mission.id).join(', ') || 'none'}.`;
         case 'tp': {
           const id = args[1] ?? board.available[0]?.place.id;
-          const at = id ? places.get(id) : undefined;
+          // Story places, then those of a running side job.
+          const at = id ? (places.get(id) ?? job?.places.find((p) => p.id === id)) : undefined;
           if (!at) throw new CommandError(`Unknown place "${id ?? ''}".`);
           if (driving.busy) driving.forceExit();
           handle.placePlayer({ x: at.x, y: at.y, z: at.z, yaw: at.yaw });
@@ -486,6 +552,7 @@ export function setupMissions(
     places,
     busy: () => flow !== 'free',
     restore: (passed) => {
+      job = null;
       if (runner.running) runner.fail('Loaded a saved game.');
       if (runner.state === 'failed') runner.abandon();
       else if (runner.state !== 'idle') runner.reset();
@@ -496,5 +563,21 @@ export function setupMissions(
       board.restore(passed);
     },
     options,
+    runJob: (j) => {
+      if (flow !== 'free' || !player.alive || player.cuffed) return false;
+      stage.addPlaces(j.places);
+      job = j;
+      hud.clearHint();
+      runner.start(j.def);
+      flow = 'running';
+      return true;
+    },
+    stopJob: (reason) => {
+      if (job && runner.running) runner.fail(reason);
+    },
+    job: () => job,
+    banner: (title, sub, tone, seconds) => hud.showBanner(title, sub, tone, seconds),
+    notify: (text, seconds = 4) => hud.showHint(text, seconds),
+    keys,
   };
 }

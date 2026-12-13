@@ -11,6 +11,7 @@ import type { CityDef } from '../../world/gen/types';
 import type { CityLayout } from '../../world/gen/types';
 import type { Engine } from '../engine';
 import type { HostedScreen, MenuHost } from '../menu-host';
+import type { ActivityBlip, ActivityHandle } from './activity-setup';
 import type { EconomyHandle } from './economy-setup';
 import type { EnemyHandle } from './enemy-setup';
 import type { MissionHandle } from './mission-setup';
@@ -60,6 +61,7 @@ export function setupMap(
   missions: MissionHandle | null,
   economy: EconomyHandle | null,
   host: MenuHost,
+  activities: ActivityHandle | null = null,
 ): MapHandle {
   const { gfx, scheduler, commands, probes, input, root } = engine;
   const { player } = handle;
@@ -167,8 +169,10 @@ export function setupMap(
     rotates: true,
     setWaypoint,
   };
+  const addActivity = (kind: ActivityBlip, x: number, z: number): void => overlay.add(kind, x, z);
   const fill = (): void => {
     overlay.begin();
+    if (activities && !missions?.busy()) activities.blips(addActivity);
     for (const s of police.services)
       overlay.add(
         s.def.kind === 'hospital' ? 'hospital' : s.def.kind === 'station' ? 'station' : 'freshCoat',

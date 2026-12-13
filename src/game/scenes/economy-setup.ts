@@ -96,7 +96,10 @@ interface Door {
   readonly safehouse: PlacedSafehouse | null;
 }
 
-function markerMaterials(colour: number): { beam: THREE.MeshBasicMaterial; ring: THREE.MeshBasicMaterial } {
+export function markerMaterials(colour: number): {
+  beam: THREE.MeshBasicMaterial;
+  ring: THREE.MeshBasicMaterial;
+} {
   return {
     beam: new THREE.MeshBasicMaterial({
       color: colour,
@@ -111,7 +114,7 @@ function markerMaterials(colour: number): { beam: THREE.MeshBasicMaterial; ring:
 }
 
 /** A soft light column and a ground ring (shop doors, safehouse doors, garage bays). */
-function placeMarker(
+export function placeMarker(
   spot: PlacedSpot,
   radius: number,
   height: number,
@@ -652,7 +655,9 @@ export function setupEconomy(
   bus.on('player:arrested', () => stats.add('arrests'));
   bus.on('player:died', () => stats.add('deaths'));
   bus.on('vehicle:resprayed', () => stats.add('resprays'));
-  bus.on('mission:passed', () => stats.add('missionsPassed'));
+  bus.on('mission:passed', ({ job }) => {
+    if (!job) stats.add('missionsPassed');
+  });
   bus.on('player:money', ({ amount }) =>
     stats.add(amount > 0 ? 'moneyEarned' : 'moneySpent', Math.abs(amount)),
   );

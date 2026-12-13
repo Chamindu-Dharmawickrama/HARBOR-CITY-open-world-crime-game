@@ -2,18 +2,18 @@
 
 **An original open-world crime game that runs in the browser.** Explore a procedurally generated harbour city on
 foot, by car, by motorbike and by boat, by day and by night, in sun, rain, storms and fog, among AI traffic and crowds
-of pedestrians, run from the police, play the first story missions, shop for weapons and clothes, and save your
-game. Built with TypeScript, Three.js and
+of pedestrians, run from the police, play a ten-mission story, drive fares, parcels and street races, hunt Stashes, shop for
+weapons and clothes, and save your game. Built with TypeScript, Three.js and
 Rapier physics. Every building, vehicle, character, animation, sound and song is generated in code; the game uses no
 external art or audio assets.
 
 **Built by [Chamindu Dharmawickrama](https://github.com/Chamindu-Dharmawickrama) using Claude Opus 5.5.**
 
-> **🚧 Work in progress: 11 of 13 milestones done (M0–M10).** The city, on-foot movement, driving, traffic,
-> pedestrians, combat and the police are playable, and so are the first three story missions, through a full day
-> and night cycle with changing weather, with synthesised sound and three radio stations of generated music. A
-> minimap with GPS, a full map, shops, safehouses with garages, pickups and saving to the browser make it a game you
-> can come back to. See [Project status](#project-status).
+> **🚧 Work in progress: 12 of 13 milestones done (M0–M11).** The whole game is playable: the city on foot, by car
+> and by boat, traffic, pedestrians, combat and the police, the full ten-mission story and the side activities (taxi
+> fares, courier runs, Night Watch, three street races, Mayhem, the Export Board and 50 Stashes), through a day and
+> night cycle with changing weather, synthesised sound and three radio stations, with a map, shops, safehouses and
+> saves. What is left is optimisation and polish. See [Project status](#project-status).
 
 | | | | |
 |---|---|---|---|
@@ -152,14 +152,28 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   wake up at the nearest hospital with a $250 bill and no armour. Your cash is shown under the badges.
 
 ### Story missions
-- The first three missions of the story. Cass Moreno steps off the ferry with nothing; an old friend, Dez, has a car
-  waiting and a docks smuggler, Marla Voss, needs a driver.
+- Ten story missions. Cass Moreno steps off the ferry with nothing; an old friend, Dez, has a car waiting, a docks
+  smuggler, Marla Voss, needs a driver, and a club owner, Teo Krane, has bigger plans for Cass.
   1. **Fresh Off the Ferry** (tutorial): meet Dez, take the car, drive it across the bridge to Marla's yard in Gantry
      Point. Hints show the keys as you go.
   2. **Tailgate**: Nico Pell is taking Marla's books to the police. Find his car outside the diner and wreck it before
      he reaches the precinct, then lose the heat.
   3. **Precious Cargo**: escort Benny's van from the container yard, fight off a Tidebreakers ambush at their
      roadblock, then see the van home.
+  4. **Night Shift**: at midnight, sneak into the Tidebreakers' lot, take their ledger and their van. Crouch in the
+     dark and take guards down from behind: $1,000 extra if nobody ever raises the alarm.
+  5. **Wheelman**: drive Teo's crew to the bank, wait outside with the engine running, get them on board when the
+     alarm goes, lose three badges of heat and bring the car to Teo's garage.
+  6. **Riptide**: take a speedboat from the pier and chase a Tidebreakers boat across the harbour before it reaches
+     open water, then bring its crates back down the channel.
+  7. **Clean Shot**: climb to a roof across from a hotel with a sniper rifle and one minute to find the harbour
+     commissioner on the steps, then get down and away.
+  8. **High Rise**: go up a tower in Meridian, clear Vesna Kroll's crew off the roof, take the case and make the
+     helicopter.
+  9. **Double Cross**: a police captain's payoff in Linden Heights is an ambush. Survive it, then break through four
+     badges of heat and the roadblocks over the Halvard Bridge.
+  10. **Harbor Lights**: the finale at night: storm Krane's tower with Marla's guns, ride up to his roof, finish
+      him, and get out through every cruiser in the city.
 - An amber column marks where the next mission starts. Walk into it (or stop a car in it) with no heat.
 - On screen: the objective, subtitles with the speaker's name, a waypoint (or an arrow at the screen edge when it is
   behind you), title cards and key hints.
@@ -168,7 +182,31 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Checkpoints: if you are FLATLINED or CUFFED, or a mission rule fails (Benny's van destroyed, Nico got away), press
   F within 15 seconds to retry from the last checkpoint, with no reload.
 - Missions are plain data. A validator checks every reference, and every test run plays each mission through headless,
-  including a retry from every checkpoint.
+  including a retry from every checkpoint. Tests also check that every boat route stays in open water, that people on
+  roofs stand on the roof, and that the sniper roof can see the hotel steps on the generated city.
+
+### Side activities
+- **Job key (J, gamepad D-pad down):** in a **cab** it starts **Fare Game**, in the **courier van** **Rush
+  Delivery**, in a **police car** **Night Watch**; at a race or Mayhem marker it starts that challenge. Press it
+  again to quit. The prompt in the corner says what the key would start.
+- **Fare Game:** pick up a fare at the kerb, wait until they are in, drive them across town before the meter runs out.
+  The fare grows with the distance by road, the tip with the time left, and every fifth fare in a row pays a $250
+  bonus. Leave the cab too long and the shift ends.
+- **Rush Delivery:** a round of parcels (three at level 1, one more each level, up to eight) with a timer per drop
+  that gets tighter as the levels go up; $120 a parcel and a bonus for the round.
+- **Night Watch:** chase down a suspect's car, from a city runabout at level 1 to a sports car later, and wreck or
+  stop it before it gets away. The pay rises with each level.
+- **Street races:** three courses laid along the city's streets (Meridian Circuit, two laps; Dockside Dash; Linden
+  Hills Run) against three AI drivers, with a countdown (no false starts) and checkpoints. First, second and third
+  pay $1,200, $500 and $200; best times are kept.
+- **Mayhem:** six challenges at pink markers: take down a gang crew or wreck their cars in the time given. Bronze,
+  silver or gold by the time left ($400 / $800 / $1,500); the best medal is kept.
+- **Export Board:** the dock crane wants four cars at a time, some of them in one paint colour. Stop a matching car
+  (not a wreck) under the crane to sell it; a full board posts a new list.
+- **50 Stashes** lie hidden in yards and lot corners across the three districts. Each pays $100, and every ten found
+  unlock a weapon kept stocked at every safehouse (pistol, SMG, shotgun, rifle, grenades).
+- The map shows the races (R), Mayhem (M) and the Export Board (E). Records, found Stashes and the Export Board's
+  list are saved; a job in progress is not.
 
 ### Time, weather and lighting
 - A 24-hour clock (one game minute per real second) drives the sun and the moon across the sky, with the moon's phase
@@ -245,7 +283,7 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 
 ## Project status
 
-_Last updated: 13 December 2026. Milestone M10 is done and M11 is next._
+_Last updated: 13 December 2026. Milestone M11 is done and M12 is next._
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -260,17 +298,17 @@ _Last updated: 13 December 2026. Milestone M10 is done and M11 is next._
 | M8 | Day/night, weather, lighting, post-processing | ✅ Done | Sun and moon, five blended weathers, rain and wet roads, cascaded shadows, SSAO, bloom, AgX, SMAA, lit windows, lamp light, headlight beams |
 | M9 | Audio and radio | ✅ Done | Everything synthesised in code: engines, sirens with Doppler, gunshots with distance and echo, ambience by district, hour and weather, babble voices, three radio stations of generated music |
 | M10 | HUD, menus, map, economy, save/load | ✅ Done | Minimap with GPS and the police search circle, full map with waypoints, title and pause menus with settings and gamepad navigation, weapon wheel, Ironside Arms and Threadline, safehouses with garages, pickups and drops, IndexedDB saves with versioned migrations |
-| M11 | Missions 4–10 and side activities | 🔜 Next | Rest of the story, taxi, courier, street races, Stashes, Mayhem |
-| M12 | Optimisation, polish, final playtest | Planned | Profile-driven optimisation, bug-bash, final playtest |
+| M11 | Missions 4–10 and side activities | ✅ Done | Missions 4–10 (stealth, getaway, boat chase, sniper roof, rooftop fight, ambush, finale), sneak takedowns, Fare Game, Rush Delivery, Night Watch, three street races against AI, Mayhem, Export Board, 50 Stashes that unlock weapons |
+| M12 | Optimisation, polish, final playtest | 🔜 Next | Profile-driven optimisation, bug-bash, final playtest |
 
-**Test counts at M10:** 723 unit and physics integration tests, 60 Playwright end-to-end tests.
+**Test counts at M11:** 755 unit and physics integration tests, 63 Playwright end-to-end tests. Every story
+mission and every side activity is played through headless on each test run.
 
-**Not in yet:** story missions 4–10 and side activities (taxi fares, courier runs, street races, Stashes, Mayhem).
-Outside the three missions the game is a sandbox: walk, drive, fight, run from the police, shop, explore and save.
+**Not in yet:** the final optimisation pass (the Medium frame-time budget is to be checked again on an idle machine)
+and a full hand playtest of the whole game.
 
-**Coming next (M11, missions 4–10 and side activities):** the rest of the story, and the side activities: Fare Game
-(taxi), Rush Delivery (courier), Night Watch (vigilante), street races, the Export Board, Mayhem challenges and 50
-hidden Stashes.
+**Coming next (M12, optimisation, polish, final playtest):** profiling on the target laptops, the hitches noted
+under [Performance](#performance), a bug-bash and a full playthrough of the story and every activity.
 
 ## Getting started
 
@@ -323,6 +361,7 @@ switch for each sound channel.
 | Next / previous weapon | Mouse wheel or ] / [ | D-pad right / left |
 | Weapon wheel (hold, point, release) | Tab + mouse | LB + right stick |
 | Shop, safehouse or garage bay | F at the door (in the bay: F stores the car) | Y |
+| Side job (start / quit) | J | D-pad down |
 | Map | M | |
 | Switch lock-on target | | Flick the right stick |
 | Take cover at a wall / leave it | Q | RB |
@@ -343,6 +382,7 @@ switch for each sound channel.
 | Look around | Mouse | Right stick |
 | Manual gearbox (Settings → Gameplay) | E up / Q down | B / X |
 | Radio: next / previous station (off is one of the stops) | R / T | D-pad right / left |
+| Side job in a cab, courier van or police car (start / quit) | J | D-pad down |
 
 For a locked car, press F to smash the window, then hold still while it hotwires. For an occupied car, F pulls the
 driver out.
@@ -359,7 +399,8 @@ driver out.
 ### Missions
 
 Walk into an amber column to start the next mission (you need zero heat; the minimap shows where). After a failed
-mission, press **F** (gamepad **Y**) within 15 seconds to retry from the last checkpoint.
+mission, press **F** (gamepad **Y**) within 15 seconds to retry from the last checkpoint. At a marked door or roof
+edge, **F** takes the stairs or the lift.
 
 ## Developer tools
 
@@ -380,7 +421,8 @@ mission, press **F** (gamepad **Y**) within 15 seconds to retry from the last ch
 | Targets and enemies | `dummy [count] [distance]` (people to shoot at), `arena [types…]` (combat test arena with a squad), `enemies <types…\|clear>`, `enemyai on\|off`, `hurtenemies <n> [count]`, `viewplayer <angle\|off>` |
 | Enemy types | `brawler` (bat) `gunman` (pistol) `rifleman` (rifle, grenade) `runner` (SMG, grenade) `enforcer` (shotgun) |
 | Missions | `mission list`, `mission start <id>`, `mission skip` (complete the current objective), `mission pass\|fail\|retry\|quit`, `mission unlock [id\|all]`, `mission tp [place]`, `mission places` |
-| Mission ids | `fresh-off-the-ferry` `tailgate` `precious-cargo` |
+| Mission ids | `fresh-off-the-ferry` `tailgate` `precious-cargo` `night-shift` `wheelman` `riptide` `clean-shot` `high-rise` `double-cross` `harbor-lights` |
+| Side activities | `job taxi\|courier\|vigilante` (in a fitting vehicle), `job race <id>`, `job mayhem <id>`, `job stop\|status`, `activity tp <race\|mayhem id\|crane>`, `stash list\|tp <n>\|find <n>` |
 | Time and weather | `time HH:MM [game min/s]` (0 stops the clock), `weather clear\|overcast\|rain\|storm\|fog [seconds]` (0 = at once, wet roads included), `weather auto` (resume the cycle), `weather strike` (lightning) |
 | Audio | `audio` (status), `audio start\|mute\|unmute\|reset`, `audio volume <channel> <0..1>`, `audio test <sound>`, `audio burst [n]` (many gunshots at once: voice limiter test), `radio <neon\|driftwood\|deepharbor\|next\|prev\|off\|on\|auto>`, `passby [m/s]` (a police car drives past with its siren on) |
 | Places and money | `place list`, `place tp <shop or safehouse id>`, `place bay <safehouse>`, `place open <id>`, `pickup <health\|armor\|cash\|weapon:<id>> [amount] [metres ahead]`, `garage [safehouse] [vehicle ids…]`, `outfit <id>`, `waypoint [x z\|clear]` |
@@ -492,6 +534,9 @@ Targets at 1080p: **Medium** on an AMD Radeon 780M integrated GPU and **High** o
 | The M8 and M9 builds back to back under the same load | Radeon 780M · Medium | Flythrough uncapped 83.0 → 98.6 fps, CPU per frame 11.2 → 9.4 ms; with vsync 90.0 → 90.0 fps, CPU 6.5 → 7.2 ms | M9 † |
 | Arena firefight with the minimap and HUD, uncapped: the M9 and M10 builds taking turns (M10, M9, M10, M9) | Radeon 780M · Medium | M10 188.3 and 134.2 fps (4.6 and 6.5 ms CPU per frame); M9 183.3 and 120.2 fps (4.8 and 7.3 ms). The minimap, menus, weapon wheel and activity indicator take 0.03–0.05 ms per frame | M10 † |
 | City flythrough, vsync | Radeon 780M · Medium | 89.4 fps, 8.0 ms CPU per frame, 198 draw calls, 1 frame over 50 ms (0.8 s after the start) | M10 † |
+| Arena firefight, uncapped: the M10 and M11 builds taking turns (M11, M10, M11, M10) | Radeon 780M · Medium | M11 120.1 and 123.8 fps (7.2 and 7.0 ms CPU per frame); M10 122.7 and 112.6 fps (7.1 and 7.7 ms) | M11 † |
+| City flythrough, vsync: the M10 and M11 builds back to back | Radeon 780M · Medium | M10 69.2 fps, 13.2 ms CPU per frame; M11 68.6 fps, 13.3 ms; about 194 draw calls, 0 frames over 50 ms | M11 † |
+| Side activities in play (development build, vsync off): free roam at a Mayhem marker / a Mayhem crew of eight attacking / the first 10 s of a race against three AI drivers | Radeon 780M · Medium | 56.5 / 46.5 / 50.3 fps, 17.0 / 20.7 / 19.2 ms CPU per frame. The activity systems take 0.01–0.09 ms, the mission systems 0.05–0.3 ms, the eight fighters' AI 1.35 ms | M11 † |
 
 † Measured while another program kept about 10 of the processor's 16 threads busy for the whole session. On this
 laptop the CPU and the Radeon 780M share one power budget, so the load slows both: the M7 build ran rush-hour traffic
@@ -507,6 +552,13 @@ frame (the target was at most 0.5 ms); the generated music and the engine synth 
 The M9 rush-hour traffic, police and RTX 3050 runs are not listed: the laptop was running on battery and, partway
 through the session, slowed to about a quarter of its speed for both builds alike, and Chrome ran the High benchmark
 on the Radeon. They will be measured again on mains power.
+
+At M11 the background program was busier again (about four of the sixteen threads), on mains power. The flythrough
+read 69 fps with vsync for both the M10 and the M11 build, against 89 fps at M10, so the difference is the machine,
+not the build; the firefight runs of the two builds overlap. The new side-activity and mission systems cost well
+under 0.5 ms per frame together. Free roam at street level on Medium already takes about 17 ms of main thread per
+frame under this load (10 ms of it submitting the frame to the GPU), over the 10 ms budget: profiling that on an
+idle machine is the first job of M12.
 
 At M10 the background program was still running, lighter (about 30 % of the processor in total), and the laptop
 was on mains power. Its speed still drifted by up to a third within minutes, for both builds alike: in the flythrough
@@ -527,13 +579,16 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
   shadow. Ambient occlusion is not masked behind glass, water or rain, so a dark corner can show faintly through a
   window.
 - Buildings are solid and cannot be destroyed. There are no interiors: shops and safehouses are doors that open a
-  menu.
+  menu, and the stairs or lift up to a mission roof are a cut.
 - Combat AI has no navmesh: fighters plan around obstacles near them and stay on their own level (no ladders or
   jumps). Gangs and the police fight only the player, not each other.
 - No shooting from vehicles yet, and tyres cannot be shot out (spike strips burst them).
 - Police helicopters are AI only and cannot be shot down. Fresh Coat is a marked bay on the street rather than a garage,
   and stations and hospitals are respawn points (with map blips) without buildings.
-- A mission in progress is not saved: loading a game starts in free roam (the checkpoint autosaves keep everything up
+- Side activities: AI racers follow the traffic lanes and ease off at each checkpoint (no rubber-banding); fares are
+  silent strangers; mission helicopters are scenery that lands and takes you away in a cut. The Export Board wants the
+  factory paint, so a Fresh Coat respray can spoil a match. Stashes lie on the ground, never on roofs.
+- A mission or side job in progress is not saved: loading a game starts in free roam (the checkpoint autosaves keep everything up
   to that point). Dialogue plays as subtitles with no cutscene camera, and the characters speak babble, not words.
 - Saves live in this browser only. Garages keep a car's model and colour, not its damage. The graphics preset changes
   at the next start (resolution scale and view distance change at once). The map is drawn once from the city layout,

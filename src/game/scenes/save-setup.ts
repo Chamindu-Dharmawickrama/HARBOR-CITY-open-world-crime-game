@@ -10,6 +10,7 @@ import { START_HOUR, type Engine } from '../engine';
 import type { MenuHost } from '../menu-host';
 import type { SaveService } from '../save-service';
 import type { CombatHandle } from './combat-setup';
+import type { ActivityHandle } from './activity-setup';
 import type { EconomyHandle } from './economy-setup';
 import type { EnvironmentHandle } from './environment-setup';
 import type { MapHandle } from './map-setup';
@@ -26,6 +27,8 @@ export interface SaveSceneDeps {
   readonly police: PoliceHandle;
   readonly missions: MissionHandle | null;
   readonly economy: EconomyHandle;
+  /** Side activities (records, Stashes); null in scenes without them. */
+  readonly activities: ActivityHandle | null;
   readonly environment: EnvironmentHandle;
   readonly map: MapHandle;
   /** District name at a point ("Gantry Point"), for save locations. */
@@ -88,7 +91,10 @@ export function setupSaves(engine: Engine, deps: SaveSceneDeps): SaveHandle {
         equipped: inventory.current.def.id,
       },
       world: { hours: engine.timeOfDay.hours, weather: environment.weather.kind },
-      progress: { missions: missions ? [...missions.board.passed] : [], stashes: [], activities: {} },
+      progress: {
+        missions: missions ? [...missions.board.passed] : [],
+        ...(deps.activities ? deps.activities.capture() : { stashes: [], activities: {} }),
+      },
       garages,
       stats: economy.stats.snapshot(),
     };
@@ -96,6 +102,7 @@ export function setupSaves(engine: Engine, deps: SaveSceneDeps): SaveHandle {
 
   const apply = (game: SaveGame): void => {
     missions?.restore(game.progress.missions);
+    deps.activities?.restore(game.progress);
     police.clearHeat('load');
     if (driving.busy) driving.forceExit();
     const g = game.player;
@@ -177,8 +184,12 @@ export function setupSaves(engine: Engine, deps: SaveSceneDeps): SaveHandle {
       if (status === 'Autosaved.') autosaves++;
     });
   };
-  bus.on('mission:checkpoint', () => autosave(false));
-  bus.on('mission:passed', () => autosave(true));
+  bus.on('mission:checkpoint', ({ job }) => {
+    if (!job) autosave(false);
+  });
+  bus.on('mission:passed', ({ job }) => {
+    if (!job) autosave(true);
+  });
 
   // A save from another city seed reloaded the page with ?load=<slot>.
   if (params.load) {

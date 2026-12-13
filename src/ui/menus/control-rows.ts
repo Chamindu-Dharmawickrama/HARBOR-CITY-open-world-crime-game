@@ -39,6 +39,7 @@ export const CONTROL_ROWS: readonly ControlRow[] = [
   { action: 'cameraMode', sign: 1, label: 'Camera distance' },
   { action: 'pause', sign: 1, label: 'Pause / menu' },
   { action: 'map', sign: 1, label: 'Map' },
+  { action: 'job', sign: 1, label: 'Start / quit a side job' },
   { action: 'interact', sign: 1, label: 'Enter / exit vehicle' },
   { action: 'throttle', sign: 1, label: 'Accelerate (vehicle)' },
   { action: 'brake', sign: 1, label: 'Brake / reverse (vehicle)' },

@@ -14,6 +14,24 @@ const SAMPLE_RADIUS = 0.17;
 
 const centre = { x: 0, y: 0, z: 0 };
 
+/**
+ * Sneak takedowns: a player strike on an unaware fighter from behind (the attacker outside this
+ * angle from the victim's facing, radians) deals `damage` (enough for any ordinary fighter; bosses
+ * survive it).
+ */
+export const SNEAK = { behind: 1.9, damage: 300 } as const;
+
+/** True when (ax, az) stands behind a character at (x, z) facing `yaw` (yaw 0 = +Z). */
+export function isBehind(x: number, z: number, yaw: number, ax: number, az: number): boolean {
+  const dx = ax - x;
+  const dz = az - z;
+  if (dx * dx + dz * dz < 1e-6) return false;
+  return Math.abs(wrapAngle(Math.atan2(dx, dz) - yaw)) > SNEAK.behind;
+}
+
+/** Decides whether a player strike is a takedown (the victim has not noticed the player). */
+export type SneakCheck = (target: CombatTarget, swing: MeleeSwing) => boolean;
+
 /** The swing of one strike. */
 export interface MeleeSwing {
   attacker: CombatTarget | null;
@@ -39,6 +57,9 @@ export class Melee {
   private readonly hit = emptyHit();
   private readonly outcome: HitOutcome = { dealt: 0, killed: false, knockedDown: false };
   hits = 0;
+  takedowns = 0;
+  /** Injected by the game (it knows who is unaware); null: no takedowns. */
+  sneak: SneakCheck | null = null;
 
   constructor(
     private readonly targets: TargetRegistry,
@@ -134,6 +155,11 @@ export class Melee {
     hit.dz = dz / len;
     hit.push = s.strike.push;
     hit.knockdown = s.strike.knockdown;
+    if (s.faction === 'player' && this.sneak?.(target, s)) {
+      hit.damage = Math.max(hit.damage, SNEAK.damage);
+      hit.knockdown = true;
+      this.takedowns++;
+    }
     const wasAlive = target.alive;
     target.applyHit(hit, this.outcome);
     this.gunfire.report(target, wasAlive, hit, this.outcome, s.faction === 'player');

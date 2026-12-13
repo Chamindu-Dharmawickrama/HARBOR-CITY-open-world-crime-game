@@ -1,6 +1,7 @@
 import { CoverIndex, coverFromBox, coverFromFootprint, type CoverPoint } from '../../ai/combat/cover-points';
 import { EnemyManager } from '../../ai/combat/enemy-manager';
 import { randomAppearance } from '../../characters/rig/appearance';
+import { isBehind } from '../../combat/melee';
 import { emptyHit, type HitOutcome } from '../../combat/targets';
 import { COMBAT_ARENA } from '../../content/combat-arena';
 import { ARENA_SQUAD, ENEMIES, enemyById, FIGHT_BACK, SCRAPPER } from '../../content/enemies';
@@ -105,6 +106,19 @@ export function setupEnemies(
   });
   scheduler.addFixed(manager.createFixedSystem());
   scheduler.addRender(manager.createRenderSystem());
+
+  // Sneak takedowns: a fighter who has not noticed the player, struck from behind.
+  combat.world.melee.sneak = (target, swing) => {
+    const list = manager.enemies;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (e.npc.entity !== target.id) continue;
+      if (!e.alive || (e.state !== 'idle' && e.state !== 'investigate')) return false;
+      const p = e.npc.motor.position;
+      return isBehind(p.x, p.z, e.npc.motor.yaw, swing.x, swing.z);
+    }
+    return false;
+  };
   let cleanupTimer = 0;
   scheduler.addFixed({
     name: 'enemyCleanup',

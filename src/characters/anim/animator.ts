@@ -28,7 +28,7 @@ export interface AnimatorInput {
   /** Head look yaw relative to the body, radians (+ = left). */
   lookYaw: number;
   /** Seated in a vehicle: the clip to hold (overrides the motor mode), and steering −1..1. */
-  seatedClip: 'sitDrive' | 'sitRide' | null;
+  seatedClip: 'sitDrive' | 'sitRide' | 'sitPassenger' | null;
   steer: number;
   /** Which aim pose the upper body takes while aiming, and how the arms carry the weapon otherwise. */
   aimStyle: AimStyle;
@@ -56,6 +56,7 @@ export const REQUIRED_CLIPS = [
   'die',
   'sitDrive',
   'sitRide',
+  'sitPassenger',
   'aimMelee',
   'aimPistol',
   'aimRifle',
@@ -404,7 +405,12 @@ export class Animator {
         c.die.sample(this.stateTime, out);
         return;
       case 'seated': {
-        (input.seatedClip === 'sitRide' ? c.sitRide : c.sitDrive).sample(this.stateTime, out);
+        (input.seatedClip === 'sitRide'
+          ? c.sitRide
+          : input.seatedClip === 'sitPassenger'
+            ? c.sitPassenger
+            : c.sitDrive
+        ).sample(this.stateTime, out);
         // Hands follow the steering: shoulders turn with the wheel, the head looks into the turn.
         const steer = Math.max(-1, Math.min(1, input.steer));
         out.addEuler(BONE_INDEX.chest, 0, -steer * 8, 0);

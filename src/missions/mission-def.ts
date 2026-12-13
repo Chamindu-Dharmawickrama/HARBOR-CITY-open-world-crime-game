@@ -17,9 +17,11 @@ import type { DistrictId } from '../world/gen/types';
 /**
  * Where a place is put in the generated city: the nearest well-connected sidewalk node, the
  * nearest ordinary street lane (a point on it, facing along it), the nearest kerb parking spot
- * (falls back to a lane), or the ground at a raw point.
+ * (falls back to a lane), the ground at a raw point, the middle of the flat roof of the building
+ * nearest the point (`height` limits which buildings), open water (`clearance` metres from any
+ * shore), or a boat mooring beside a pier.
  */
-export type PlaceKind = 'sidewalk' | 'lane' | 'curb' | 'point';
+export type PlaceKind = 'sidewalk' | 'lane' | 'curb' | 'point' | 'roof' | 'water' | 'mooring';
 
 export interface PlaceDef {
   readonly id: string;
@@ -41,6 +43,10 @@ export interface PlaceDef {
     readonly clear?: boolean;
     readonly side?: 'ahead' | 'behind';
   };
+  /** Roof places: building height range (m above its base). */
+  readonly height?: readonly [number, number];
+  /** Water places: open water at least this far from any shore (m, default 25). */
+  readonly clearance?: number;
 }
 
 /** A named person of the story (speaker of dialogue lines, look of a spawned person). */
@@ -97,13 +103,23 @@ export interface EnemyActorDef extends ActorBase {
   readonly kind: 'enemy';
   /** Fighter type id (content/enemies.ts). */
   readonly enemy: string;
+  /** Looks like this story character (a named boss or bodyguard) instead of a stranger. */
+  readonly character?: string;
+  /** Health multiplier (bosses; default 1). */
+  readonly toughness?: number;
 }
 
 export interface PickupActorDef extends ActorBase {
   readonly kind: 'pickup';
 }
 
-export type ActorDef = VehicleActorDef | PersonActorDef | EnemyActorDef | PickupActorDef;
+/** A helicopter that comes down out of the sky and lands at its place (no physics). */
+export interface HeliActorDef extends ActorBase {
+  readonly kind: 'heli';
+  readonly colour?: number;
+}
+
+export type ActorDef = VehicleActorDef | PersonActorDef | EnemyActorDef | PickupActorDef | HeliActorDef;
 export type ActorKind = ActorDef['kind'];
 
 // ---- dialogue ------------------------------------------------------------------------------------
@@ -152,6 +168,10 @@ export type Condition =
   | { readonly kind: 'heat'; readonly min?: number; readonly max?: number }
   /** No dialogue line is playing or queued. */
   | { readonly kind: 'dialogueDone' }
+  /** Any listed enemy (or group member) has noticed the player at some point of this attempt. */
+  | { readonly kind: 'alerted'; readonly targets: readonly string[] }
+  /** A person actor sits in the player's vehicle (or in the given vehicle actor). */
+  | { readonly kind: 'aboard'; readonly actor: string; readonly vehicle?: string }
   | { readonly kind: 'all'; readonly of: readonly Condition[] }
   | { readonly kind: 'any'; readonly of: readonly Condition[] }
   | { readonly kind: 'not'; readonly of: Condition };
@@ -171,13 +191,17 @@ export type ActionDef =
   | { readonly kind: 'spawn'; readonly actor: ActorDef }
   | { readonly kind: 'remove'; readonly actor: string }
   | { readonly kind: 'say'; readonly lines: readonly LineDef[] }
-  /** An AI driver takes the vehicle to a place along the roads (and stops there). */
+  /**
+   * An AI driver takes the vehicle to a place along the roads (and stops there). Boats steer
+   * straight across the water through the `via` places in order, then to `to`.
+   */
   | {
       readonly kind: 'drive';
       readonly vehicle: string;
       readonly to: string;
       readonly speed: number;
       readonly style?: DriveStyle;
+      readonly via?: readonly string[];
     }
   | { readonly kind: 'stop'; readonly vehicle: string }
   /** The driver gets out and runs. */
@@ -188,7 +212,20 @@ export type ActionDef =
   /** A tutorial / hint box; `{action}` tokens become the bound key ("{interact}" → "F"). */
   | { readonly kind: 'help'; readonly text: string; readonly seconds?: number }
   /** Raises the heat to at least this level. */
-  | { readonly kind: 'heat'; readonly level: number };
+  | { readonly kind: 'heat'; readonly level: number }
+  /**
+   * Moves the player on foot to a place (stairs, a lift). With `back`, a mission that is given up
+   * while the player is still up there puts them at that place (the way down).
+   */
+  | { readonly kind: 'teleport'; readonly place: string; readonly back?: string }
+  /** A person actor gets into the player's vehicle (or the given vehicle actor) as a passenger. */
+  | { readonly kind: 'board'; readonly actor: string; readonly vehicle?: string }
+  /** A passenger gets out and stands beside the vehicle. */
+  | { readonly kind: 'alight'; readonly actor: string }
+  /** Sets the time of day (hours, 0..24). */
+  | { readonly kind: 'clock'; readonly hours: number }
+  /** Pays extra money now, with a note on the screen. */
+  | { readonly kind: 'bonus'; readonly amount: number; readonly text: string };
 
 /** Runs `do` once while its step is active, after `when` has held for `for` seconds. */
 export interface TriggerDef {
@@ -232,7 +269,10 @@ export type StepDef =
   /** Waits for the dialogue started by this step (and anything queued before it). */
   | (StepBase & { readonly kind: 'talk' })
   | (StepBase & { readonly kind: 'wait'; readonly seconds: number })
-  /** Reach a place (or an actor). `stop`: come to a halt there. `noHeat`: not with heat. */
+  /**
+   * Reach a place (or an actor). `stop`: come to a halt there. `noHeat`: not with heat. `use`:
+   * there, press the interact key (the prompt shows this text: "Take the stairs to the roof").
+   */
   | (StepBase & {
       readonly kind: 'goTo';
       readonly place?: string;
@@ -242,6 +282,7 @@ export type StepDef =
       readonly stop?: boolean;
       readonly noHeat?: boolean;
       readonly heatText?: string;
+      readonly use?: string;
     })
   /** Get into a vehicle actor (`any`: any vehicle will do; the actor is a suggestion). */
   | (StepBase & { readonly kind: 'enter'; readonly vehicle: string; readonly any?: boolean })
@@ -257,8 +298,11 @@ export type StepDef =
       readonly noHeat?: boolean;
       readonly heatText?: string;
     })
-  /** Every target (actor ids or groups) dead, surrendered, fled or gone. */
-  | (StepBase & { readonly kind: 'kill'; readonly targets: readonly string[] })
+  /**
+   * Every target (actor ids or groups) dead, surrendered, fled or gone; with `count`, that many
+   * of them (vehicles count when wrecked).
+   */
+  | (StepBase & { readonly kind: 'kill'; readonly targets: readonly string[]; readonly count?: number })
   /**
    * Stop a fleeing vehicle: its engine health at or below `disableAt` (or wrecked, or its driver
    * dead). It escapes (mission failed) if it stays more than `escape.distance` away for
@@ -299,8 +343,23 @@ export type StepDef =
     })
   | (StepBase & { readonly kind: 'survive'; readonly seconds: number })
   | (StepBase & { readonly kind: 'collect'; readonly pickups: readonly string[] })
-  /** Lose the heat (done at once when there is none). */
-  | (StepBase & { readonly kind: 'evade' });
+  /** Lose the heat (done at once when there is none); `place` is a suggestion (a Fresh Coat). */
+  | (StepBase & { readonly kind: 'evade'; readonly place?: string })
+  /** Done once a condition holds (wait for the crew to get in, for a car to arrive). */
+  | (StepBase & { readonly kind: 'until'; readonly when: Condition })
+  /**
+   * A race through checkpoints (places, in order; `laps` times round when the last one leads back
+   * to the first) against AI drivers (vehicle actors with drivers). Done when the player crosses
+   * the last checkpoint; the result is the finishing position.
+   */
+  | (StepBase & {
+      readonly kind: 'race';
+      readonly checkpoints: readonly string[];
+      readonly racers: readonly string[];
+      readonly radius: number;
+      readonly laps?: number;
+      readonly speed: number;
+    });
 
 export type StepKind = StepDef['kind'];
 
@@ -325,4 +384,9 @@ export interface MissionDef {
   /** Active for the whole mission. */
   readonly fail?: readonly FailRule[];
   readonly steps: readonly StepDef[];
+  /**
+   * Side activity this job belongs to ('taxi', 'race', …): generated at run time, not part of the
+   * story (no start marker, no autosave, no retry).
+   */
+  readonly job?: string;
 }

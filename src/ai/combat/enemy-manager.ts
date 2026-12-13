@@ -157,9 +157,18 @@ export class EnemyManager {
   }
 
   /** Spawns one fighter standing at (x, y, z) facing `yaw`, guarding there until it notices trouble. */
-  spawn(def: EnemyDef, x: number, y: number, z: number, yaw: number, squad: Squad, patrol = true): Enemy {
+  spawn(
+    def: EnemyDef,
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    squad: Squad,
+    patrol = true,
+    look: CharacterAppearance | null = null,
+  ): Enemy {
     const rng = new Rng(`${this.deps.seed}:${this.deps.name ?? 'enemy'}:${this.totals.spawned}`);
-    const npc = this.deps.npcs.spawn(this.deps.appearance(def, rng), x, y, z);
+    const npc = this.deps.npcs.spawn(look ?? this.deps.appearance(def, rng), x, y, z);
     npc.motor.yaw = yaw;
     npc.maxHealth = def.health;
     npc.health = def.health;

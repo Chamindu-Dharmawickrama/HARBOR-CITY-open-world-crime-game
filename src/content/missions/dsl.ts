@@ -3,6 +3,7 @@ import type {
   Condition,
   DriveStyle,
   EnemyActorDef,
+  HeliActorDef,
   LineDef,
   MarkerKind,
   PersonActorDef,
@@ -51,8 +52,23 @@ export function person(
   return { kind: 'person', id, at, character, ...options };
 }
 
-export function enemy(id: string, at: string, type: string, options: ActorOptions = {}): EnemyActorDef {
+interface EnemyOptions extends ActorOptions {
+  /** Looks like this story character (a named boss). */
+  readonly character?: string;
+  /** Health multiplier (default 1). */
+  readonly toughness?: number;
+}
+
+export function enemy(id: string, at: string, type: string, options: EnemyOptions = {}): EnemyActorDef {
   return { kind: 'enemy', id, at, enemy: type, ...options };
+}
+
+export function heli(
+  id: string,
+  at: string,
+  options: ActorOptions & { readonly colour?: number } = {},
+): HeliActorDef {
+  return { kind: 'heli', id, at, ...options };
 }
 
 export function pickup(id: string, at: string, options: ActorOptions = {}): PickupActorDef {
@@ -62,7 +78,7 @@ export function pickup(id: string, at: string, options: ActorOptions = {}): Pick
 // ---- actions ---------------------------------------------------------------------------------------
 
 export function spawn(
-  ...actors: readonly (VehicleActorDef | PersonActorDef | EnemyActorDef | PickupActorDef)[]
+  ...actors: readonly (VehicleActorDef | PersonActorDef | EnemyActorDef | PickupActorDef | HeliActorDef)[]
 ): ActionDef[] {
   return actors.map((actor) => ({ kind: 'spawn', actor }));
 }
@@ -76,8 +92,16 @@ export function say(...lines: readonly (readonly [speaker: string, text: string]
   return { kind: 'say', lines: lines.map(([speaker, text]): LineDef => ({ speaker, text })) };
 }
 
-export function drive(vehicleId: string, to: string, speed: number, style: DriveStyle = 'calm'): ActionDef {
-  return { kind: 'drive', vehicle: vehicleId, to, speed, style };
+export function drive(
+  vehicleId: string,
+  to: string,
+  speed: number,
+  style: DriveStyle = 'calm',
+  via?: readonly string[],
+): ActionDef {
+  return via
+    ? { kind: 'drive', vehicle: vehicleId, to, speed, style, via }
+    : { kind: 'drive', vehicle: vehicleId, to, speed, style };
 }
 
 export function stop(vehicleId: string): ActionDef {
@@ -94,6 +118,32 @@ export function attack(...targets: string[]): ActionDef {
 
 export function give(weapon: string, ammo: number): ActionDef {
   return { kind: 'give', weapon, ammo };
+}
+
+export function heat(level: number): ActionDef {
+  return { kind: 'heat', level };
+}
+
+/** Stairs or a lift: the player appears at `place`; giving up up there puts them at `back`. */
+export function teleport(place: string, back?: string): ActionDef {
+  return back === undefined ? { kind: 'teleport', place } : { kind: 'teleport', place, back };
+}
+
+/** A person gets in the player's vehicle (or the given vehicle actor). */
+export function board(actor: string, vehicleId?: string): ActionDef {
+  return vehicleId === undefined ? { kind: 'board', actor } : { kind: 'board', actor, vehicle: vehicleId };
+}
+
+export function alight(actor: string): ActionDef {
+  return { kind: 'alight', actor };
+}
+
+export function clock(hours: number): ActionDef {
+  return { kind: 'clock', hours };
+}
+
+export function bonus(amount: number, text: string): ActionDef {
+  return { kind: 'bonus', amount, text };
 }
 
 /** A hint box; `{action}` tokens show the bound key. */
@@ -117,4 +167,40 @@ export function farFrom(who: string, actor: string, distance: number): Condition
 
 export function dead(actor: string): Condition {
   return { kind: 'dead', actor };
+}
+
+export function cleared(...targets: string[]): Condition {
+  return { kind: 'cleared', targets };
+}
+
+export function alerted(...targets: string[]): Condition {
+  return { kind: 'alerted', targets };
+}
+
+export function aboard(actor: string, vehicleId?: string): Condition {
+  return vehicleId === undefined ? { kind: 'aboard', actor } : { kind: 'aboard', actor, vehicle: vehicleId };
+}
+
+export function after(seconds: number): Condition {
+  return { kind: 'after', seconds };
+}
+
+export function inVehicle(vehicleId?: string): Condition {
+  return vehicleId === undefined ? { kind: 'inVehicle' } : { kind: 'inVehicle', vehicle: vehicleId };
+}
+
+export function heatAtLeast(min: number): Condition {
+  return { kind: 'heat', min };
+}
+
+export function all(...of: Condition[]): Condition {
+  return { kind: 'all', of };
+}
+
+export function any(...of: Condition[]): Condition {
+  return { kind: 'any', of };
+}
+
+export function not(of: Condition): Condition {
+  return { kind: 'not', of };
 }

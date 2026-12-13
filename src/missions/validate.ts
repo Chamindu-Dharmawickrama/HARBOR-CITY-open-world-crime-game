@@ -37,7 +37,7 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
   };
   if (!def.id) err('', 'missing id');
   if (!def.title) err('', 'missing title');
-  if (!(def.order >= 1)) err('', `order ${def.order} must be ≥ 1`);
+  if (def.job === undefined && !(def.order >= 1)) err('', `order ${def.order} must be ≥ 1`);
   if (!catalog.characters.has(def.giver)) err('', `unknown giver "${def.giver}"`);
   if (!catalog.places.has(def.start)) err('', `unknown start place "${def.start}"`);
   if (!(def.reward >= 0)) err('', `reward ${def.reward} must be ≥ 0`);
@@ -95,13 +95,18 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
           err(where, `actor "${a.id}": health ${a.health} must be in (0, 1]`);
         break;
       case 'person':
-        if (!catalog.characters.has(a.character))
+        if (a.character !== 'random' && !catalog.characters.has(a.character))
           err(where, `actor "${a.id}": unknown character "${a.character}"`);
         break;
       case 'enemy':
         if (!catalog.enemies.has(a.enemy)) err(where, `actor "${a.id}": unknown fighter "${a.enemy}"`);
+        if (a.character !== undefined && !catalog.characters.has(a.character))
+          err(where, `actor "${a.id}": unknown character "${a.character}"`);
+        if (a.toughness !== undefined && !(a.toughness > 0))
+          err(where, `actor "${a.id}": toughness must be > 0`);
         break;
       case 'pickup':
+      case 'heli':
         break;
     }
   };
@@ -144,6 +149,13 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
         break;
       case 'dialogueDone':
         break;
+      case 'alerted':
+        targets(where, cast, c.targets);
+        break;
+      case 'aboard':
+        actor(where, cast, c.actor, ['person']);
+        if (c.vehicle !== undefined) actor(where, cast, c.vehicle, ['vehicle']);
+        break;
       case 'all':
       case 'any':
         if (c.of.length === 0) err(where, `${c.kind}: empty`);
@@ -183,6 +195,7 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
           if (v?.kind === 'vehicle' && v.driver === undefined)
             err(where, `drive: "${a.vehicle}" has no driver`);
           place(where, a.to, 'drive');
+          for (const v of a.via ?? []) place(where, v, 'drive via');
           if (!(a.speed > 0)) err(where, 'drive: speed must be > 0');
           break;
         }
@@ -203,6 +216,24 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
         case 'heat':
           if (!(a.level >= 0 && a.level <= 6)) err(where, 'heat: level must be 0..6');
           break;
+        case 'teleport':
+          place(where, a.place, 'teleport');
+          if (a.back !== undefined) place(where, a.back, 'teleport back');
+          break;
+        case 'board':
+          actor(where, cast, a.actor, ['person']);
+          if (a.vehicle !== undefined) actor(where, cast, a.vehicle, ['vehicle']);
+          break;
+        case 'alight':
+          actor(where, cast, a.actor, ['person']);
+          break;
+        case 'clock':
+          if (!(a.hours >= 0 && a.hours < 24)) err(where, 'clock: hours must be in [0, 24)');
+          break;
+        case 'bonus':
+          if (!(a.amount > 0)) err(where, 'bonus: amount must be > 0');
+          if (!a.text.trim()) err(where, 'bonus: empty text');
+          break;
       }
     }
   };
@@ -218,8 +249,24 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
       case 'talk':
       case 'steal':
       case 'exit':
-      case 'evade':
         break;
+      case 'evade':
+        if (s.place !== undefined) place(where, s.place, 'evade');
+        break;
+      case 'until':
+        condition(where, cast, s.when);
+        break;
+      case 'race': {
+        if (s.checkpoints.length < 2) err(where, 'race: needs at least two checkpoints');
+        for (const c of s.checkpoints) place(where, c, 'race checkpoint');
+        for (const id of s.racers) {
+          const v = actor(where, cast, id, ['vehicle']);
+          if (v?.kind === 'vehicle' && v.driver === undefined) err(where, `race: "${id}" has no driver`);
+        }
+        if (!(s.radius > 0) || !(s.speed > 0)) err(where, 'race: radius and speed must be > 0');
+        if (s.laps !== undefined && !(s.laps >= 1)) err(where, 'race: laps must be ≥ 1');
+        break;
+      }
       case 'wait':
       case 'survive':
         if (!(s.seconds > 0)) err(where, 'seconds must be > 0');
@@ -229,6 +276,7 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
         if (s.place !== undefined) place(where, s.place, 'goTo');
         if (s.actor !== undefined) actor(where, cast, s.actor);
         if (!(s.radius > 0)) err(where, 'radius must be > 0');
+        if (s.use !== undefined && !s.use.trim()) err(where, 'goTo: empty use text');
         break;
       case 'enter':
         labelled(where, actor(where, cast, s.vehicle, ['vehicle']));
@@ -240,6 +288,7 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
         break;
       case 'kill':
         targets(where, cast, s.targets);
+        if (s.count !== undefined && !(s.count >= 1)) err(where, 'kill: count must be ≥ 1');
         break;
       case 'chase': {
         const v = actor(where, cast, s.vehicle, ['vehicle']);
@@ -366,7 +415,14 @@ export function placesOf(def: MissionDef): Set<string> {
   const actions = (list: readonly ActionDef[] | undefined): void => {
     for (const a of list ?? []) {
       if (a.kind === 'spawn') out.add(a.actor.at);
-      if (a.kind === 'drive') out.add(a.to);
+      if (a.kind === 'drive') {
+        out.add(a.to);
+        for (const v of a.via ?? []) out.add(v);
+      }
+      if (a.kind === 'teleport') {
+        out.add(a.place);
+        if (a.back !== undefined) out.add(a.back);
+      }
     }
   };
   for (const r of def.fail ?? []) condition(r.when);
@@ -385,11 +441,13 @@ export function placesOf(def: MissionDef): Set<string> {
     }
     if (
       (s.kind === 'goTo' && s.place !== undefined) ||
+      (s.kind === 'evade' && s.place !== undefined) ||
       s.kind === 'deliver' ||
       s.kind === 'escort' ||
       s.kind === 'follow'
     )
       if (s.place !== undefined) out.add(s.place);
+    if (s.kind === 'race') for (const c of s.checkpoints) out.add(c);
   }
   return out;
 }

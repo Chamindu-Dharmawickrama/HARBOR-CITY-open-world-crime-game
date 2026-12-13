@@ -45,7 +45,7 @@ export interface SeatOverride {
   seat: THREE.Vector3;
   door: THREE.Vector3;
   blend: number;
-  clip: 'sitDrive' | 'sitRide';
+  clip: 'sitDrive' | 'sitRide' | 'sitPassenger';
   steer: number;
   /** Interior camera: hide the body. */
   hidden: boolean;

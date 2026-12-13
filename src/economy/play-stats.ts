@@ -30,6 +30,13 @@ export const STATS: readonly StatDef[] = [
   { id: 'moneyEarned', label: 'Money earned', format: 'money' },
   { id: 'moneySpent', label: 'Money spent', format: 'money' },
   { id: 'pickups', label: 'Pickups collected', format: 'count' },
+  { id: 'stashesFound', label: 'Stashes found', format: 'count' },
+  { id: 'faresCompleted', label: 'Fares driven', format: 'count' },
+  { id: 'parcelsDelivered', label: 'Parcels delivered', format: 'count' },
+  { id: 'suspectsStopped', label: 'Suspects stopped (Night Watch)', format: 'count' },
+  { id: 'racesWon', label: 'Street races won', format: 'count' },
+  { id: 'mayhemCleared', label: 'Mayhem challenges cleared', format: 'count' },
+  { id: 'exportsDelivered', label: 'Cars exported', format: 'count' },
   { id: 'playTime', label: 'Time played', format: 'time' },
 ];
 

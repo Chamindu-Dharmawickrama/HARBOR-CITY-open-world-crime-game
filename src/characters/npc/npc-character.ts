@@ -143,6 +143,18 @@ export class NpcCharacter {
     this.motor.collider.setEnabled(false);
   }
 
+  /** Gets out calmly and stands at (x, y, z) facing `yaw` (a passenger at the end of a ride). */
+  standUp(x: number, y: number, z: number, yaw: number): void {
+    this.seat = null;
+    this.driven = false;
+    this.vehicleId = -1;
+    this.state = 'idle';
+    this.motor.collider.setEnabled(true);
+    this.motor.teleport(x, y, z);
+    this.motor.yaw = yaw;
+    this.view.setTransform(x, y, z, yaw);
+  }
+
   /**
    * Leaves the seat at (x, y, z) facing `yaw`, staggering for a moment, then flees from the threat.
    * A dead occupant is pulled out instead and falls as a ragdoll.

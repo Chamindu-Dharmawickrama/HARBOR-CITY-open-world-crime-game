@@ -5,6 +5,8 @@ interface ScriptActor {
   readonly def: ActorDef;
   readonly status: ActorStatus;
   order: DriveOrder | null;
+  /** Next `via` waypoint of the order. */
+  via: number;
 }
 
 /**
@@ -24,12 +26,17 @@ export class ScriptWorld implements MissionWorld {
     inVehicle: false,
     vehicle: null,
     speed: 0,
+    used: false,
   };
   heatLevel = 0;
   money = 0;
+  hours = 12;
   readonly log: string[] = [];
   readonly weapons: string[] = [];
   readonly helps: string[] = [];
+  readonly notes: string[] = [];
+  /** Passengers waiting for the player's vehicle (actor id → vehicle actor id or null). */
+  private readonly boarding = new Map<string, string | null>();
   /** Spawned actors wait this many `advance` calls before they are present (streaming). */
   spawnDelay = 0;
   private readonly pending = new Map<string, number>();
@@ -78,8 +85,11 @@ export class ScriptWorld implements MissionWorld {
       surrendered: false,
       fled: false,
       collected: false,
+      alerted: false,
+      aboard: '',
+      landed: def.kind === 'heli',
     };
-    this.actors.set(def.id, { def, status, order: null });
+    this.actors.set(def.id, { def, status, order: null, via: 0 });
     if (delayed) this.pending.set(def.id, this.spawnDelay);
   }
 
@@ -95,7 +105,10 @@ export class ScriptWorld implements MissionWorld {
   drive(vehicle: string, order: DriveOrder): void {
     this.log.push(`drive ${vehicle} ${order.to.id} ${order.style}`);
     const a = this.actors.get(vehicle);
-    if (a) a.order = order;
+    if (a) {
+      a.order = order;
+      a.via = 0;
+    }
   }
 
   stop(vehicle: string): void {
@@ -150,6 +163,38 @@ export class ScriptWorld implements MissionWorld {
     this.me.z = place.z;
   }
 
+  teleport(place: MissionPlace): void {
+    this.log.push(`teleport ${place.id}`);
+    this.exitVehicle();
+    this.me.x = place.x;
+    this.me.y = place.y;
+    this.me.z = place.z;
+  }
+
+  board(actor: string, vehicle: string | null): void {
+    this.log.push(`board ${actor}${vehicle ? ` ${vehicle}` : ''}`);
+    this.boarding.set(actor, vehicle);
+  }
+
+  alight(actor: string): void {
+    this.log.push(`alight ${actor}`);
+    this.boarding.delete(actor);
+    const a = this.actors.get(actor);
+    if (!a) return;
+    a.status.aboard = '';
+    a.status.x = this.me.x + 2;
+    a.status.z = this.me.z;
+  }
+
+  setClock(hours: number): void {
+    this.log.push(`clock ${hours}`);
+    this.hours = hours;
+  }
+
+  notify(text: string): void {
+    this.notes.push(text);
+  }
+
   clearHeat(): void {
     this.log.push('clearHeat');
     this.heatLevel = 0;
@@ -170,12 +215,14 @@ export class ScriptWorld implements MissionWorld {
     this.exitVehicle();
     this.actors.clear();
     this.pending.clear();
+    this.boarding.clear();
   }
 
   release(): void {
     this.log.push('release');
     this.actors.clear();
     this.pending.clear();
+    this.boarding.clear();
   }
 
   // ---- script controls ---------------------------------------------------------------------------
@@ -238,7 +285,10 @@ export class ScriptWorld implements MissionWorld {
     return out;
   }
 
-  /** Advances the scripted world: pending spawns appear, AI drivers move toward their places. */
+  /**
+   * Advances the scripted world: pending spawns appear, AI drivers move toward their places (boats
+   * through their waypoints), passengers get into the player's vehicle once there is one.
+   */
   advance(dt: number): void {
     for (const [id, left] of this.pending) {
       if (left > 1) this.pending.set(id, left - 1);
@@ -248,16 +298,28 @@ export class ScriptWorld implements MissionWorld {
         if (a) a.status.present = true;
       }
     }
+    for (const [id, vehicle] of this.boarding) {
+      const a = this.actors.get(id);
+      if (!a || !a.status.present) continue;
+      if (vehicle === null && !this.me.inVehicle) continue;
+      a.status.aboard = vehicle ?? 'player';
+      this.boarding.delete(id);
+    }
     for (const a of this.actors.values()) {
       const o = a.order;
       if (!o || !a.status.present) continue;
-      const dx = o.to.x - a.status.x;
-      const dz = o.to.z - a.status.z;
+      const goal = a.via < o.via.length ? o.via[a.via] : o.to;
+      const dx = goal.x - a.status.x;
+      const dz = goal.z - a.status.z;
       const d = Math.hypot(dx, dz);
       const step = o.speed * dt;
       if (d <= step) {
-        a.status.x = o.to.x;
-        a.status.z = o.to.z;
+        a.status.x = goal.x;
+        a.status.z = goal.z;
+        if (a.via < o.via.length) {
+          a.via++;
+          continue;
+        }
         a.status.speed = 0;
         a.order = null;
       } else {
@@ -265,6 +327,13 @@ export class ScriptWorld implements MissionWorld {
         a.status.z += (dz / d) * step;
         a.status.speed = o.speed;
       }
+    }
+    // Passengers ride along.
+    for (const a of this.actors.values()) {
+      if (a.status.aboard !== 'player') continue;
+      a.status.x = this.me.x;
+      a.status.y = this.me.y;
+      a.status.z = this.me.z;
     }
   }
 }

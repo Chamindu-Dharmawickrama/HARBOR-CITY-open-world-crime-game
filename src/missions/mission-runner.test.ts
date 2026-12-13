@@ -677,3 +677,285 @@ describe('MissionRunner — triggers, rules, checkpoints', () => {
     expect(r.runner.state).toBe('passed');
   });
 });
+
+describe('MissionRunner — M11 objectives and actions', () => {
+  it('a `use` step waits for the key where it stands; teleport with `back` comes down on give-up', () => {
+    start(
+      mission([
+        {
+          kind: 'goTo',
+          id: 'stairs',
+          place: 'meet',
+          radius: 2,
+          use: 'Take the stairs',
+          done: [{ kind: 'teleport', place: 'yard', back: 'meet' }],
+        },
+        { kind: 'wait', id: 'up', seconds: 30 },
+      ]),
+    );
+    expect(r.runner.objective.use).toBe('');
+    r.world.movePlayerTo('meet');
+    r.run(0.1);
+    expect(r.runner.wantsUse).toBe(true);
+    expect(r.runner.objective.use).toBe('Take the stairs');
+    expect(r.runner.step?.id).toBe('stairs');
+    r.world.me.used = true;
+    r.run(DT);
+    r.world.me.used = false;
+    expect(r.runner.step?.id).toBe('up');
+    expect(r.world.log).toContain('teleport yard');
+    expect(r.world.me.x).toBe(400);
+    r.runner.fail('Test.');
+    r.run(DT);
+    r.runner.abandon();
+    expect(r.world.log).toContain('teleport meet');
+    expect(r.world.me.x).toBe(0);
+  });
+
+  it('nobody is taken down when they already left the roof', () => {
+    start(
+      mission([
+        { kind: 'wait', id: 'w', seconds: 0.1, done: [{ kind: 'teleport', place: 'yard', back: 'meet' }] },
+        { kind: 'wait', id: 'up', seconds: 30 },
+      ]),
+    );
+    r.run(0.3);
+    r.world.movePlayerTo('far');
+    r.runner.fail('Test.');
+    r.runner.abandon();
+    expect(r.world.log.filter((l) => l === 'teleport meet')).toEqual([]);
+  });
+
+  it('passengers board the player’s car (`until aboard`) and get out again', () => {
+    start(
+      mission([
+        {
+          kind: 'until',
+          id: 'pickup',
+          text: 'Wait for Dez',
+          when: { kind: 'aboard', actor: 'dez' },
+          start: [
+            { kind: 'spawn', actor: friend },
+            { kind: 'board', actor: 'dez' },
+          ],
+        },
+        { kind: 'goTo', id: 'drive', place: 'yard', radius: 5, done: [{ kind: 'alight', actor: 'dez' }] },
+      ]),
+    );
+    r.run(0.5);
+    expect(r.runner.step?.id).toBe('pickup');
+    r.world.enterVehicle(null);
+    r.run(DT * 2);
+    expect(r.world.actor('dez')?.aboard).toBe('player');
+    expect(r.runner.step?.id).toBe('drive');
+    r.world.movePlayerTo('yard');
+    r.run(DT * 2);
+    expect(r.world.log).toContain('alight dez');
+    expect(r.runner.state).toBe('passed');
+  });
+
+  it('a passenger in the mission car the player drives counts as aboard that car', () => {
+    start(
+      mission([
+        {
+          kind: 'until',
+          id: 'pickup',
+          text: 'Wait for Dez',
+          when: { kind: 'aboard', actor: 'dez', vehicle: 'car' },
+          start: [
+            { kind: 'spawn', actor: car },
+            { kind: 'spawn', actor: friend },
+          ],
+        },
+        { kind: 'wait', id: 'after', seconds: 5 },
+      ]),
+    );
+    r.run(0.5);
+    r.world.enterVehicle('car');
+    // The game reports a passenger of the player's own car as 'player', even in a mission vehicle.
+    const dez = r.world.actor('dez');
+    if (!dez) throw new Error('dez missing');
+    dez.aboard = 'player';
+    r.run(DT * 2);
+    expect(r.runner.step?.id).toBe('after');
+  });
+
+  it('alerted guards fire a trigger once; a bonus pays and shows a note', () => {
+    const guard = (id: string): ActorDef => ({
+      kind: 'enemy',
+      id,
+      at: 'yard',
+      enemy: 'gunman',
+      group: 'guards',
+    });
+    start(
+      mission([
+        {
+          kind: 'wait',
+          id: 'sneak',
+          seconds: 2,
+          start: [
+            { kind: 'spawn', actor: guard('g1') },
+            { kind: 'spawn', actor: guard('g2') },
+          ],
+          triggers: [{ when: { kind: 'alerted', targets: ['guards'] }, do: [{ kind: 'heat', level: 2 }] }],
+        },
+        {
+          kind: 'talk',
+          id: 'end',
+          triggers: [
+            {
+              when: { kind: 'not', of: { kind: 'alerted', targets: ['guards'] } },
+              do: [{ kind: 'bonus', amount: 500, text: 'Clean job +$500' }],
+            },
+          ],
+        },
+      ]),
+    );
+    r.run(0.5);
+    expect(r.world.heatLevel).toBe(0);
+    r.world.setActor('g2', { alerted: true });
+    r.run(0.1);
+    expect(r.world.heatLevel).toBe(2);
+    r.run(2);
+    expect(r.runner.state).toBe('passed');
+    expect(r.runner.bonuses).toBe(0);
+    expect(r.world.notes).toEqual([]);
+
+    r = rig();
+    start(
+      mission([
+        {
+          kind: 'talk',
+          id: 'end',
+          start: [{ kind: 'spawn', actor: guard('g1') }],
+          triggers: [
+            {
+              when: { kind: 'not', of: { kind: 'alerted', targets: ['guards'] } },
+              do: [{ kind: 'bonus', amount: 500, text: 'Clean job +$500' }],
+            },
+          ],
+        },
+      ]),
+    );
+    r.run(0.1);
+    expect(r.runner.bonuses).toBe(500);
+    expect(r.world.money).toBe(750);
+    expect(r.world.notes).toEqual(['Clean job +$500']);
+  });
+
+  it('kill with a count is done once that many targets are down', () => {
+    const wreck = (id: string): ActorDef => ({
+      kind: 'vehicle',
+      id,
+      at: 'yard',
+      model: 'sedan',
+      group: 'cars',
+    });
+    start(
+      mission([
+        {
+          kind: 'kill',
+          id: 'smash',
+          targets: ['cars'],
+          count: 2,
+          start: [
+            { kind: 'spawn', actor: wreck('c1') },
+            { kind: 'spawn', actor: wreck('c2') },
+            { kind: 'spawn', actor: wreck('c3') },
+          ],
+        },
+      ]),
+    );
+    r.world.setActor('c1', { alive: false });
+    r.run(0.1);
+    expect(r.runner.state).toBe('running');
+    r.world.setActor('c3', { alive: false });
+    r.run(0.1);
+    expect(r.runner.state).toBe('passed');
+  });
+
+  it('a race orders racers through the checkpoints and reports the finishing position', () => {
+    const racer = (id: string, at: string): ActorDef => ({
+      kind: 'vehicle',
+      id,
+      at,
+      model: 'sedan',
+      driver: 'random',
+    });
+    start(
+      mission([
+        {
+          kind: 'race',
+          id: 'race',
+          text: 'Race',
+          checkpoints: ['meet', 'lot', 'yard'],
+          racers: ['r1', 'r2'],
+          radius: 8,
+          speed: 40,
+          start: [
+            { kind: 'spawn', actor: racer('r1', 'start') },
+            { kind: 'spawn', actor: racer('r2', 'far') },
+          ],
+        },
+      ]),
+    );
+    r.world.enterVehicle(null);
+    expect(r.world.log).toContain('drive r1 meet calm');
+    expect(r.runner.objective.race).toMatchObject({ of: 3, passed: 0, total: 3 });
+    // r1 drives the course at 40 m/s; r2 starts 2 km away and never gets close.
+    r.run(15);
+    expect(r.world.log).toContain('drive r1 yard calm');
+    for (const cp of ['meet', 'lot', 'yard']) {
+      r.world.movePlayerTo(cp);
+      r.run(DT * 2);
+    }
+    expect(r.runner.state).toBe('passed');
+    expect(r.runner.raceResult).toBe(2);
+  });
+
+  it('leaving the race car for too long loses the race', () => {
+    start(
+      mission([
+        {
+          kind: 'race',
+          id: 'race',
+          checkpoints: ['meet', 'lot'],
+          racers: [],
+          radius: 8,
+          speed: 30,
+        },
+      ]),
+    );
+    r.run(RUNNER.raceOnFoot + 0.5);
+    expect(r.runner.state).toBe('failed');
+    expect(r.runner.failReason).toBe('You left the race.');
+  });
+
+  it('boats follow their waypoints across the water before the goal', () => {
+    const boat: ActorDef = { kind: 'vehicle', id: 'boat', at: 'start', model: 'skiff', driver: 'random' };
+    start(
+      mission([
+        {
+          kind: 'until',
+          id: 'sail',
+          when: { kind: 'near', who: 'boat', place: 'yard', radius: 3 },
+          start: [
+            { kind: 'spawn', actor: boat },
+            { kind: 'drive', vehicle: 'boat', to: 'yard', speed: 50, via: ['meet', 'lot'] },
+          ],
+        },
+      ]),
+    );
+    r.run(0.5);
+    const s = r.world.actor('boat');
+    expect(s?.z).toBeGreaterThan(10);
+    r.run(20);
+    expect(r.runner.state).toBe('passed');
+  });
+
+  it('the clock action sets the time of day', () => {
+    start(mission([{ kind: 'wait', id: 'w', seconds: 0.1, start: [{ kind: 'clock', hours: 23 }] }]));
+    expect(r.world.hours).toBe(23);
+  });
+});

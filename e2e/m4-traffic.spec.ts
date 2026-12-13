@@ -42,23 +42,28 @@ async function settle(page: Page): Promise<void> {
   await waitTicks(page, 20);
 }
 
-/** Polls a probe (every ~10 ticks) until the predicate holds; returns the last value. */
-async function until<T>(
-  page: Page,
-  name: string,
-  check: (value: T) => boolean,
-  timeout = 90_000,
-): Promise<T> {
-  const deadline = Date.now() + timeout;
+/**
+ * Polls a probe (every ~10 ticks) until the predicate holds; returns the last value. The budget is
+ * simulated seconds, not wall-clock: under SwiftShader on a busy machine the sim runs at a fraction
+ * of real time, and the crowd's behaviour is what is being checked, not the machine's speed.
+ */
+async function until<T>(page: Page, name: string, check: (value: T) => boolean, simSeconds = 45): Promise<T> {
+  const start = await page.evaluate(() => window.__HARBOR__?.tick() ?? 0);
+  const deadline = start + simSeconds * 60;
   for (;;) {
     const value = await probe<T>(page, name);
     if (check(value)) return value;
-    if (Date.now() > deadline) throw new Error(`probe ${name} never satisfied: ${JSON.stringify(value)}`);
+    const tick = await page.evaluate(() => window.__HARBOR__?.tick() ?? 0);
+    if (tick > deadline)
+      throw new Error(`probe ${name} never satisfied in ${simSeconds} sim s: ${JSON.stringify(value)}`);
     await waitTicks(page, 10);
   }
 }
 
 test.describe('M4 — traffic and pedestrians', () => {
+  // Waits are in simulated time (see `until`); give the wall clock room on a slow machine.
+  test.describe.configure({ timeout: 360_000 });
+
   test('traffic drives the streets and pedestrians walk the sidewalks', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
     await settle(page);
@@ -84,7 +89,7 @@ test.describe('M4 — traffic and pedestrians', () => {
     await command(page, 'nearsignal');
     await settle(page);
     await command(page, 'lanes on');
-    const peds = await until<PedsProbe>(page, 'peds', (v) => v.stats.walkCrossings >= 2, 120_000);
+    const peds = await until<PedsProbe>(page, 'peds', (v) => v.stats.walkCrossings >= 2, 60);
     expect(peds.stats.signalViolations).toBe(0);
     await screenshot(page, 'M4', 'crosswalk');
     expect(errors).toEqual([]);
@@ -95,7 +100,7 @@ test.describe('M4 — traffic and pedestrians', () => {
     await settle(page);
     await until<PedsProbe>(page, 'peds', (v) => v.count >= 8);
     await command(page, 'gunshot');
-    const peds = await until<PedsProbe>(page, 'peds', (v) => v.fleeing >= 3, 20_000);
+    const peds = await until<PedsProbe>(page, 'peds', (v) => v.fleeing >= 3, 10);
     expect(peds.stats.panics).toBeGreaterThanOrEqual(3);
     await waitTicks(page, 40);
     await screenshot(page, 'M4', 'panic');
@@ -179,7 +184,7 @@ test.describe('M4 — traffic and pedestrians', () => {
     expect(eveningCars.target).toBeLessThanOrEqual(eveningCars.cap);
     // The populations follow the targets and never exceed the caps.
     await command(page, 'time 03:00 0');
-    await until<PedsProbe>(page, 'peds', (v) => v.count <= v.target + 2, 90_000);
+    await until<PedsProbe>(page, 'peds', (v) => v.count <= v.target + 2, 45);
     for (let i = 0; i < 5; i++) {
       await waitTicks(page, 60);
       const p = await probe<PedsProbe>(page, 'peds');
