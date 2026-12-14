@@ -16,23 +16,27 @@ external art or audio assets.
 
 | | | | |
 |---|---|---|---|
-| ![Noon: sun shadows of the player, pedestrians and a taxi at a crossing](docs/screenshots/noon-shadows.jpg) | ![Dusk: a car's headlights on the road, lit windows and a pink sky](docs/screenshots/dusk-headlights.jpg) | ![Night in the rain: lit windows, glowing sign, wet street](docs/screenshots/night-rain.jpg) | ![Morning fog on the same street corner](docs/screenshots/morning-fog.jpg) |
-| Noon: sun shadows and ambient occlusion | Dusk: headlights and lit windows | Night in the rain: wet streets and street lamps | Morning fog |
+| ![Noon: the player and pedestrians at a crossing, with sun shadows](docs/screenshots/noon-shadows.jpg) | ![Dusk: a car's headlights at the crossing, lit windows and a pink sky](docs/screenshots/dusk-headlights.jpg) | ![Night in the rain: lit windows, a glowing sign and a wet street](docs/screenshots/night-rain.jpg) | ![Morning fog on the same street corner](docs/screenshots/morning-fog.jpg) |
+| Noon: sun shadows and pedestrians at a crossing | Dusk: headlights and lit windows | Night in the rain: wet streets and street lamps | Morning fog |
+
+| | | | |
+|---|---|---|---|
+| ![Six generated pedestrians standing in a row, each with a different build, face, outfit and stance](docs/screenshots/people-lineup.jpg) | ![Dez, Marla Voss and Nico Pell up close](docs/screenshots/people-cast.jpg) | ![Three story characters walking, seen from the side](docs/screenshots/people-walk.jpg) | ![The player and two pedestrians walking along a downtown sidewalk](docs/screenshots/people-street.jpg) |
+| Six generated pedestrians: every build, face, outfit and stance differs | Story characters up close: Dez, Marla Voss and Nico Pell | Walking is synthesised: heel strike, toe roll, arm swing | On the street: everyone walks a little differently |
 
 | | |
 |---|---|
-| ![Meridian downtown seen from the harbour](docs/screenshots/downtown.png) | ![Gantry Point docks with cranes and warehouses](docs/screenshots/docks.png) |
-| Meridian (downtown), seen from the harbour | Gantry Point docks |
-| ![Street level with traffic and pedestrians](docs/screenshots/street-traffic.png) | ![Driving with the chase camera](docs/screenshots/driving.png) |
-| Street level: AI traffic, taxis and pedestrians | Driving: chase camera, gear and speed readout |
-| ![A firefight in the combat test arena](docs/screenshots/combat-arena.png) | ![A molotov fire on the docks](docs/screenshots/molotov.png) |
-| The combat test arena: the squad in cover, casings on the deck | Molotov: spreading ground fire and smoke |
-| ![Mission 1 title card, objective and key hint](docs/screenshots/mission-start.png) | ![Dez greets Cass on the corner, with a subtitle](docs/screenshots/mission-dialogue.png) |
-| Mission 1 starts: title card, objective, waypoint and a key hint | Dialogue subtitles with the speaker's name |
+| ![Copperline Bridge between the docks and downtown](docs/screenshots/copperline.jpg) | ![Meridian downtown seen from the harbour](docs/screenshots/downtown.jpg) |
+| Copperline Bridge, from Gantry Point docks to Meridian | Meridian (downtown), seen from the harbour |
+| ![A downtown street with AI traffic, a bus and a pedestrian](docs/screenshots/street-traffic.jpg) | ![Driving a taken cab at 75 km/h with the chase camera](docs/screenshots/driving.jpg) |
+| Street level: AI traffic, a bus and pedestrians | Driving a taken cab: chase camera, gear and speed readout |
+| ![A firefight in the combat test arena](docs/screenshots/combat-arena.jpg) | ![A molotov fire on the road at dusk](docs/screenshots/molotov.jpg) |
+| The combat test arena: a hit, spent casings and bullet holes | Molotov: ground fire and smoke at dusk |
+| ![Mission 1 title card, objective and route on the minimap](docs/screenshots/mission-start.jpg) | ![Dez greets Cass on the corner, with a subtitle](docs/screenshots/mission-dialogue.jpg) |
+| Mission 1 starts: title card, objective, waypoint and route | Dez greets Cass on the corner: subtitles with the speaker's name |
 
-<sub>The top row was captured in the game on the Medium preset on a Radeon 780M at 1920 × 1080. The other screenshots
-come from the automated end-to-end tests (Low preset, software renderer without a GPU) and were taken before the
-lighting, weather and post-processing were added.</sub>
+<sub>Every screenshot was captured in the game on a Radeon 780M at 1920 × 1080: the city on the Medium preset, the
+character lab (`?scene=lab`, second row except the last) on High.</sub>
 
 ---
 
@@ -112,6 +116,10 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Standing still, people shift their weight from leg to leg. Some fold their arms or put their hands in their pockets
   or behind their back. They breathe harder after a sprint, lean into turns and acceleration, and glance at you when
   you pass close by.
+- They stand still when they stand still. The character controller rests on any ground it can walk on instead of being
+  pushed into it every step, so nobody shakes or bobs while standing or walking, and nobody creeps down a slope; ground
+  too steep to stand on still slides you off. A physics test and an end-to-end test check this.
+- The character lab (`?scene=lab`) lines people up to inspect their bodies, faces, stances and gaits from any angle.
 
 ### Vehicles
 - 13 road vehicles (compact, sedan, taxi, sports, muscle, pickup, van, bus, motorbike, police, ambulance, SWAT truck,
@@ -342,6 +350,7 @@ Graphics** (it applies at the next start) or lower the resolution scale (it appl
 | `?seed=<number or text>` | Generate a different city |
 | `?debug=1` | Show the debug overlay at start |
 | `?scene=playground` | Load the physics playground instead of the city |
+| `?scene=lab` | Load the character lab: a lineup of people to inspect bodies, faces, stances and gaits |
 | `?time=HH:MM` | Start at this time of day (default 10:00) |
 | `?weather=clear\|overcast\|rain\|storm\|fog` | Start in this weather and hold it (by default the weather changes by itself) |
 
@@ -438,6 +447,8 @@ edge, **F** takes the stairs or the lift.
 | Free-fly camera | `fly` (WASD, E/Q up/down, Shift fast); `goto <place>` also switches to it |
 | Obstacle course | `course`, then `tpplayer wall12\|wall26\|tower10\|tower30\|water\|ceiling\|wallwalk` |
 | Player state | `damage <n>`, `heal`, `armor`, `kill`, `respawn`, `tpplayer <x> <z>` |
+| Character lab (`?scene=lab`) | `lab cast random [seed] [count]\|story\|player`, `lab mode idle\|walk\|tread\|circle\|aim [m/s]`, `lab cam lineup\|close\|face\|profile\|torso\|side\|back\|feet\|free [index] [extra distance]`, `lab arms auto\|hang\|pockets\|behind\|folded`, `lab style on\|off`, `lab detail near\|far`, `lab rate <k>` (0 pauses), `lab step <s>` |
+| Motion trace | `animtrace [seconds] [people]` records the player and the nearest people every frame (root, speed, heading, joint angles, stride) and the player's height every physics step; read it with the `animTrace` probe |
 | Vehicles | `spawncar <id> [enter\|locked\|driver]`, `fix`, `explode`, `vdamage <n>`, `siren`, `gearbox manual\|auto`, `telemetry` (with F3) |
 | Vehicle ids | `brisa` `meridian` `cab` `vireo` `brakker` `haul` `courier` `linewalker` `sprint` `interceptor` `medic` `bulwark` `vaultline` `gullwing` `patrol` |
 | Driving pad | `course`, then `tpplayer pad` (200 m pad with ramp), `tpplayer barrier` (crash wall), `tpplayer mooring` (boats) |
@@ -484,7 +495,7 @@ src/
 ├── rendering/   renderer, post-processing, sky, weather and light effects, quality presets, materials, cameras
 ├── save/        versioned settings storage, save games (IndexedDB), save migrations
 ├── world/       city generation (pure and deterministic), mesh building, chunk streaming
-├── characters/  character controller, player, NPCs, animation, ragdolls
+├── characters/  character controller, player, NPCs, procedural bodies, synthesised motion, animation, ragdolls
 ├── vehicles/    vehicle physics, boats, rendering, damage, driving and theft
 ├── combat/      weapons, hitboxes, hitscan, melee, projectiles, explosions, fire, effects, player weapons
 ├── ai/          traffic simulation, lane network, pedestrians and crowd, density, combat AI
@@ -665,8 +676,9 @@ finished game was verified against is the Definition of Done in [PLAN.md §9](PL
 | M10 | HUD, menus, map, economy, save/load | ✅ Done | Minimap with GPS and the police search circle, full map with waypoints, title and pause menus with settings and gamepad navigation, weapon wheel, Ironside Arms and Threadline, safehouses with garages, pickups and drops, IndexedDB saves with versioned migrations |
 | M11 | Missions 4–10 and side activities | ✅ Done | Missions 4–10 (stealth, getaway, boat chase, sniper roof, rooftop fight, ambush, finale), sneak takedowns, Fare Game, Rush Delivery, Night Watch, three street races against AI, Mayhem, Export Board, 50 Stashes that unlock weapons |
 | M12 | Optimisation, polish, final playtest | ✅ Done | Profile-driven optimisation (street level: a sixth to a third less main-thread time, a quarter fewer draw calls), no more shader or drawing-pipeline stalls in play, story-complete ending, scripted playthrough of the story in the engine, Definition-of-Done checklist |
+| + | People: bodies and motion (after M12) | ✅ Done | Anatomical bodies with sculpted heads and layered clothes, walking and running synthesised from foot paths, a personal motion style for everyone, idle weight shifts and arm habits, no more shaking while standing or walking, character lab |
 
-**Tests:** 761 unit and physics integration tests and 65 Playwright end-to-end tests. Every story mission and every
+**Tests:** 817 unit and physics integration tests and 69 Playwright end-to-end tests. Every story mission and every
 side activity is played through headless on each test run, including a retry from every checkpoint. A scripted
 playthrough in the real engine passed nine of the ten missions with no console errors; the tenth, Wheelman, needs a
 real drive with the crew aboard, which the script's skips cannot give, and its headless play-through passes.
@@ -704,6 +716,8 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
 - Saves live in this browser only. Garages keep a car's model and colour, not its damage. The graphics preset changes
   at the next start (resolution scale and view distance change at once). The map is drawn once from the city layout,
   without live traffic.
+- People's hands are one piece (the skeleton has no finger bones) and their faces do not move: no expressions,
+  blinking or lips moving when they talk.
 - Mission drivers ignore traffic lights and never overtake. They brake for whatever is in front of them, so they queue
   behind traffic stopped at a light.
 - Sound: only the five nearest cars have their own engine sound (the rest are a shared rumble); sounds are muffled
