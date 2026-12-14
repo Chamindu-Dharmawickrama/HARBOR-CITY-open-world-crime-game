@@ -51,6 +51,7 @@ class EngineProcessor extends scope.AudioWorkletProcessor {
     p.crackle = parameters['crackle']?.[0] ?? p.crackle;
     p.throttle = parameters['throttle']?.[0] ?? p.throttle;
     p.load = parameters['load']?.[0] ?? p.load;
+    p.whine = parameters['whine']?.[0] ?? p.whine;
     const target = parameters['level']?.[0] ?? 0;
     // Silent voices skip the synthesis (an unassigned slot costs next to nothing).
     if (target < 1e-4 && this.level < 1e-4) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toneMagnitude } from './dsp';
+import { Biquad, rms, toneMagnitude } from './dsp';
 import { createEngineDspParams, EngineDsp } from './engine-dsp';
 import {
   createEngineVoiceParams,
@@ -31,6 +31,7 @@ function inputs(overrides: Partial<EngineInputs> = {}): EngineInputs {
     shifting: false,
     engineOn: true,
     health: 1,
+    gear: 2,
     ...overrides,
   };
 }
@@ -42,6 +43,7 @@ function render(
   uneven = 0,
   seconds = 1,
   sr = 32000,
+  overrides: Partial<ReturnType<typeof createEngineDspParams>> = {},
 ): Float32Array {
   const dsp = new EngineDsp(sr, 1234);
   const p = createEngineDspParams();
@@ -52,6 +54,7 @@ function render(
   p.throttle = 0.6;
   p.load = 0.5;
   p.rough = 0;
+  Object.assign(p, overrides);
   const out = new Float32Array(Math.floor(seconds * sr));
   for (let i = 0; i < out.length; i += 128) dsp.render(out, i, Math.min(128, out.length - i), p);
   return out;
@@ -92,6 +95,19 @@ describe('engine model', () => {
     engineVoiceParams(SEDAN, inputs({ health: 0.2 }), out);
     expect(out.rough).toBeGreaterThan(SEDAN.rough + 0.3);
   });
+
+  it('is louder pulling than coasting at the same revs, and whines in reverse', () => {
+    const pulling = engineVoiceParams(SEDAN, inputs({ rpm: 5000 }), createEngineVoiceParams());
+    const coasting = engineVoiceParams(
+      SEDAN,
+      inputs({ rpm: 5000, throttle: 0, accelG: -0.2 }),
+      createEngineVoiceParams(),
+    );
+    expect(pulling.level).toBeGreaterThan(coasting.level * 1.5);
+    const reverse = engineVoiceParams(SEDAN, inputs({ gear: -1, throttle: 0.5 }), createEngineVoiceParams());
+    expect(reverse.whine).toBeGreaterThan(0.5);
+    expect(pulling.whine).toBeLessThan(0.1);
+  });
 });
 
 describe('engine DSP', () => {
@@ -128,5 +144,35 @@ describe('engine DSP', () => {
     }
     expect(peak).toBeLessThanOrEqual(1);
     expect(peak).toBeGreaterThan(0.01);
+  });
+
+  it('whines at a fixed gear order of the revs', () => {
+    const sr = 32000;
+    const start = Math.floor(0.2 * sr);
+    // 2400 rpm = 40 rev/s; gear order 9.5 → 380 Hz.
+    const quiet = render(2400, 4, 4, 0, 1, sr, { whine: 0 });
+    const whining = render(2400, 4, 4, 0, 1, sr, { whine: 1 });
+    expect(toneMagnitude(whining, 380, sr, start)).toBeGreaterThan(toneMagnitude(quiet, 380, sr, start) * 3);
+  });
+
+  it('gets brighter under load (more energy above 1.5 kHz relative to the whole)', () => {
+    const highShare = (data: Float32Array): number => {
+      const hp = new Biquad('highpass', 1500, 0.7, 32000);
+      const high = data.map((v) => hp.process(v));
+      return rms(high, 6400) / rms(data, 6400);
+    };
+    const light = render(3500, 4, 4, 0, 1, 32000, { load: 0.05, throttle: 0.1 });
+    const heavy = render(3500, 4, 4, 0, 1, 32000, { load: 1, throttle: 1 });
+    expect(highShare(heavy)).toBeGreaterThan(highShare(light) * 1.3);
+  });
+
+  it('keeps the exhaust resonance where the pipe puts it as the revs sweep', () => {
+    // Firing harmonics near the pipe's resonance (~150 Hz) come out stronger than ones in the
+    // trough between its odd modes (~300 Hz): measure both at the same firing rate.
+    const sr = 32000;
+    const start = Math.floor(0.2 * sr);
+    const data = render(2250, 4, 4, 0, 1, sr, { exhaustHz: 140, intake: 0 });
+    // 2250 rpm, 4 cylinders: firing 75 Hz → harmonics at 150 (resonance) and 300 (trough).
+    expect(toneMagnitude(data, 150, sr, start)).toBeGreaterThan(toneMagnitude(data, 300, sr, start));
   });
 });

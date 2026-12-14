@@ -23,12 +23,43 @@ export interface Point3 {
   z: number;
 }
 
-/** Road surface height along edge e at parameter t (bridges follow a parabolic arch). */
+/**
+ * Level run at each end of an arched edge. Junctions trim the deck back by up to ~9 m: the arch
+ * must not have started there, or the deck begins above the junction surface (a 1.6–2.2 m step).
+ */
+export const ARCH_FLAT_END = 10;
+/** Length over which the deck slope eases in after the level run (no kink at the foot of the ramp). */
+export const ARCH_EASE = 12;
+
+/**
+ * Rise of an arched deck above the straight line between its end nodes, `d` metres along an edge
+ * of length `length`: level for ARCH_FLAT_END, then a parabola whose slope eases in over ARCH_EASE,
+ * reaching `arch` at mid-span. Symmetric; continuous height and slope.
+ */
+export function archRise(arch: number, length: number, d: number): number {
+  if (arch <= 0 || length <= 0) return 0;
+  const flat = Math.min(ARCH_FLAT_END, length * 0.2);
+  const ease = Math.min(ARCH_EASE, length * 0.2);
+  const effective = length - 2 * flat - ease;
+  if (effective <= 0) return 0;
+  const x = Math.min(d, length - d) - flat;
+  let e: number;
+  if (x <= 0) e = 0;
+  else if (x < ease) e = (x * x) / (2 * ease);
+  else e = x - ease / 2;
+  const u = Math.min(0.5, e / effective);
+  return arch * 4 * u * (1 - u);
+}
+
+/** Road surface height along edge e at parameter t (bridges follow an arch, level at both ends). */
 export function edgeHeight(graph: PlanarGraph, e: number, fromNode: number, t: number): number {
   const edge = graph.edges[e];
-  const a = graph.nodes[fromNode] as { y: number };
-  const b = graph.nodes[graph.other(e, fromNode)] as { y: number };
-  return a.y + (b.y - a.y) * t + edge.attrs.arch * 4 * t * (1 - t);
+  const a = graph.nodes[fromNode] as { x: number; z: number; y: number };
+  const b = graph.nodes[graph.other(e, fromNode)] as { x: number; z: number; y: number };
+  const base = a.y + (b.y - a.y) * t;
+  if (edge.attrs.arch <= 0) return base;
+  const length = distance(a, b);
+  return base + archRise(edge.attrs.arch, length, t * length);
 }
 
 /**
@@ -39,7 +70,7 @@ export function chainCenterline(
   graph: PlanarGraph,
   chain: RoadChain,
   junctionByNode: Map<number, Junction>,
-  bridgeStep = 8,
+  bridgeStep = 4,
 ): Point3[] {
   const raw: Point3[] = [];
   for (let i = 0; i < chain.edges.length; i++) {

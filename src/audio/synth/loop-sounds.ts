@@ -13,6 +13,7 @@ export const LOOP_SOUNDS = [
   'hum',
   'squeal',
   'wash',
+  'road',
   'static',
   'fire',
   'trafficBed',
@@ -172,6 +173,28 @@ export function renderLoop(kind: LoopSound, sampleRate: number, rng: Rng, second
         }
         const w = white.next();
         out[i] = band.process(w) * 6 + band2.process(w) * 2.5;
+      }
+      break;
+    }
+    case 'road': {
+      // Tyre roar: dark rumble from the tread on the asphalt, a hollow cavity hum and a little
+      // texture hiss, with the slow swell of a road surface that is never quite uniform.
+      const rumble = new OnePole(170, sampleRate);
+      const rumble2 = new OnePole(170, sampleRate);
+      const cavity = new Biquad('bandpass', 220, 2.2, sampleRate);
+      const tread = new Biquad('bandpass', 850, 0.8, sampleRate);
+      const hiss = new Biquad('bandpass', 2600, 0.7, sampleRate);
+      const texture = slowLfo(rng, 4, 0.3, 2.2);
+      const patches = slowLfo(rng, 3, 0.05, 0.25);
+      for (let i = 0; i < total; i++) {
+        const t = i / sampleRate;
+        const w = white.next();
+        const k = 0.75 + 0.25 * texture(t);
+        out[i] =
+          rumble2.process(rumble.process(w)) * 9 * k +
+          cavity.process(w) * 0.9 +
+          tread.process(pink.next()) * 0.9 * (0.6 + 0.4 * patches(t)) +
+          hiss.process(w) * 0.12 * k;
       }
       break;
     }

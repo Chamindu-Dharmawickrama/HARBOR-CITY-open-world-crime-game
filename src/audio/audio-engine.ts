@@ -233,6 +233,7 @@ export class AudioEngine {
           {
             squeal: this.bank.get('loop:squeal'),
             wash: this.bank.get('loop:wash'),
+            road: this.bank.get('loop:road'),
             bed: this.bank.get('loop:trafficBed'),
           },
           this.config.hrtfDistance,

@@ -7,7 +7,7 @@ import {
   type EngineInputs,
   type EngineSoundProfile,
 } from '../../audio/synth/engine-model';
-import { ENGINE_RANGE } from '../../audio/voices/engine-voices';
+import { ENGINE_RANGE, type VehicleLayers } from '../../audio/voices/engine-voices';
 import { SIREN_RANGE } from '../../audio/voices/siren-voices';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { VehicleClass } from '../../vehicles/vehicle-def';
@@ -27,8 +27,10 @@ const inputs: EngineInputs = {
   shifting: false,
   engineOn: false,
   health: 1,
+  gear: 1,
 };
 const params = createEngineVoiceParams();
+const layers: VehicleLayers = { squeal: 0, wash: 0, road: 0, speed: 0 };
 
 function clamp01(x: number): number {
   return x < 0 ? 0 : x > 1 ? 1 : x;
@@ -224,6 +226,7 @@ export class VehicleSounds {
       inputs.shifting = rv !== null && rv.drivetrain.shifting > 0;
       inputs.engineOn = sim.engineOn;
       inputs.health = v.engineHealth / v.def.durability;
+      inputs.gear = tel.gear;
       engineVoiceParams(this.profiles[v.def.class], inputs, params);
       // Tyre squeal from the worst sliding wheel; boats churn a wake.
       let squeal = 0;
@@ -233,7 +236,16 @@ export class VehicleSounds {
         squeal = clamp01((slip - 0.75) / 0.8) * clamp01(tel.speed / 4);
       }
       const wash = v.def.kind === 'boat' ? clamp01(tel.speed / 18) : 0;
-      bank.update(slot, p.x, p.y, p.z, distance, params, squeal, wash, this.engineBlocked[slot], dt);
+      // Tyres rolling on the road: the roar that dominates a car at speed.
+      const road =
+        v.def.kind === 'boat' || tel.groundedWheels === 0
+          ? 0
+          : clamp01(tel.speed / 32) ** 1.3 * (v.def.class === 'motorbike' ? 0.55 : 1);
+      layers.squeal = squeal;
+      layers.wash = wash;
+      layers.road = road;
+      layers.speed = tel.speed;
+      bank.update(slot, p.x, p.y, p.z, distance, params, layers, this.engineBlocked[slot], dt);
     }
     this.bedVehicles = Math.round(bed);
     bank.setBed(Math.min(0.5, bed * 0.05));

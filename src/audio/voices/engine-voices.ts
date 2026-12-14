@@ -9,6 +9,18 @@ import type { EngineSoundProfile, EngineVoiceParams } from '../synth/engine-mode
 import { ENGINE_PARAMS, ENGINE_PROCESSOR, type EngineParamName } from '../synth/engine-worklet-params';
 import { LoopVoice } from './loop-voice';
 
+/** Per-frame tyre and water layers of one engine voice. */
+export interface VehicleLayers {
+  /** Tyre squeal 0..1. */
+  squeal: number;
+  /** Boat wash 0..1. */
+  wash: number;
+  /** Tyre road roar 0..1. */
+  road: number;
+  /** Vehicle speed (m/s): the road roar's pitch and brightness. */
+  speed: number;
+}
+
 /** Audible range of an engine (m). */
 export const ENGINE_RANGE = 140;
 
@@ -21,13 +33,19 @@ class EngineVoice {
   readonly wet: GainNode;
   readonly squeal: LoopVoice;
   readonly wash: LoopVoice;
+  readonly road: LoopVoice;
   /** Who owns the slot (vehicle id, −1 free). */
   key = -1;
   /** Smoothed occlusion 0..1. */
   blocked = 0;
   distance = 0;
 
-  constructor(ctx: AudioContext, mixer: Mixer, seed: number, squeal: AudioBuffer, wash: AudioBuffer) {
+  constructor(
+    ctx: AudioContext,
+    mixer: Mixer,
+    seed: number,
+    buffers: { squeal: AudioBuffer; wash: AudioBuffer; road: AudioBuffer },
+  ) {
     this.node = new AudioWorkletNode(ctx, ENGINE_PROCESSOR, {
       numberOfInputs: 0,
       numberOfOutputs: 1,
@@ -53,12 +71,21 @@ class EngineVoice {
     this.wet = new GainNode(ctx, { gain: 0.12 });
     this.node.connect(this.filter).connect(this.panner).connect(this.out).connect(mixer.input.vehicles);
     this.out.connect(this.wet).connect(mixer.send.vehicles);
-    this.squeal = new LoopVoice(ctx, mixer, squeal, 'vehicles', {
+    this.squeal = new LoopVoice(ctx, mixer, buffers.squeal, 'vehicles', {
       positional: true,
       offset: seed % 7,
       wet: 0.15,
     });
-    this.wash = new LoopVoice(ctx, mixer, wash, 'vehicles', { positional: true, offset: seed % 5, wet: 0.1 });
+    this.wash = new LoopVoice(ctx, mixer, buffers.wash, 'vehicles', {
+      positional: true,
+      offset: seed % 5,
+      wet: 0.1,
+    });
+    this.road = new LoopVoice(ctx, mixer, buffers.road, 'vehicles', {
+      positional: true,
+      offset: seed % 3,
+      wet: 0.12,
+    });
   }
 }
 
@@ -79,12 +106,12 @@ export class EngineVoiceBank {
     mixer: Mixer,
     count: number,
     seed: number,
-    buffers: { squeal: AudioBuffer; wash: AudioBuffer; bed: AudioBuffer },
+    buffers: { squeal: AudioBuffer; wash: AudioBuffer; road: AudioBuffer; bed: AudioBuffer },
     private readonly hrtfDistance: number,
   ) {
     this.ctx = ctx;
     for (let i = 0; i < count; i++)
-      this.voices.push(new EngineVoice(ctx, mixer, (seed + i * 977) >>> 0, buffers.squeal, buffers.wash));
+      this.voices.push(new EngineVoice(ctx, mixer, (seed + i * 977) >>> 0, buffers));
     this.bed = new LoopVoice(ctx, mixer, buffers.bed, 'vehicles', { positional: false, wet: 0.2 });
   }
 
@@ -96,6 +123,7 @@ export class EngineVoiceBank {
     for (const v of this.voices) {
       v.squeal.start();
       v.wash.start();
+      v.road.start();
     }
     this.bed.start();
   }
@@ -139,11 +167,12 @@ export class EngineVoiceBank {
     v.params.level.setTargetAtTime(0, this.ctx.currentTime, 0.05);
     v.squeal.setLevel(0, 0.05);
     v.wash.setLevel(0, 0.05);
+    v.road.setLevel(0, 0.05);
   }
 
   /**
-   * Per frame for an assigned slot: position, listener distance, synth parameters, tyre squeal
-   * (0..1), boat wash (0..1) and the occlusion target (0..1 blocked).
+   * Per frame for an assigned slot: position, listener distance, synth parameters, tyre and
+   * water layers and the occlusion target (0..1 blocked).
    */
   update(
     slot: number,
@@ -152,8 +181,7 @@ export class EngineVoiceBank {
     z: number,
     distance: number,
     params: EngineVoiceParams,
-    squeal: number,
-    wash: number,
+    layers: VehicleLayers,
     blocked: number,
     dt: number,
   ): void {
@@ -180,12 +208,18 @@ export class EngineVoiceBank {
     p.load.setTargetAtTime(params.load, t, 0.05);
     p.rough.setTargetAtTime(params.rough, t, 0.2);
     p.crackle.setTargetAtTime(params.crackle, t, 0.05);
+    p.whine.setTargetAtTime(params.whine, t, 0.08);
     p.level.setTargetAtTime(params.level, t, 0.05);
+    const { squeal, wash, road, speed } = layers;
     v.squeal.setPosition(x, y, z);
     v.squeal.setLevel(squeal * gain * 0.55, 0.04);
     v.squeal.setRate(0.85 + 0.3 * squeal, 0.1);
     v.wash.setPosition(x, y, z);
     v.wash.setLevel(wash * gain * 0.6, 0.1);
+    v.road.setPosition(x, y, z);
+    v.road.setLevel(road * gain * 0.5, 0.12);
+    v.road.setRate(0.7 + Math.min(0.6, speed / 60), 0.15);
+    v.road.setFilter(Math.min(cutoff, 900 + speed * 90), 0.15);
   }
 
   /** The shared bed for everything without a full voice (0..1). */

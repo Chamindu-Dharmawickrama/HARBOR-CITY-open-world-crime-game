@@ -14,6 +14,7 @@ export const ENGINE_PARAMS = [
   ['crackle', 0, 0, 1],
   ['throttle', 0, 0, 1],
   ['load', 0, 0, 1],
+  ['whine', 0, 0, 1],
   ['level', 0, 0, 2],
 ] as const;
 

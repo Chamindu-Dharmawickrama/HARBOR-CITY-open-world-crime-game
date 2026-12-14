@@ -10,6 +10,7 @@ import {
   type Polygon,
 } from './geometry2d';
 import { edgeCorridor } from './blocks';
+import { chainCenterline } from './nav';
 import { generateParkingSpots } from './parking';
 import type { CityLayout, DistrictId } from './types';
 
@@ -45,6 +46,35 @@ describe('city layout', () => {
     expect(layoutHash(again)).toBe(layoutHash(layout));
     const other = generateCity(CITY, SEED + 1).layout;
     expect(layoutHash(other)).not.toBe(layoutHash(layout));
+  });
+
+  it('bridge decks meet their junctions level and still clear the water', () => {
+    const junctionByNode = new Map(layout.junctions.map((j) => [j.node, j]));
+    const bridges = layout.chains.filter((c) => c.cls === 'bridge');
+    expect(bridges.length).toBeGreaterThanOrEqual(2);
+    for (const chain of bridges) {
+      const line = chainCenterline(model.graph, chain, junctionByNode);
+      const ends = [
+        { p: line[0], node: layout.nodes[chain.nodes[0]] },
+        { p: line[line.length - 1], node: layout.nodes[chain.nodes[chain.nodes.length - 1]] },
+      ];
+      // The deck starts where the junction trims it: no step up from the junction surface.
+      for (const { p, node } of ends) expect(Math.abs(p.y - node.y)).toBeLessThan(0.1);
+      // No kinks: the grade changes gently between samples.
+      for (let i = 2; i < line.length; i++) {
+        const g0 =
+          (line[i - 1].y - line[i - 2].y) /
+          Math.max(0.5, Math.abs(line[i - 1].x - line[i - 2].x) + Math.abs(line[i - 1].z - line[i - 2].z));
+        const g1 =
+          (line[i].y - line[i - 1].y) /
+          Math.max(0.5, Math.abs(line[i].x - line[i - 1].x) + Math.abs(line[i].z - line[i - 1].z));
+        expect(Math.abs(g1 - g0)).toBeLessThan(0.12);
+      }
+      // Over open water the deck stays high enough for boats.
+      const overWater = line.filter((p) => !model.terrain.isLand(p.x, p.z));
+      expect(overWater.length).toBeGreaterThan(0);
+      for (const p of overWater) expect(p.y).toBeGreaterThan(4);
+    }
   });
 
   it('connects all three islands into one road network (bridges + tunnel)', () => {
