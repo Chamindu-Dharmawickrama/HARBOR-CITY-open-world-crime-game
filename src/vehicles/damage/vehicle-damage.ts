@@ -6,6 +6,7 @@ import type { FixedSystem, RenderContext, RenderSystem } from '../../ecs/schedul
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import { PARTICLES, type ParticleSystem } from '../../rendering/particles/particle-system';
+import type { VehicleModel } from '../body/vehicle-mesh';
 import { RaycastVehicle } from '../sim/raycast-vehicle';
 import type { VehicleInstance, VehicleManager } from '../vehicle-manager';
 
@@ -57,6 +58,21 @@ const point = new THREE.Vector3();
 const inward = new THREE.Vector3();
 const quat = new THREE.Quaternion();
 const vec = new THREE.Vector3();
+
+/** Bones whose parts never dent (wheels, hubs, steering wheel, fork), per model. */
+const rigidByModel = new WeakMap<VehicleModel, Uint8Array>();
+function rigidBones(model: VehicleModel): Uint8Array {
+  let mask = rigidByModel.get(model);
+  if (!mask) {
+    mask = new Uint8Array(model.bones.length);
+    for (const b of model.wheelBones) mask[b] = 1;
+    for (const b of model.hubBones) if (b >= 0) mask[b] = 1;
+    if (model.forkBone >= 0) mask[model.forkBone] = 1;
+    if (model.steering) mask[model.steering.bone] = 1;
+    rigidByModel.set(model, mask);
+  }
+  return mask;
+}
 
 /**
  * Turns contact impulses into vehicle damage: dents (vertices pushed in around the contact,
@@ -212,8 +228,8 @@ export class VehicleDamage {
     v.fireTime = 0;
     v.view.setGlass('intact');
     const dents = this.dents.get(v);
-    if (dents) {
-      const position = v.view.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    if (dents && v.view.hasOwnGeometry) {
+      const position = v.view.ownGeometry().getAttribute('position') as THREE.BufferAttribute;
       (position.array as Float32Array).set(dents.original);
       position.needsUpdate = true;
     }
@@ -421,11 +437,11 @@ export class VehicleDamage {
     // Push toward the vehicle's centre line at mid height.
     inward.set(-point.x, v.def.height * 0.45 - point.y, -point.z * 0.6).normalize();
     const skin = geometry.getAttribute('skinIndex') as THREE.BufferAttribute;
-    const wheelBones = v.view.model.wheelBones;
+    const rigid = rigidBones(v.view.model);
     const r = DAMAGE.dentRadius;
     const original = dents.original;
     for (let i = 0; i < position.count; i++) {
-      if (wheelBones.includes(skin.getX(i))) continue;
+      if (rigid[skin.getX(i)] === 1) continue;
       const o = i * 3;
       const dx = array[o] - point.x;
       const dy = array[o + 1] - point.y;

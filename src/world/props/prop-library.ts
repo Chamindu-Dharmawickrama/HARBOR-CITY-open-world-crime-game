@@ -1,7 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PropType } from '../gen/types';
-import type { SharedMaterialUniforms } from '../../rendering/materials/glsl';
+import {
+  bindWeatherUniforms,
+  GLSL_NOISE,
+  GLSL_WEATHER,
+  LAMP_GLSL_COLOR,
+  type SharedMaterialUniforms,
+} from '../../rendering/materials/glsl';
+import { buildTree, limb } from './tree-mesh';
 
 /** Emissive channel values: 0 none, 1 lit at night (2 = always lit is understood by the material). */
 const NIGHT = 1;
@@ -12,6 +19,8 @@ interface Part {
   emissive?: number;
   /** How much the wind moves it (foliage 1, trunks a little; scaled by height in the shader). */
   sway?: number;
+  /** Keep the geometry's own vertex colours (tinted by `color`). */
+  shaded?: boolean;
 }
 
 function paint(part: Part): THREE.BufferGeometry {
@@ -24,7 +33,11 @@ function paint(part: Part): THREE.BufferGeometry {
   const colors = new Float32Array(count * 3);
   const emissive = new Float32Array(count).fill(part.emissive ?? 0);
   const sway = new Float32Array(count).fill(part.sway ?? 0);
-  for (let i = 0; i < count; i++) colors.set([color.r, color.g, color.b], i * 3);
+  const own = part.shaded ? g.getAttribute('color') : undefined;
+  for (let i = 0; i < count; i++) {
+    if (own) colors.set([own.getX(i) * color.r, own.getY(i) * color.g, own.getZ(i) * color.b], i * 3);
+    else colors.set([color.r, color.g, color.b], i * 3);
+  }
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   g.setAttribute('aEmissive', new THREE.BufferAttribute(emissive, 1));
   g.setAttribute('aSway', new THREE.BufferAttribute(sway, 1));
@@ -70,76 +83,108 @@ function assemble(parts: Part[]): THREE.BufferGeometry {
   return merged;
 }
 
-const POLE = 0x3b3f43;
+const POLE = 0x34383c;
+const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
+/** Street lamp: plinth, tapered pole, a bent arm and a flat "cobra head" luminaire. */
 function lamp(): THREE.BufferGeometry {
+  const head = new THREE.SphereGeometry(0.3, 10, 4).scale(0.85, 0.34, 1.6).translate(0, 6.42, 1.55);
   return assemble([
-    { geometry: cyl(0.07, 0.11, 6.6, 0, 3.3, 0), color: POLE },
-    { geometry: box(0.08, 0.08, 1.7, 0, 6.45, 0.8), color: POLE },
-    { geometry: box(0.5, 0.14, 0.32, 0, 6.38, 1.55), color: 0x2f3236 },
-    { geometry: box(0.42, 0.04, 0.26, 0, 6.29, 1.55), color: 0xffd9a0, emissive: NIGHT },
+    { geometry: cyl(0.15, 0.17, 0.5, 0, 0.25, 0, 8), color: 0x2e3236 },
+    { geometry: cyl(0.055, 0.1, 6.0, 0, 3.4, 0, 8), color: POLE },
+    { geometry: limb(V(0, 6.3, 0), V(0, 6.62, 0.35), 0.055, 0.05, 6), color: POLE },
+    { geometry: limb(V(0, 6.62, 0.35), V(0, 6.58, 1.15), 0.05, 0.045, 6), color: POLE },
+    { geometry: head, color: 0x2a2d31 },
+    {
+      geometry: new THREE.CylinderGeometry(0.2, 0.2, 0.03, 10).scale(1, 1, 1.9).translate(0, 6.31, 1.58),
+      color: 0xf0e4cc,
+      emissive: NIGHT,
+    },
   ]);
 }
 
 function hydrant(): THREE.BufferGeometry {
+  const red = 0xb5291f;
+  const dark = 0x8f2018;
   return assemble([
-    { geometry: cyl(0.15, 0.17, 0.62, 0, 0.31, 0), color: 0xb5291f },
-    { geometry: cyl(0.1, 0.15, 0.14, 0, 0.69, 0), color: 0xb5291f },
-    { geometry: cylAt(0.06, 0.4, 0, Math.PI / 2, 0, 0.42, 0, 6), color: 0x9a2219 },
+    { geometry: cyl(0.19, 0.21, 0.08, 0, 0.04, 0, 8), color: dark },
+    { geometry: cyl(0.13, 0.14, 0.56, 0, 0.34, 0, 8), color: red },
+    { geometry: cyl(0.16, 0.16, 0.05, 0, 0.6, 0, 8), color: dark },
+    {
+      geometry: new THREE.SphereGeometry(0.13, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.62, 0),
+      color: red,
+    },
+    { geometry: cyl(0.03, 0.04, 0.06, 0, 0.78, 0, 6), color: dark },
+    { geometry: cylAt(0.055, 0.34, 0, Math.PI / 2, 0, 0.44, 0, 8), color: dark },
+    { geometry: cylAt(0.075, 0.12, Math.PI / 2, 0, 0, 0.42, 0.14, 8), color: dark },
   ]);
 }
 
 function bin(): THREE.BufferGeometry {
+  const body = 0x2f4f3a;
   return assemble([
-    { geometry: cyl(0.27, 0.24, 0.9, 0, 0.45, 0, 10), color: 0x2f4f3a },
+    { geometry: cyl(0.27, 0.23, 0.86, 0, 0.47, 0, 10), color: body },
     { geometry: cyl(0.29, 0.29, 0.06, 0, 0.93, 0, 10), color: 0x263f2f },
+    { geometry: cyl(0.21, 0.21, 0.02, 0, 0.965, 0, 10), color: 0x111312 },
+    { geometry: cyl(0.25, 0.25, 0.04, 0, 0.02, 0, 10), color: 0x1d2a21 },
+    // Bands of the slatted casing.
+    { geometry: cyl(0.275, 0.27, 0.05, 0, 0.75, 0, 10), color: 0x3a5d45 },
+    { geometry: cyl(0.255, 0.25, 0.05, 0, 0.25, 0, 10), color: 0x3a5d45 },
   ]);
 }
 
+/** Park bench: cast-iron ends, three seat slats and two back slats. */
 function bench(): THREE.BufferGeometry {
   const wood = 0x7a5532;
-  const metal = 0x2b2d30;
-  return assemble([
-    { geometry: box(1.7, 0.07, 0.46, 0, 0.46, 0.02), color: wood },
-    { geometry: box(1.7, 0.4, 0.06, 0, 0.75, -0.2), color: wood },
-    { geometry: box(0.06, 0.46, 0.46, -0.75, 0.23, 0), color: metal },
-    { geometry: box(0.06, 0.46, 0.46, 0.75, 0.23, 0), color: metal },
-  ]);
+  const iron = 0x25272a;
+  const parts: Part[] = [];
+  for (const z of [-0.13, 0.02, 0.17])
+    parts.push({ geometry: box(1.75, 0.04, 0.12, 0, 0.45, z), color: wood });
+  for (const y of [0.64, 0.82]) {
+    parts.push({ geometry: box(1.75, 0.11, 0.035, 0, y, -0.24), color: wood });
+  }
+  for (const x of [-0.78, 0.78]) {
+    parts.push(
+      { geometry: box(0.05, 0.43, 0.06, x, 0.215, 0.17), color: iron },
+      { geometry: box(0.05, 0.86, 0.06, x, 0.43, -0.23), color: iron },
+      { geometry: box(0.05, 0.05, 0.46, x, 0.42, -0.02), color: iron },
+      { geometry: box(0.05, 0.04, 0.34, x, 0.62, 0.0), color: iron },
+    );
+  }
+  return assemble(parts);
 }
 
 function trafficLight(): THREE.BufferGeometry {
-  return assemble([
-    { geometry: cyl(0.09, 0.11, 3.4, 0, 1.7, 0), color: POLE },
+  const parts: Part[] = [
+    { geometry: cyl(0.2, 0.22, 0.12, 0, 0.06, 0, 10), color: 0x2b2e31 },
+    { geometry: cyl(0.08, 0.1, 3.4, 0, 1.7, 0, 12), color: POLE },
     { geometry: box(0.36, 1.0, 0.28, 0, 3.0, 0.12), color: 0x1e2124 },
+    // Backplate with a pale border, as real signals have.
+    { geometry: box(0.62, 1.24, 0.03, 0, 3.0, -0.035), color: 0x15171a },
+    { geometry: box(0.66, 0.03, 0.031, 0, 3.62, -0.035), color: 0xd8d2b8 },
+    { geometry: box(0.66, 0.03, 0.031, 0, 2.38, -0.035), color: 0xd8d2b8 },
     { geometry: cylAt(0.11, 0.04, Math.PI / 2, 0, 0, 3.32, 0.27), color: 0x441010 },
     { geometry: cylAt(0.11, 0.04, Math.PI / 2, 0, 0, 3.0, 0.27), color: 0x443010 },
     // Unlit lenses: the live aspect is drawn over them by the traffic signal view.
     { geometry: cylAt(0.11, 0.04, Math.PI / 2, 0, 0, 2.68, 0.27), color: 0x103c18 },
-  ]);
+  ];
+  // Visors over each lens.
+  for (const y of [3.32, 3.0, 2.68]) {
+    parts.push({
+      geometry: new THREE.CylinderGeometry(0.135, 0.135, 0.2, 10, 1, true, -Math.PI / 2, Math.PI)
+        .rotateX(Math.PI / 2)
+        .translate(0, y + 0.01, 0.37),
+      color: 0x1a1c1f,
+    });
+  }
+  return assemble(parts);
 }
 
-function tree(variant: number): THREE.BufferGeometry {
-  const bark = 0x4a3726;
-  if (variant === 1) {
-    return assemble([
-      { geometry: cyl(0.14, 0.2, 2.2, 0, 1.1, 0), color: bark, sway: 0.3 },
-      { geometry: new THREE.ConeGeometry(2.0, 4.2, 9).translate(0, 4.0, 0), color: 0x2a4d2c, sway: 1 },
-      { geometry: new THREE.ConeGeometry(1.5, 3.2, 9).translate(0, 5.8, 0), color: 0x2f5531, sway: 1 },
-    ]);
-  }
-  const canopy = variant === 2 ? 1.7 : 2.5;
+function tree(variant: number, near: boolean): THREE.BufferGeometry {
+  const t = buildTree(variant, near);
   return assemble([
-    { geometry: cyl(0.15, 0.22, 3.2, 0, 1.6, 0), color: bark, sway: 0.3 },
-    {
-      geometry: new THREE.IcosahedronGeometry(canopy, 1).translate(0, 3.0 + canopy, 0),
-      color: variant === 2 ? 0x4b7a34 : 0x3d6b2f,
-      sway: 1,
-    },
-    {
-      geometry: new THREE.IcosahedronGeometry(canopy * 0.7, 1).translate(canopy * 0.45, 2.6 + canopy, 0.3),
-      color: 0x467536,
-      sway: 1,
-    },
+    { geometry: t.wood, color: variant === 1 ? 0x4a3a2c : 0x51402f, sway: 0.3 },
+    { geometry: t.leaves, color: 0xffffff, sway: 1, shaded: true },
   ]);
 }
 
@@ -202,6 +247,11 @@ export function propGeometryKey(type: PropType, variant: number): string {
   return type === 'tree' ? `tree${variant % 3}` : type;
 }
 
+/** Library key of a prop's cheap distant version (only some props have one). */
+export function farGeometryKey(key: string): string {
+  return `${key}:far`;
+}
+
 export function buildPropLibrary(): Map<string, THREE.BufferGeometry> {
   return new Map<string, THREE.BufferGeometry>([
     ['lamp', lamp()],
@@ -209,9 +259,12 @@ export function buildPropLibrary(): Map<string, THREE.BufferGeometry> {
     ['bin', bin()],
     ['bench', bench()],
     ['trafficLight', trafficLight()],
-    ['tree0', tree(0)],
-    ['tree1', tree(1)],
-    ['tree2', tree(2)],
+    ['tree0', tree(0, true)],
+    ['tree1', tree(1, true)],
+    ['tree2', tree(2, true)],
+    [farGeometryKey('tree0'), tree(0, false)],
+    [farGeometryKey('tree1'), tree(1, false)],
+    [farGeometryKey('tree2'), tree(2, false)],
     ['billboard', billboardFrame()],
     ['acUnit', acUnit()],
     ['waterTank', waterTank()],
@@ -260,7 +313,7 @@ export function createPropMaterial(shared: SharedMaterialUniforms): THREE.MeshSt
     shader.uniforms['uNight'] = shared.uNight;
     shader.uniforms['uTime'] = shared.uTime;
     shader.uniforms['uWind'] = shared.uWind;
-    shader.uniforms['uWet'] = shared.uWet;
+    bindWeatherUniforms(shader.uniforms, shared);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -269,12 +322,26 @@ attribute float aEmissive;
 attribute float aSway;
 uniform float uTime;
 uniform vec2 uWind;
-varying float vEmissive;`,
+varying float vEmissive;
+varying float vSway;
+varying vec3 vPropWorld;`,
+      )
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+{
+  vec4 hcW = vec4(transformed, 1.0);
+  #ifdef USE_BATCHING
+    hcW = batchingMatrix * hcW;
+  #endif
+  vPropWorld = (modelMatrix * hcW).xyz;
+}`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
 vEmissive = aEmissive;
+vSway = aSway;
 if (aSway > 0.0) {
   #ifdef USE_BATCHING
     mat3 hcRot = mat3(batchingMatrix);
@@ -293,19 +360,38 @@ if (aSway > 0.0) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uNight;\nuniform float uWet;\nvarying float vEmissive;',
+        `#include <common>
+uniform float uNight;
+varying float vEmissive;
+varying float vSway;
+varying vec3 vPropWorld;
+${GLSL_NOISE}
+${GLSL_WEATHER}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.3, uWet * 0.6);',
+        '#include <roughnessmap_fragment>\nif (vSway > 0.5) roughnessFactor = 0.88;\nroughnessFactor = mix(roughnessFactor, 0.3, uWet * 0.6);',
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\nif (vSway > 0.2) metalnessFactor = 0.0;',
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 float hcGlow = vEmissive > 1.5 ? 1.6 : vEmissive * uNight * 3.0;
 totalEmissiveRadiance += diffuseColor.rgb * hcGlow;`,
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `#include <aomap_fragment>
+// Street lamps (the baked lamp map) light what stands under them at night.
+if (uNight > 0.001) {
+  float hcUp = clamp(dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) * 0.5 + 0.55, 0.15, 1.0);
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * ${LAMP_GLSL_COLOR} * hc_lamp(vPropWorld.xz) * uNight * 1.3 * hcUp;
+}`,
       );
   };
-  material.customProgramCacheKey = () => 'hc-prop-v2';
+  material.customProgramCacheKey = () => 'hc-prop-v4';
   return material;
 }

@@ -130,8 +130,8 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     ),
   );
 
-  const groundMaterial = createGroundMaterial(shared);
-  const buildingMaterial = createBuildingMaterial(shared);
+  const groundMaterial = createGroundMaterial(shared, gfx.settings.surfaceDetail);
+  const buildingMaterial = createBuildingMaterial(shared, gfx.settings.surfaceDetail);
   const propMaterial = createPropMaterial(shared);
 
   // ---- workers & landmarks -------------------------------------------------------------------
@@ -272,6 +272,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   environment.attachVehicles(vehicleWorld.manager);
   // People are lit by the street lamps at night like everything else.
   linkCharacterMaterial(vehicleWorld.npcs.material, shared);
+  vehicleWorld.materials.link(shared);
   // People and vehicles stop casting shadows with distance (each caster is a draw per cascade);
   // people switch to their far mesh.
   vehicleWorld.manager.shadowViewer = camera;
@@ -280,6 +281,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     vehicleWorld.manager.shadowCastDistance = gfx.settings.shadowDistance * SHADOW_RANGE.vehicles;
     vehicleWorld.npcs.shadowCastDistance = gfx.settings.shadowDistance * SHADOW_RANGE.people;
     vehicleWorld.npcs.detailDistance = gfx.settings.characterDetail;
+    vehicleWorld.manager.detailDistance = gfx.settings.vehicleDetail;
   };
   applyShadowRanges();
   engine.bus.on('settings:qualityChanged', applyShadowRanges);
@@ -552,9 +554,28 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
 
   commands.register({
     name: 'goto',
-    usage: `goto <${Object.keys(CITY_VIEWPOINTS).join('|')}>`,
-    help: 'Fly the camera to a named viewpoint',
+    usage: `goto <${Object.keys(CITY_VIEWPOINTS).join('|')}> | goto <x> <y|+above ground> <z> [yawDeg] [pitchDeg]`,
+    help: 'Fly the camera to a named viewpoint or a position',
     run: (args) => {
+      if (args.length >= 3) {
+        if (engine.commands.has('fly') && !engine.flyCamera.enabled) engine.commands.execute('fly on');
+        const deg = Math.PI / 180;
+        const x = numberArg(args, 0, 'x');
+        const z = numberArg(args, 2, 'z');
+        // "+h" = h metres above the terrain.
+        const yArg = args[1] ?? '';
+        const y = yArg.startsWith('+')
+          ? model.terrain.heightAt(x, z) + Number(yArg.slice(1))
+          : numberArg(args, 1, 'y');
+        engine.flyCamera.setPose(
+          x,
+          y,
+          z,
+          numberArg(args, 3, 'yaw', 0) * deg,
+          numberArg(args, 4, 'pitch', 0) * deg,
+        );
+        return 'Camera placed.';
+      }
       const name = (args[0] ?? '') as keyof typeof CITY_VIEWPOINTS;
       const view = CITY_VIEWPOINTS[name];
       if (!view) throw new CommandError(`Unknown place. Options: ${Object.keys(CITY_VIEWPOINTS).join(', ')}`);

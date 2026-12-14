@@ -12,13 +12,9 @@ import type { RenderSystem } from '../../ecs/scheduler';
 import { PARTICLES, ParticleSystem } from '../../rendering/particles/particle-system';
 import type { QualitySettings } from '../../rendering/quality';
 import { VehicleHud, type VehicleHudState } from '../../ui/hud/vehicle-hud';
-import {
-  createBurntMaterial,
-  createGlassMaterial,
-  createPaintMaterial,
-} from '../../vehicles/body/vehicle-materials';
+import { createVehicleMaterials, type VehicleMaterials } from '../../vehicles/body/vehicle-materials';
 import { buildVehicleModel, vehicleModelCacheSize } from '../../vehicles/body/vehicle-mesh';
-import { VehicleView, type VehicleMaterials } from '../../vehicles/body/vehicle-view';
+import { VehicleView } from '../../vehicles/body/vehicle-view';
 import { VehicleDamage } from '../../vehicles/damage/vehicle-damage';
 import { ParkedVehicles } from '../../vehicles/parked/parked-vehicles';
 import { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
@@ -28,10 +24,11 @@ import { VehicleManager, type VehicleInstance } from '../../vehicles/vehicle-man
 import type { ParkingSpot } from '../../world/gen/parking';
 import type { Engine } from '../engine';
 import type { PlayerHandle } from './player-setup';
-import * as THREE from 'three';
 
 export interface VehicleWorld {
   readonly manager: VehicleManager;
+  /** Shared vehicle materials (link them to the scene's weather and lamp uniforms). */
+  readonly materials: VehicleMaterials;
   readonly npcs: NpcManager;
   readonly damage: VehicleDamage;
   readonly parked: ParkedVehicles;
@@ -54,13 +51,7 @@ export function setupVehicles(
 ): VehicleWorld {
   const { gfx, physics, world, scheduler, bus, rngs, params } = engine;
   const clips = buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION);
-  const materials = {
-    paint: createPaintMaterial(),
-    glass: createGlassMaterial(),
-    crackedGlass: createGlassMaterial(true),
-    burnt: createBurntMaterial(),
-    hidden: new THREE.MeshBasicMaterial({ visible: false }),
-  };
+  const materials = createVehicleMaterials();
   const manager = new VehicleManager(physics, world, gfx.scene, materials, water);
   const npcs = new NpcManager(physics, water, world, gfx.scene, clips, createCharacterMaterial());
   const smoke = new ParticleSystem(1600, false, 'smoke');
@@ -111,12 +102,12 @@ export function setupVehicles(
     () =>
       `vehicles ${manager.vehicles.length} (parked ${parked.parkedCount})  npcs ${npcs.npcs.length}  models ${vehicleModelCacheSize()}  particles ${smoke.alive + glow.alive}  explosions ${damage.explosions}`,
   );
-  return { manager, npcs, damage, parked, smoke, glow };
+  return { manager, materials, npcs, damage, parked, smoke, glow };
 }
 
 /**
- * Compiles every vehicle/particle shader variant up front (paint, glass, cracked glass, burnt,
- * lights, skinning, both particle blends) so the first parked car or explosion does not stall a
+ * Compiles every vehicle/particle shader variant up front (paint, see-through and far glass,
+ * cracked glass, burnt, lights, skinning, both particle blends) so the first parked car or explosion does not stall a
  * frame on shader compilation. A shader warm-up: returns the clean-up.
  */
 function warmUpShaders(
@@ -128,14 +119,12 @@ function warmUpShaders(
   const { gfx } = engine;
   const def = ALL_VEHICLES.find((d) => d.kind === 'car');
   if (!def) return () => undefined;
-  const model = buildVehicleModel(def, def.colours[0]);
-  const views = [
-    new VehicleView(model, def, materials),
-    new VehicleView(model, def, materials),
-    new VehicleView(model, def, materials),
-  ];
-  views[1]?.setGlass('cracked');
-  views[2]?.setBurnt();
+  const model = buildVehicleModel(def);
+  const views = [0, 1, 2, 3].map((i) => new VehicleView(model, def, materials, def.colours[0], i));
+  views[0].setDetail(true);
+  views[2].setDetail(true);
+  views[2].setGlass('cracked');
+  views[3].setBurnt();
   const at = gfx.camera.position;
   views.forEach((v, i) => {
     v.root.position.set(at.x + i * 6, at.y, at.z - 12);
@@ -287,6 +276,20 @@ export function setupDriving(
     },
   });
   commands.register({
+    name: 'clearcars',
+    usage: 'clearcars',
+    help: 'Remove every spawned (free) vehicle except the one you drive',
+    run: () => {
+      const doomed = vw.manager.vehicles.filter((v) => v.owner === 'free' && v !== controller.vehicle);
+      for (const v of doomed) {
+        if (v.occupant) vw.npcs.remove(v.occupant);
+        v.occupant = null;
+        vw.manager.remove(v);
+      }
+      return `Removed ${doomed.length} vehicle(s).`;
+    },
+  });
+  commands.register({
     name: 'fix',
     usage: 'fix [nearest]',
     help: 'Repair the current (or nearest) vehicle',
@@ -329,21 +332,34 @@ export function setupDriving(
   });
   commands.register({
     name: 'viewcar',
-    usage: 'viewcar [front|side|rear]',
-    help: 'Free camera at a three-quarter view of the nearest vehicle',
+    usage: 'viewcar [front|side|left|rear|top|<degrees>] [distance] [height]',
+    help: 'Free camera at a three-quarter (or given) view of the nearest vehicle',
     run: (args) => {
       const p = player.motor.position;
       const v = vw.manager.nearest(p.x, p.y, p.z, 80);
       if (!v) throw new CommandError('No vehicle nearby.');
-      const angle = args[0] === 'rear' ? Math.PI * 0.8 : args[0] === 'side' ? Math.PI / 2 : Math.PI * 0.22;
-      const r = v.def.length * 0.9 + 2.5;
+      const named: Record<string, number> = { front: 0.12, side: 0.5, left: -0.5, rear: 0.8, top: 0.3 };
+      const view = args[0] ?? '';
+      const angle =
+        view in named
+          ? Math.PI * (named[view] ?? 0)
+          : view !== ''
+            ? (numberArg(args, 0, 'view') * Math.PI) / 180
+            : Math.PI * 0.22;
+      const r = args[1] !== undefined ? numberArg(args, 1, 'distance') : v.def.length * 0.9 + 2.5;
+      const h =
+        args[2] !== undefined
+          ? numberArg(args, 2, 'height')
+          : view === 'top'
+            ? r * 0.9
+            : v.def.height * 0.9 + 0.6;
       const q = v.sim.body.rotation();
       const heading = Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
       const t = v.sim.body.translation();
       const cx = t.x + Math.sin(heading + angle) * r;
       const cz = t.z + Math.cos(heading + angle) * r;
       if (!handle.flying()) commands.execute('fly on');
-      engine.flyCamera.setPose(cx, t.y + v.def.height * 0.9 + 0.6, cz, 0, 0);
+      engine.flyCamera.setPose(cx, t.y + h, cz, 0, 0);
       engine.flyCamera.lookAt(t.x, t.y + v.def.height * 0.45, t.z);
       return `Viewing ${v.def.name}.`;
     },

@@ -89,6 +89,12 @@ export function placeProps(
   for (const junction of junctions)
     if (junction.signalized) placeTrafficLights(out, graph, junction, terrain, signalHeads);
   for (const building of buildings) placeRooftop(out, building, rngs.get(`roof:${building.district}`));
+  for (const building of buildings) {
+    const lot = lots[building.lot] as Lot | undefined;
+    if (building.style === 'house' && lot) {
+      placeYardTrees(out, building, lot, blocks[lot.block], rngs.get(`yard:${building.district}`), terrain);
+    }
+  }
   for (const lot of lots) {
     if (lot.use === 'yard') placeContainers(out, lot, rngs.get('containers'), terrain, city);
   }
@@ -274,6 +280,35 @@ function placeRooftop(out: PropSink, building: BuildingSpec, rng: Rng): void {
     rng.chance(0.35)
   ) {
     out.add('waterTank', box.center.x, y, box.center.z, rng.range(0, Math.PI), 0);
+  }
+}
+
+/**
+ * Garden trees around a house: up to three, clear of the house (3.5 m), the lot edge (1.5 m) and
+ * the street side of the block (5 m from the kerb, so front paths and the pavement stay open).
+ */
+function placeYardTrees(
+  out: PropSink,
+  building: BuildingSpec,
+  lot: Lot,
+  block: Block,
+  rng: Rng,
+  terrain: TerrainModel,
+): void {
+  const house = building.tiers[0].footprint;
+  const want = rng.int(1, 4);
+  const placed: Vec2[] = [];
+  const box = bounds(lot.polygon);
+  for (let attempt = 0; attempt < 10 && placed.length < want; attempt++) {
+    const p = { x: rng.range(box.minX, box.maxX), z: rng.range(box.minZ, box.maxZ) };
+    if (!pointInPolygon(p, lot.polygon) || distanceToPolygonEdge(p, lot.polygon) < 1.5) continue;
+    if (pointInPolygon(p, house) || distanceToPolygonEdge(p, house) < 3.5) continue;
+    if (distanceToPolygonEdge(p, block.curb) < 5) continue;
+    if (placed.some((q) => distance(p, q) < 5)) continue;
+    placed.push(p);
+    // Gardens favour the broadleaf kinds.
+    const variant = rng.chance(0.25) ? 1 : rng.chance(0.5) ? 0 : 2;
+    out.add('tree', p.x, terrain.heightAt(p.x, p.z), p.z, rng.range(0, Math.PI * 2), variant);
   }
 }
 

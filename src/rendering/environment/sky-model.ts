@@ -123,6 +123,8 @@ const KEYS: readonly Key[] = [
 ];
 
 const MOONLIGHT = new THREE.Color(0x9fb4ff);
+/** Daylight bounced around the streets (linear, luminance ≈ 1). */
+const BOUNCE = new THREE.Color(1.04, 0.99, 0.93);
 const GROUND_DAY = new THREE.Color(0x6b6255);
 const GROUND_NIGHT = new THREE.Color(0x0c0d10);
 const FLASH = new THREE.Color(0.55, 0.6, 0.8);
@@ -202,10 +204,14 @@ export function evaluateSky(input: SkyInput, out: SkyState): SkyState {
   out.hemiSky.copy(out.zenith).lerp(out.horizon, 0.45);
   const skyL = Math.max(1e-4, luminance(out.hemiSky));
   out.hemiSky.multiplyScalar(1 / skyL);
+  // By day most of a street's ambient light is bounced off sunlit facades and paving, not the
+  // deep blue of the open sky: keep only a cool tint.
+  out.hemiSky.lerp(BOUNCE, 0.55 * day);
   out.hemiGround.copy(out.ground).multiplyScalar(1 / Math.max(1e-4, luminance(out.ground)));
   out.hemiGround.lerp(WHITE, 0.2);
-  out.hemiIntensity = (0.5 * day + 0.05) * (1 + 0.55 * clouds * day) * (1 - 0.45 * dim) + 0.35 * moonI + 0.04;
-  out.envIntensity = 0.3 + 0.3 * day;
+  out.hemiIntensity =
+    (0.58 * day + 0.05) * (1 + 0.55 * clouds * day) * (1 - 0.45 * dim) + 0.35 * moonI + 0.04;
+  out.envIntensity = 0.3 + 0.18 * day;
 
   // Fog follows the horizon, thicker in rain and ground fog.
   out.fogColor.copy(out.horizon).lerp(out.zenith, 0.15);

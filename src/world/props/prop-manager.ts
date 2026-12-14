@@ -9,7 +9,7 @@ import type { PhysicsWorld } from '../../physics/physics-world';
 import { RigidBodyRef } from '../../physics/rigid-body-sync';
 import { RenderObject } from '../../rendering/render-sync';
 import type { PropSpec } from '../gen/types';
-import { CONTAINER_COLORS, PROP_PHYSICS, propGeometryKey } from './prop-library';
+import { CONTAINER_COLORS, farGeometryKey, PROP_PHYSICS, propGeometryKey } from './prop-library';
 
 const MAX_DEBRIS = 40;
 /**
@@ -18,6 +18,8 @@ const MAX_DEBRIS = 40;
  */
 const MAX_SHOWN = 8192;
 const DEBRIS_LIFETIME = 45;
+/** Share of the prop distance within which props draw their detailed version. */
+const DETAIL_SHARE = 0.35;
 
 interface Debris {
   entity: Entity;
@@ -37,6 +39,8 @@ export class PropManager {
   private readonly instanceOf: Int32Array;
   /** Batch geometry of each prop (−1: no geometry). */
   private readonly geometryOf: Int32Array;
+  /** Batch geometry of its distant version (same as `geometryOf` when it has none). */
+  private readonly farGeometryOf: Int32Array;
   private readonly capacity: number;
   /**
    * Knocked-loose debris draws with its own copy of the props material: sharing the batch's would
@@ -94,9 +98,12 @@ export class PropManager {
     for (const [key, g] of library) geometryIds.set(key, this.mesh.addGeometry(g));
     this.instanceOf = new Int32Array(props.length).fill(-1);
     this.geometryOf = new Int32Array(props.length).fill(-1);
+    this.farGeometryOf = new Int32Array(props.length).fill(-1);
     this.knocked = new Uint8Array(props.length);
     props.forEach((p, i) => {
-      this.geometryOf[i] = geometryIds.get(propGeometryKey(p.type, p.variant)) ?? -1;
+      const key = propGeometryKey(p.type, p.variant);
+      this.geometryOf[i] = geometryIds.get(key) ?? -1;
+      this.farGeometryOf[i] = geometryIds.get(farGeometryKey(key)) ?? this.geometryOf[i];
     });
     // The colour texture exists from the start (it is part of the batch's shader variant).
     if (geometryIds.size > 0) {
@@ -134,21 +141,31 @@ export class PropManager {
     return () => this.scene.remove(mesh);
   }
 
-  /** Shows props within `radius` of (x, z) (cranes farther); removes the rest from the batch. */
+  /**
+   * Shows props within `radius` of (x, z) (cranes farther); removes the rest from the batch.
+   * Props with a distant version (trees) use it beyond `DETAIL_SHARE` of the radius.
+   */
   updateVisibility(x: number, z: number, radius: number): void {
     const r2 = radius * radius;
+    const detail2 = r2 * DETAIL_SHARE * DETAIL_SHARE;
     // Leaving props first, so their batch slots are free for the ones coming into range.
     for (let i = 0; i < this.props.length; i++) {
-      if (this.instanceOf[i] < 0 || this.inRange(i, x, z, r2)) continue;
-      this.mesh.deleteInstance(this.instanceOf[i]);
-      this.instanceOf[i] = -1;
+      const instance = this.instanceOf[i];
+      if (instance < 0) continue;
+      if (!this.inRange(i, x, z, r2)) {
+        this.mesh.deleteInstance(instance);
+        this.instanceOf[i] = -1;
+      } else if (this.farGeometryOf[i] !== this.geometryOf[i]) {
+        const want = this.detailFor(i, x, z, detail2);
+        if (this.mesh.getGeometryIdAt(instance) !== want) this.mesh.setGeometryIdAt(instance, want);
+      }
     }
     for (let i = 0; i < this.props.length; i++) {
       if (this.instanceOf[i] >= 0) continue;
-      const geometryId = this.geometryOf[i];
-      if (geometryId < 0 || this.mesh.instanceCount >= this.capacity || !this.inRange(i, x, z, r2)) continue;
+      if (this.geometryOf[i] < 0 || this.mesh.instanceCount >= this.capacity || !this.inRange(i, x, z, r2))
+        continue;
       const p = this.props[i];
-      const instance = this.mesh.addInstance(geometryId);
+      const instance = this.mesh.addInstance(this.detailFor(i, x, z, detail2));
       this.instanceOf[i] = instance;
       this.mesh.setMatrixAt(instance, this.propMatrix(p));
       this.color.setHex(
@@ -157,6 +174,17 @@ export class PropManager {
       this.mesh.setColorAt(instance, this.color);
     }
     this.visibleCount = this.mesh.instanceCount;
+    // three computes a batch's bounds once and never again; stale bounds around the old camera
+    // position culled the whole batch (every lamp, tree and hydrant) when that area left the view.
+    this.mesh.computeBoundingBox();
+    this.mesh.computeBoundingSphere();
+  }
+
+  private detailFor(i: number, x: number, z: number, detail2: number): number {
+    const p = this.props[i];
+    const dx = p.x - x;
+    const dz = p.z - z;
+    return dx * dx + dz * dz < detail2 ? this.geometryOf[i] : this.farGeometryOf[i];
   }
 
   private inRange(i: number, x: number, z: number, r2: number): boolean {

@@ -3,32 +3,40 @@ import { skipUnchangedBones } from '../../rendering/lazy-skeleton';
 import { SHADOW_PROXY_LAYER } from '../../rendering/shadow-layers';
 import type { WheelState } from '../sim/raycast-vehicle';
 import type { VehicleDef } from '../vehicle-def';
-import { createLightMaterial, type LightUniforms } from './vehicle-materials';
+import {
+  createLightMaterial,
+  type LightUniforms,
+  type VehicleMaterials,
+  type VehiclePaint,
+} from './vehicle-materials';
 import type { VehicleModel } from './vehicle-mesh';
 
-/** Shared materials for every vehicle view (paint, glass, cracked glass, burnt). */
-export interface VehicleMaterials {
-  paint: THREE.Material;
-  glass: THREE.Material;
-  crackedGlass: THREE.Material;
-  burnt: THREE.Material;
-  hidden: THREE.Material;
-}
+export type { VehicleMaterials } from './vehicle-materials';
 
 export type GlassState = 'intact' | 'cracked' | 'shattered';
 
 const DOOR_OPEN = 1.15;
-const tmpQ = new THREE.Quaternion();
+/** Steering-wheel turns per road-wheel angle (visual). */
+const STEERING_RATIO = 7;
 const steerQ = new THREE.Quaternion();
 const Y = new THREE.Vector3(0, 1, 0);
 const X = new THREE.Vector3(1, 0, 0);
 
+/** Deterministic 0..1 from an integer seed and a channel (no Math.random). */
+function hash01(seed: number, channel: number): number {
+  let h = (seed * 0x9e3779b1 + channel * 0x85ebca77) | 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
 /**
  * The visible vehicle: one skinned mesh (paint / glass / lights groups) whose bones carry the
- * hinged doors, wheels (spin, steer, suspension travel) and a bike's fork. Lights are driven by
- * per-vehicle uniforms; bikes lean visually about the tire contact line. The shadow comes from a
- * proxy on the same skeleton and geometry with a single material: one draw per shadow cascade
- * instead of three (lights that cast shadows must enable SHADOW_PROXY_LAYER).
+ * hinged doors, wheel hubs (steer, suspension travel, brakes) with spinning wheels, the steering
+ * wheel and a bike's fork. Two levels of detail share the skeleton: near (interior, brakes,
+ * see-through glass) and far (coarse shell, opaque glass); the shadow always comes from the far
+ * geometry on a single-material proxy (one draw per cascade). The paint material is the
+ * vehicle's own (colour, metal flake, grime); lights are driven by per-vehicle uniforms.
  */
 export class VehicleView {
   readonly root = new THREE.Group();
@@ -37,24 +45,37 @@ export class VehicleView {
   readonly bones: THREE.Bone[];
   readonly lights: LightUniforms;
   readonly lightMaterial: THREE.Material;
+  /** Near paint (two-sided: the inside of the shell shows through the glass). */
+  readonly paint: VehiclePaint;
+  /** Far paint: the same uniforms, front faces only. */
+  readonly farPaint: VehiclePaint;
   glass: GlassState = 'intact';
   burnt = false;
+  /** Showing the detailed mesh. */
+  near = false;
   /** Current and target opening of each door (0 = shut, 1 = open). */
   readonly doorOpen: number[];
   readonly doorTarget: number[];
   private readonly rest: THREE.Vector3[];
   private blink = 0;
+  private nearGeometry: THREE.BufferGeometry;
   private geometryOwned = false;
 
   constructor(
     readonly model: VehicleModel,
     readonly def: VehicleDef,
     private readonly materials: VehicleMaterials,
+    colour: number = def.colours[0],
+    seed = 0,
   ) {
     const light = createLightMaterial();
     this.lights = light.uniforms;
     this.lightMaterial = light.material;
-    this.mesh = new THREE.SkinnedMesh(model.geometry, [materials.paint, materials.glass, light.material]);
+    this.paint = materials.createPaint(colour);
+    this.farPaint = materials.createPaint(colour, this.paint);
+    this.styleFinish(seed);
+    this.nearGeometry = model.geometry;
+    this.mesh = new THREE.SkinnedMesh(model.farGeometry, [this.farPaint, materials.farGlass, light.material]);
     this.mesh.name = `vehicle:${def.id}`;
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = true;
@@ -82,7 +103,7 @@ export class VehicleView {
     this.root.add(this.mesh);
     // Attached binding cancels the proxy's own transform, so it skins exactly like the mesh; it
     // follows the mesh (root + lean) only for culling.
-    this.shadowCaster = new THREE.SkinnedMesh(model.geometry, materials.paint);
+    this.shadowCaster = new THREE.SkinnedMesh(model.farGeometry, materials.paint);
     this.shadowCaster.name = `vehicleShadow:${def.id}`;
     this.shadowCaster.layers.set(SHADOW_PROXY_LAYER);
     this.shadowCaster.castShadow = true;
@@ -104,33 +125,58 @@ export class VehicleView {
     this.shadowCaster.rotation.z = -lean;
   }
 
+  /** Near (interior, see-through glass) or far (coarse shell) geometry. */
+  setDetail(near: boolean): void {
+    if (near === this.near) return;
+    this.near = near;
+    this.mesh.geometry = near ? this.nearGeometry : this.model.farGeometry;
+    if (this.burnt) return;
+    this.setMaterial(0, near ? this.paint : this.farPaint);
+    this.applyGlass();
+  }
+
   /** Wheels follow the simulation: spin, steering, suspension travel; detached wheels vanish. */
   updateWheels(wheels: readonly WheelState[]): void {
     const model = this.model;
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
-      const boneIndex = model.wheelBones[i];
-      if (boneIndex === undefined) continue;
-      const bone = this.bones[boneIndex];
-      const rest = this.rest[boneIndex];
+      const spinIndex = model.wheelBones[i];
+      if (spinIndex === undefined) continue;
+      const spin = this.bones[spinIndex];
+      const hubIndex = model.hubBones[i] ?? -1;
+      const carrier = hubIndex >= 0 ? this.bones[hubIndex] : spin;
       if (w.detached) {
-        bone.scale.setScalar(0.0001);
+        carrier.scale.setScalar(0.0001);
         continue;
       }
+      carrier.scale.setScalar(1);
+      // A flat tyre: the wheel sits a little smaller on its rim.
+      spin.scale.setScalar(w.flat ? 0.86 : 1);
       const forkBone = model.forkBone;
       if (forkBone >= 0 && i === 0) {
         // Bike: the fork steers; the wheel just spins (and travels) inside it.
+        const rest = this.rest[spinIndex];
         this.bones[forkBone].quaternion.setFromAxisAngle(Y, w.steer);
-        bone.position.set(rest.x, rest.y + (w.hy - w.suspensionLength - this.def.wheelRadius) * 0.6, rest.z);
-        bone.quaternion.setFromAxisAngle(X, w.rotation);
+        spin.position.set(rest.x, rest.y + (w.hy - w.suspensionLength - this.def.wheelRadius) * 0.6, rest.z);
+        spin.quaternion.setFromAxisAngle(X, w.rotation);
         continue;
       }
-      bone.position.set(rest.x, w.hy - w.suspensionLength, rest.z);
-      // A flat tyre: the wheel sits a little smaller on its rim.
-      bone.scale.setScalar(w.flat ? 0.86 : 1);
+      if (hubIndex >= 0) {
+        // The hub (brake disc, caliper) steers and travels; only the wheel spins.
+        const rest = this.rest[hubIndex];
+        carrier.position.set(rest.x, w.hy - w.suspensionLength, rest.z);
+        carrier.quaternion.setFromAxisAngle(Y, w.steer);
+        spin.quaternion.setFromAxisAngle(X, w.rotation);
+        continue;
+      }
+      const rest = this.rest[spinIndex];
+      spin.position.set(rest.x, w.hy - w.suspensionLength, rest.z);
       steerQ.setFromAxisAngle(Y, w.steer);
-      tmpQ.setFromAxisAngle(X, w.rotation);
-      bone.quaternion.multiplyQuaternions(steerQ, tmpQ);
+      spin.quaternion.setFromAxisAngle(X, w.rotation).premultiply(steerQ);
+    }
+    const steering = model.steering;
+    if (steering && wheels.length > 0) {
+      this.bones[steering.bone].quaternion.setFromAxisAngle(steering.axis, wheels[0].steer * STEERING_RATIO);
     }
   }
 
@@ -174,8 +220,7 @@ export class VehicleView {
   setGlass(state: GlassState): void {
     if (this.burnt) return;
     this.glass = state;
-    const m = this.materials;
-    this.setMaterial(1, state === 'intact' ? m.glass : state === 'cracked' ? m.crackedGlass : m.hidden);
+    this.applyGlass();
   }
 
   /** Wreck: burnt paint, no glass, dark lights. */
@@ -187,22 +232,24 @@ export class VehicleView {
     this.setMaterial(2, m.burnt);
   }
 
-  /** Copy-on-write geometry (dents) — shared model geometry is cloned on first deformation. */
+  /** Copy-on-write detailed geometry (dents) — the shared model geometry is cloned on first use. */
   ownGeometry(): THREE.BufferGeometry {
     if (!this.geometryOwned) {
-      this.mesh.geometry = this.mesh.geometry.clone();
-      this.shadowCaster.geometry = this.mesh.geometry;
+      this.nearGeometry = this.model.geometry.clone();
       this.geometryOwned = true;
+      if (this.near) this.mesh.geometry = this.nearGeometry;
     }
-    return this.mesh.geometry;
+    return this.nearGeometry;
   }
 
-  /** New paint (Fresh Coat): swaps in the shared geometry of the new colour; dents are gone. */
-  repaint(geometry: THREE.BufferGeometry): void {
-    if (this.geometryOwned) this.mesh.geometry.dispose();
+  /** New paint (Fresh Coat): the colour changes and the dents are gone. */
+  repaint(colour: number): void {
+    this.paint.paintUniforms.uPaint.value.setHex(colour, THREE.SRGBColorSpace);
+    this.paint.paintUniforms.uDirt.value *= 0.3;
+    if (this.geometryOwned) this.nearGeometry.dispose();
     this.geometryOwned = false;
-    this.mesh.geometry = geometry;
-    this.shadowCaster.geometry = geometry;
+    this.nearGeometry = this.model.geometry;
+    if (this.near) this.mesh.geometry = this.nearGeometry;
     if (!this.burnt) this.setGlass('intact');
   }
 
@@ -213,7 +260,25 @@ export class VehicleView {
   dispose(): void {
     this.root.removeFromParent();
     this.lightMaterial.dispose();
-    if (this.geometryOwned) this.mesh.geometry.dispose();
+    this.paint.dispose();
+    this.farPaint.dispose();
+    if (this.geometryOwned) this.nearGeometry.dispose();
+  }
+
+  /** Metal flake and road grime vary per vehicle (work and service vehicles are kept clean). */
+  private styleFinish(seed: number): void {
+    const u = this.paint.paintUniforms;
+    u.uPaintMetal.value = hash01(seed, 1) < 0.55 ? 0.45 + 0.4 * hash01(seed, 2) : 0.04;
+    const service = this.def.lightBar;
+    const dirt = hash01(seed, 3);
+    u.uDirt.value = service ? 0.06 + 0.12 * dirt : 0.05 + 0.55 * dirt * dirt;
+  }
+
+  private applyGlass(): void {
+    const m = this.materials;
+    const state = this.glass;
+    const intact = this.near ? m.glass : m.farGlass;
+    this.setMaterial(1, state === 'intact' ? intact : state === 'cracked' ? m.crackedGlass : m.hidden);
   }
 
   private setMaterial(index: number, material: THREE.Material): void {

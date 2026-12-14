@@ -14,7 +14,7 @@ import { PhysicsWorld } from '../physics/physics-world';
 import { loadRapier, type Rapier } from '../physics/rapier';
 import { ParticleSystem } from '../rendering/particles/particle-system';
 import type { ParkingSpot } from '../world/gen/parking';
-import { createBurntMaterial, createGlassMaterial, createPaintMaterial } from './body/vehicle-materials';
+import { createVehicleMaterials } from './body/vehicle-materials';
 import { DAMAGE, VehicleDamage } from './damage/vehicle-damage';
 import { ParkedVehicles } from './parked/parked-vehicles';
 import type { VehicleDef } from './vehicle-def';
@@ -48,19 +48,7 @@ function setup(): {
   const world = new World(4096);
   const scene = new THREE.Scene();
   const water = { waterLevel: -20, isWater: () => false };
-  const manager = new VehicleManager(
-    physics,
-    world,
-    scene,
-    {
-      paint: createPaintMaterial(),
-      glass: createGlassMaterial(),
-      crackedGlass: createGlassMaterial(true),
-      burnt: createBurntMaterial(),
-      hidden: new THREE.MeshBasicMaterial({ visible: false }),
-    },
-    water,
-  );
+  const manager = new VehicleManager(physics, world, scene, createVehicleMaterials(), water);
   const bus = new EventBus<GameEvents>();
   const events: string[] = [];
   for (const type of ['vehicle:impact', 'vehicle:onFire', 'vehicle:exploded', 'vehicle:damaged'] as const) {

@@ -11,6 +11,7 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import type { QualitySettings } from '../quality';
+import { GradeEffect, type GradeLook } from './grade-effect';
 import { WetReflectionsEffect } from './wet-reflections-effect';
 
 /** Look of the post effects that the time of day and weather change. */
@@ -30,9 +31,18 @@ export const POST = {
   aoIntensity: 2.4,
 } as const;
 
+/** Colour grade after AgX: a touch warmer, more mid-tone contrast and colour, soft vignette. */
+export const GRADE: GradeLook = {
+  balance: new THREE.Color(1.03, 1.0, 0.94),
+  contrast: 0.32,
+  saturation: 1.14,
+  vignette: 0.24,
+};
+
 /**
  * Rendering after the scene: HDR (half float) → ambient occlusion (N8AO, half or full resolution)
- * → wet-ground reflections (High) → bloom from bright emissives → AgX tone mapping → SMAA. The
+ * → wet-ground reflections (High) → bloom from bright emissives → AgX tone mapping → colour
+ * grade (same pass) → SMAA. The
  * renderer itself no longer tone maps; `renderer.toneMappingExposure` still sets the exposure.
  */
 export class PostPipeline {
@@ -143,7 +153,7 @@ export class PostPipeline {
       });
       effects.push(this.bloom);
     }
-    effects.push(new ToneMappingEffect({ mode: ToneMappingMode.AGX }));
+    effects.push(new ToneMappingEffect({ mode: ToneMappingMode.AGX }), new GradeEffect(GRADE));
     this.tonePass = new EffectPass(this.camera, ...effects);
     this.composer.addPass(this.tonePass);
     if (q.smaa) {

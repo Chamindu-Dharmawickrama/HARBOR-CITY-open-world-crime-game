@@ -466,6 +466,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - The police helicopter is AI-only; the player can't fly.
 - Swimming is on the surface only.
 - There are no interiors: shops and safehouses are doors on the sidewalk that open a menu (the game pauses inside); other buildings are solid.
+- The rooms seen through windows are an interior-mapping effect in the facade shader: one box room per window cell with a few layouts per building type (office, home, shop, lobby), no people or moving objects; Low leaves them out (with road cracks, patches and manholes).
 - Buildings can't be destroyed; props can be knocked over.
 - Vehicle deformation is visual only; the collider stays convex.
 - Ragdoll shoulders and hips use spherical joints with damping instead of cone limits.
@@ -520,7 +521,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - AI drivers in missions ignore traffic lights and never overtake: they brake for whatever is ahead, so they queue behind traffic waiting at a red light, and standing in front of an escorted vehicle stops it.
 - Mission vehicles and people near the edge of the physics ring (about 150 m away on Low, 210 m on Medium) pause until you come closer, and they appear only inside it; a car you chase or escort keeps driving as long as you keep up.
 - Rain falls everywhere near the camera, also under bridges and in the tunnel (splashes do land on roofs and bridges, not under them). Wet streets darken and turn glossy; cars and people do not look wet.
-- Street lamp light is baked at load: a knocked-down lamp still lights the ground. Lamps light the ground, low walls and people, not cars.
+- Street lamp light is baked at load: a knocked-down lamp still lights the ground. Lamps light the ground, low walls, people and street furniture, not cars.
 - Trees sway in the wind but their shadows do not; props have no wind besides trees.
 - Headlight pools are flat quads at road level: they are cut off at kerbs and do not light walls, cars or people. Only running vehicles near the camera (120 m) cast beams; brake and tail lights glow without lighting anything.
 - Lightning is a sky and ambient flash with no bolt geometry; its thunder rolls in after the flash (near or far by the strike's distance).

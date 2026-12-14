@@ -93,6 +93,19 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Generated in Web Workers and streamed in 128 m chunks, with near/mid/far detail rings and occlusion culling. A
   whole frame on the Medium preset takes about 160–290 draw calls: the city, traffic, people, shadows and
   post-processing all included.
+- Facades are shaded in detail without textures. Windows are set back in the wall, so their reveals shift as you
+  walk past, and behind every pane there is a room with a back wall, a floor, a ceiling with its lights and a piece of
+  furniture, seen in true perspective. Windows have frames, mullions, sills and stone lintels, and many have blinds or
+  curtains. Each building style has its own wall: brick laid course by course, precast concrete panels, painted
+  render, corrugated metal and clapboard siding. Streaks run down below the sills and grime collects near the
+  ground. Street level has shopfronts with sign fascias, glazed office lobbies, roller shutters on warehouses and
+  front doors on houses. Glass towers reflect the sky pane by pane.
+- Roads have worn markings, darker oil lines down each lane, polished wheel tracks, repair patches, crack networks
+  and manhole covers. Sidewalks are weathered concrete slabs with stains and the odd broken slab. Yards are cracked
+  hardstanding, and lawns have dry patches and worn earth.
+- Trees are built from lumpy leaf clusters on real branches, with tiered conifers among them, and gardens in
+  Linden Heights have their own trees. Lamps, benches, bins, hydrants and traffic lights are modelled in detail, and
+  at night the street lamps light the trees and furniture under them.
 
 ### On foot
 - Walk, sprint (with stamina), crouch, jump, climb ledges and swim. Falls cause damage. When you die the
@@ -124,6 +137,12 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 ### Vehicles
 - 13 road vehicles (compact, sedan, taxi, sports, muscle, pickup, van, bus, motorbike, police, ambulance, SWAT truck,
   armoured truck) and 2 boats.
+- Every car is modelled in code: a lofted body with shoulder lines and wheel arches, a glasshouse shaped around the
+  seats, wrap-around headlamps with projectors and daytime running lights, tail lamps, grilles, mirrors, wipers,
+  number plates, and a full cabin (seats, dashboard, steering wheel that turns with the wheels) behind tinted glass
+  you can see through. Wheels have rims, tyres and brake discs; the front wheels steer and every wheel rides its
+  suspension. Paint has a clear coat and metal flake, and each car carries its own share of road grime. Cars far
+  away switch to a lighter model.
 - Custom raycast vehicle physics: a tire model with combined slip, torque curves, clutch, an automatic gearbox (manual
   is optional), limited-slip differential, ABS, traction control and aerodynamic drag. Boats float on buoyancy
   springs.
@@ -248,11 +267,13 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   clear, overcast, rain, storm (with lightning) and fog. Clouds drift with the wind.
 - Rain falls around the camera, tilted by the wind, with splashes on the ground. Streets soak in about a minute, grow
   puddles with rain rings and dry out over a few minutes; wet surfaces darken and turn glossy.
-- Cascaded sun shadows, ambient occlusion (Medium and High), bloom, AgX tone mapping and SMAA anti-aliasing. On High,
-  wet roads reflect the street in screen space.
-- At night, windows light up (warm and cool, about a quarter of them), shop signs glow, street lamps throw pools of
-  light on the pavement, and cars drive with headlight beams that show more in rain and fog. Under clouds the night
-  sky glows orange with the city's light.
+- Cascaded sun shadows, ambient occlusion (Medium and High), bloom, AgX tone mapping with a light colour grade, and
+  SMAA anti-aliasing. On High, wet roads reflect the street in screen space. Daylight in the streets is mostly light
+  bounced off sunlit walls and paving, so shade is cool but not blue.
+- At night, rooms light up behind about a quarter of the windows (offices in neutral or cool white, homes warm, a few
+  lit by a television), shopfronts stay lit, shop signs glow, street lamps throw pools of light on the pavement, and
+  cars drive with headlight beams that show more in rain and fog. Under clouds the night sky glows orange with the
+  city's light.
 - Height fog that is thickest near the water and in bad weather; in thick fog the sky disappears too.
 - `?time=HH:MM` and `?weather=<kind>` start the game at a given hour and hold a weather; `time` and `weather` do the
   same from the console.
@@ -572,6 +593,23 @@ the M12 build in the street walk on the Radeon 780M at Medium, under the same ba
 64–65 fps, 0.6–0.8 ms more CPU per frame (0.4 ms of it animating everyone) and 26–30k more triangles. People cast their
 shadows with their light mesh, which keeps the triangle cost down.
 
+**Cars and city update (after M12):** detailed car bodies with cabins, facades with recessed windows and rooms behind
+them, worn roads, new trees and street furniture. Measured against the previous build, the two builds taking turns
+twice, on the Radeon 780M at Medium under the same background load:
+
+- Street walk: 57.8 and 58.3 fps against 61.9 and 62.5 fps (about 7 % slower), 14.9–15.2 ms CPU per frame against
+  14.1 ms, about 405k triangles against 310k, 187–190 draw calls in both. This was measured before the last trim of
+  the distant car model.
+- Rush-hour traffic: 51.2 and 57.6 fps against 57.2 and 60.2 fps (4–10 % slower; the machine drifted between the
+  rounds), 16.4–18.1 ms CPU per frame against 15.7–16.2 ms, about 430k triangles against 345k, 206–218 draw calls in
+  both.
+
+Part of the extra triangles comes from a fix: the old build left street props undrawn over large parts of the city,
+because their batch's bounds were computed once and never updated. Cars within 30 m (Medium) use the detailed model
+of about 11k triangles; beyond that they use a model of about 2k triangles, which also casts the car's shadow. On Low,
+the rooms behind the windows, the road cracks, the patches and the manholes are left out. Under this background load the
+street walk now averages 17.2 ms per frame on Medium, just over the 16.6 ms budget (16.0–16.2 ms before).
+
 **Loading and memory:** the city loads in about 5 s on the test laptop, 1.4 s of it compiling shaders. Every shader and
 HUD style is compiled during loading, and no benchmark compiled a shader while recording. The tab uses 550–640 MB;
 the browser's GPU process adds about 700–940 MB on the Radeon (shared system memory) and about 330 MB on the RTX 3050.
@@ -657,7 +695,7 @@ results summarised above.
 
 ## Project status
 
-_Last updated: 14 December 2026._ **Complete.** The game was built in 13 milestones, each closed by the full quality
+_Last updated: 15 December 2026._ **Complete.** The game was built in 13 milestones, each closed by the full quality
 gate (typecheck, lint, unit and integration tests, and end-to-end tests on a production build). The checklist the
 finished game was verified against is the Definition of Done in [PLAN.md §9](PLAN.md#9-definition-of-done-verified-at-m12).
 
@@ -677,8 +715,9 @@ finished game was verified against is the Definition of Done in [PLAN.md §9](PL
 | M11 | Missions 4–10 and side activities | ✅ Done | Missions 4–10 (stealth, getaway, boat chase, sniper roof, rooftop fight, ambush, finale), sneak takedowns, Fare Game, Rush Delivery, Night Watch, three street races against AI, Mayhem, Export Board, 50 Stashes that unlock weapons |
 | M12 | Optimisation, polish, final playtest | ✅ Done | Profile-driven optimisation (street level: a sixth to a third less main-thread time, a quarter fewer draw calls), no more shader or drawing-pipeline stalls in play, story-complete ending, scripted playthrough of the story in the engine, Definition-of-Done checklist |
 | + | People: bodies and motion (after M12) | ✅ Done | Anatomical bodies with sculpted heads and layered clothes, walking and running synthesised from foot paths, a personal motion style for everyone, idle weight shifts and arm habits, no more shaking while standing or walking, character lab |
+| + | Cars and city look (after M12) | ✅ Done | Cars modelled in detail (lofted bodies, wrap-around lamps, full cabins, steering front wheels, clear-coat paint) with a light distant model; facades with recessed windows and rooms behind them, brick, panels, siding and weathering; worn roads with cracks, patches and manholes; new trees and street furniture; bounce light and a colour grade |
 
-**Tests:** 817 unit and physics integration tests and 69 Playwright end-to-end tests. Every story mission and every
+**Tests:** 830 unit and physics integration tests and 69 Playwright end-to-end tests. Every story mission and every
 side activity is played through headless on each test run, including a retry from every checkpoint. A scripted
 playthrough in the real engine passed nine of the ten missions with no console errors; the tenth, Wheelman, needs a
 real drive with the crew aboard, which the script's skips cannot give, and its headless play-through passes.
@@ -694,15 +733,16 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
   street level and about 14 ms in a heat-5 police chase on the Radeon 780M, above the 10 ms target. Physics runs on
   the main thread.
 - Rain falls under bridges and in the tunnel too, and cars and people do not look wet. Street lamp light is baked at
-  load (a knocked-down lamp still lights the ground) and lights only the ground and low walls; headlight pools lie
-  flat on the road. Lightning is a flash without a bolt.
+  load (a knocked-down lamp still lights the ground) and lights only the ground, low walls and street furniture;
+  headlight pools lie flat on the road. Lightning is a flash without a bolt.
 - Sun shadows reach 110 m (Low), 200 m (Medium) or 320 m (High) from the camera, in two cascades on every preset;
   people cast them within about a third of that distance and vehicles within half (Medium: 60 m and 100 m).
   A car's shadow is cast by its whole body, windows included, so a car with shattered glass still casts a solid
   shadow. Ambient occlusion is not masked behind glass, water or rain, so a dark corner can show faintly through a
   window.
 - Buildings are solid and cannot be destroyed. There are no interiors: shops and safehouses are doors that open a
-  menu, and the stairs or lift up to a mission roof are a cut.
+  menu, and the stairs or lift up to a mission roof are a cut. The rooms seen through windows are painted by the
+  facade shader (one room per window, a few layouts per building type) and are left out on Low.
 - Combat AI has no navmesh: fighters plan around obstacles near them and stay on their own level (no ladders or
   jumps). Gangs and the police fight only the player, not each other.
 - You cannot shoot from a vehicle, and tyres cannot be shot out (spike strips burst them).

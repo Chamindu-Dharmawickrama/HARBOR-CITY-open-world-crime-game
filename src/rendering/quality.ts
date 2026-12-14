@@ -36,6 +36,13 @@ export interface QualitySettings {
   readonly maxTraffic: number;
   /** People within this distance of the camera draw their detailed mesh, metres. */
   readonly characterDetail: number;
+  /** Vehicles within this distance of the camera draw their detailed mesh (interior, brakes), metres. */
+  readonly vehicleDetail: number;
+  /**
+   * Fine surface shading: rooms behind windows, crack networks, road patches and manholes (the
+   * costliest parts of the facade and ground shaders).
+   */
+  readonly surfaceDetail: boolean;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityPresetName, QualitySettings>> = {
@@ -58,6 +65,8 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetName, QualitySettings
     maxPedestrians: 24,
     maxTraffic: 16,
     characterDetail: 16,
+    vehicleDetail: 20,
+    surfaceDetail: false,
   },
   medium: {
     name: 'medium',
@@ -78,6 +87,8 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetName, QualitySettings
     maxPedestrians: 48,
     maxTraffic: 30,
     characterDetail: 24,
+    vehicleDetail: 30,
+    surfaceDetail: true,
   },
   high: {
     name: 'high',
@@ -98,6 +109,8 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetName, QualitySettings
     maxPedestrians: 80,
     maxTraffic: 45,
     characterDetail: 34,
+    vehicleDetail: 42,
+    surfaceDetail: true,
   },
 };
 
@@ -131,5 +144,6 @@ export function scaleQuality(
     drawDistance: Math.round(base.drawDistance * viewDistance),
     propDistance: Math.round(base.propDistance * viewDistance),
     characterDetail: Math.round(base.characterDetail * viewDistance),
+    vehicleDetail: Math.round(base.vehicleDetail * viewDistance),
   };
 }

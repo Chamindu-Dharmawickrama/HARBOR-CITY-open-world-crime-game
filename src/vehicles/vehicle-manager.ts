@@ -95,6 +95,8 @@ export class VehicleManager {
   /** Vehicles farther than this from `shadowViewer` (the camera) cast no shadow (a draw per cascade). */
   shadowViewer: THREE.Object3D | null = null;
   shadowCastDistance = Infinity;
+  /** Vehicles within this of `shadowViewer` show their detailed mesh (interior, brakes, glass). */
+  detailDistance = 45;
   readonly listeners: {
     spawned: ((v: VehicleInstance) => void)[];
     removed: ((v: VehicleInstance) => void)[];
@@ -128,7 +130,7 @@ export class VehicleManager {
         : new RaycastVehicle(this.physics, def, x, y, z, yaw);
     sim.engineOn = options.engineOn ?? false;
     if (!sim.engineOn) parkedControls(sim.controls);
-    const view = new VehicleView(buildVehicleModel(def, colour), def, this.materials);
+    const view = new VehicleView(buildVehicleModel(def), def, this.materials, colour, this.nextId);
     this.scene.add(view.root);
     const entity = this.world.create();
     this.world.add(entity, Transform);
@@ -196,7 +198,7 @@ export class VehicleManager {
   /** Repaints a vehicle (and knocks the dents out). */
   repaint(v: VehicleInstance, colour: number): void {
     if (v.wrecked) return;
-    v.view.repaint(buildVehicleModel(v.def, colour).geometry);
+    v.view.repaint(colour);
     v.colour = colour;
   }
 
@@ -284,12 +286,17 @@ export class VehicleManager {
         if (beams) this.headlights!.begin();
         const shadowViewer = this.shadowViewer;
         const shadowR2 = this.shadowCastDistance * this.shadowCastDistance;
+        // 10 % hysteresis so a vehicle at the edge does not flicker between levels.
+        const nearIn2 = (this.detailDistance * 0.95) ** 2;
+        const nearOut2 = (this.detailDistance * 1.05) ** 2;
         for (const v of this.vehicles) {
           interpolatePose(this.transforms, v.entity, ctx.alpha, pose);
           v.view.setTransform(pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw);
-          if (shadowViewer)
-            v.view.shadowCaster.castShadow =
-              (pose.x - shadowViewer.position.x) ** 2 + (pose.z - shadowViewer.position.z) ** 2 < shadowR2;
+          if (shadowViewer) {
+            const d2 = (pose.x - shadowViewer.position.x) ** 2 + (pose.z - shadowViewer.position.z) ** 2;
+            v.view.shadowCaster.castShadow = d2 < shadowR2;
+            v.view.setDetail(d2 < (v.view.near ? nearOut2 : nearIn2));
+          } else v.view.setDetail(true);
           if (v.sim instanceof RaycastVehicle) {
             v.view.updateWheels(v.sim.wheels);
             if (v.def.kind === 'bike') v.view.setLean(v.sim.lean);
