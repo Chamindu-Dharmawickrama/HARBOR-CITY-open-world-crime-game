@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { damp } from '../../core/math';
+import { SHADOW_PROXY_LAYER } from '../../rendering/shadow-layers';
 import { solveTwoBoneIK } from '../anim/ik';
 import type { Pose } from '../anim/pose';
 import type { CharacterRig } from './character-mesh';
-import { ankleHeight, BONE_COUNT, BONE_INDEX, type BodyParams } from './skeleton-def';
+import { ankleHeight, BONE_COUNT, BONE_INDEX, REFERENCE_HEIGHT, type BodyParams } from './skeleton-def';
 
 /** Ground height lookup for foot placement (implemented with physics ray casts by the caller). */
 export interface GroundQuery {
@@ -34,6 +35,8 @@ export class CharacterView {
   private readonly bones: readonly THREE.Bone[];
   private readonly rest: readonly THREE.Vector3[];
   private readonly ankleHeight: number;
+  /** Body height relative to the reference skeleton (animation cadence and pelvis offsets). */
+  readonly scale: number;
   private hipsDrop = 0;
   private readonly footOffset = new Float64Array(2);
   private yaw = 0;
@@ -45,10 +48,42 @@ export class CharacterView {
     this.bones = rig.bones;
     this.rest = rig.rest;
     this.ankleHeight = ankleHeight(body);
-    this.root.add(rig.mesh);
+    this.scale = body.height / REFERENCE_HEIGHT;
+    this.root.add(rig.mesh, rig.far);
     // Generous bounds: poses (lying down, swimming) reach well outside the bind pose.
     const s = body.height / 1.8;
     rig.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8 * s, 0), 1.9 * s);
+    rig.far.boundingSphere = rig.mesh.boundingSphere.clone();
+    rig.mesh.castShadow = false;
+    rig.far.visible = true;
+    rig.far.layers.set(rig.mesh.visible ? SHADOW_PROXY_LAYER : 0);
+  }
+
+  /** Facing yaw (rad) of the last transform. */
+  get heading(): number {
+    return this.yaw;
+  }
+
+  /** Near (detailed) or far mesh. */
+  get near(): boolean {
+    return this.rig.mesh.visible;
+  }
+
+  /**
+   * Shows the near or the far mesh (far while the near one is not built yet). The far mesh always
+   * casts the shadow: while the near mesh is shown it stays on the shadow-proxy layer (a quarter
+   * of the triangles in every cascade; the gap between the two surfaces is well inside the
+   * shadow's normal bias, so the near body does not self-shadow).
+   */
+  setDetail(near: boolean): void {
+    if (!this.rig.nearBuilt) near = false;
+    if (this.rig.mesh.visible === near) return;
+    this.rig.mesh.visible = near;
+    this.rig.far.layers.set(near ? SHADOW_PROXY_LAYER : 0);
+  }
+
+  setCastShadow(cast: boolean): void {
+    this.rig.far.castShadow = cast;
   }
 
   setTransform(x: number, y: number, z: number, yaw: number): void {

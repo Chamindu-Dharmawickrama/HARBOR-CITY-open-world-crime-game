@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { wrapAngle } from '../../core/math';
+import { Rng } from '../../core/rng';
 import type { Entity } from '../../ecs/entity';
 import type { FixedSystem, RenderContext, RenderSystem } from '../../ecs/scheduler';
 import {
@@ -13,6 +15,7 @@ import type { World } from '../../ecs/world';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import { Animator, emptyAnimatorInput, type AimStyle, type CarryStyle } from '../anim/animator';
 import type { ClipLibrary } from '../anim/clip';
+import { motionStyleFor } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
 import {
   CharacterMotor,
@@ -23,7 +26,7 @@ import {
 import type { SeatOverride } from '../player/player-systems';
 import { Ragdoll } from '../ragdoll/ragdoll';
 import type { CharacterAppearance } from '../rig/appearance';
-import { buildCharacter } from '../rig/character-mesh';
+import { buildCharacter, buildNearDetail, disposeCharacter } from '../rig/character-mesh';
 import { CharacterView } from '../rig/character-view';
 import { BONE_INDEX } from '../rig/skeleton-def';
 
@@ -101,6 +104,12 @@ export class NpcCharacter {
   private readonly input = emptyAnimatorInput();
   private animCounter = 0;
   private animDt = 0;
+  // Glances at someone nearby (the player): head yaw, seconds left looking, until the next chance.
+  private headYaw = 0;
+  private gazeHold = 0;
+  private gazeWait = 0;
+  private readonly curiosity: number;
+  private readonly gazeRng: Rng;
   private groundY = 0;
   private readonly pelvis = { x: 0, y: 0, z: 0 };
 
@@ -114,13 +123,23 @@ export class NpcCharacter {
     x: number,
     y: number,
     z: number,
+    lazyNear = false,
   ) {
     this.motor = new CharacterMotor(physics, env, x, y, z);
-    this.view = new CharacterView(buildCharacter(appearance, material), appearance.body);
-    this.animator = new Animator(clips);
+    this.view = new CharacterView(buildCharacter(appearance, material, { lazyNear }), appearance.body);
+    const style = motionStyleFor(appearance);
+    this.animator = new Animator(clips, { scale: this.view.scale, style });
+    this.curiosity = style.curiosity;
+    this.gazeRng = new Rng(`gaze:${Math.round(style.seed * 0xffffffff)}`);
+    this.gazeWait = this.gazeRng.range(1, 6);
     this.entity = world.create();
     world.add(this.entity, Transform);
     teleport(world.soa(Transform), this.entity, x, y, z);
+  }
+
+  /** Head turned toward someone (a glance), rad; 0 = looking ahead. */
+  get gazeYaw(): number {
+    return this.headYaw;
   }
 
   get alive(): boolean {
@@ -346,9 +365,42 @@ export class NpcCharacter {
     input.carry = seat ? 'none' : aim.carry;
     input.aimPitch = aim.pitch;
     input.handsUp = aim.handsUp && !seat;
+    input.heading = this.view.heading;
+    input.lookYaw = this.headYaw;
     this.animator.update(input, this.animDt, this.pose);
     this.animDt = 0;
     this.view.applyPose(this.pose);
+  }
+
+  /**
+   * Now and then a calm NPC glances at someone close by in front of it (the player): the head
+   * turns for a second or three, then back. `target` null = nobody to look at.
+   */
+  updateGaze(dt: number, target: { x: number; z: number } | null): void {
+    let want = 0;
+    const calm = (this.state === 'idle' || this.state === 'walk') && !this.seat && !this.aim.aiming;
+    if (target && calm) {
+      const p = this.view.root.position;
+      const dx = target.x - p.x;
+      const dz = target.z - p.z;
+      const d2 = dx * dx + dz * dz;
+      // Body yaw 0 faces +Z; the head turns left (+) toward +X.
+      const rel = wrapAngle(Math.atan2(dx, dz) - this.view.heading);
+      const inView = d2 < GAZE_RANGE * GAZE_RANGE && d2 > 0.25 && Math.abs(rel) < 1.9;
+      if (this.gazeHold > 0) {
+        this.gazeHold -= dt;
+        if (inView) want = Math.max(-1.1, Math.min(1.1, rel));
+        else this.gazeHold = 0;
+      } else {
+        this.gazeWait -= dt;
+        if (this.gazeWait <= 0) {
+          this.gazeWait = this.gazeRng.range(3, 10);
+          if (inView && this.gazeRng.chance(0.25 + 0.6 * this.curiosity))
+            this.gazeHold = this.gazeRng.range(1.2, 3.5);
+        }
+      }
+    } else this.gazeHold = 0;
+    this.headYaw += (want - this.headYaw) * Math.min(1, dt * 4);
   }
 
   /** A heavy non-lethal hit rocks an NPC on its own feet back along (dx, dz) for a moment. */
@@ -375,6 +427,8 @@ export class NpcCharacter {
 
 const local = new THREE.Vector3();
 const quat = new THREE.Quaternion();
+/** NPCs glance at the player within this distance (m). */
+const GAZE_RANGE = 8;
 
 /** Owns NPCs: steps and renders them, removes the ones that wandered off, budgets ragdolls. */
 export class NpcManager {
@@ -392,6 +446,15 @@ export class NpcManager {
    */
   shadowViewer: THREE.Object3D | null = null;
   shadowCastDistance = Infinity;
+  /** Beyond this distance from `shadowViewer` NPCs draw their far (simplified) mesh. */
+  detailDistance = 24;
+  /** Someone NPCs glance at when close (the player), or null. */
+  attention: { x: number; z: number } | null = null;
+  /**
+   * NPCs spawned beyond `detailDistance` build their near mesh only when they first come within
+   * it, at most this many per frame (a near build takes a few milliseconds).
+   */
+  nearBuildsPerFrame = 1;
   private readonly transforms: TransformStore;
   private readonly ragdolls: NpcCharacter[] = [];
 
@@ -401,7 +464,8 @@ export class NpcManager {
     private readonly world: World,
     private readonly scene: THREE.Scene,
     private readonly clips: ClipLibrary,
-    private readonly material: THREE.Material,
+    /** Shared by every NPC (the scene links it to the city's lamp and weather uniforms). */
+    readonly material: THREE.Material,
   ) {
     this.transforms = world.soa(Transform);
   }
@@ -415,6 +479,11 @@ export class NpcManager {
   }
 
   spawn(appearance: CharacterAppearance, x: number, y: number, z: number): NpcCharacter {
+    const viewer = this.shadowViewer;
+    const lazy =
+      viewer !== null &&
+      (x - viewer.position.x) ** 2 + (y - viewer.position.y) ** 2 + (z - viewer.position.z) ** 2 >
+        this.detailDistance * this.detailDistance;
     const npc = new NpcCharacter(
       this.physics,
       this.env,
@@ -425,6 +494,7 @@ export class NpcManager {
       x,
       y,
       z,
+      lazy,
     );
     this.scene.add(npc.view.root);
     this.npcs.push(npc);
@@ -442,6 +512,7 @@ export class NpcManager {
     npc.ragdoll = null;
     for (const listener of this.listeners.removed) listener(npc);
     npc.view.root.removeFromParent();
+    disposeCharacter(npc.view.rig);
     npc.motor.dispose();
     this.world.destroyDeferred(npc.entity);
   }
@@ -501,11 +572,22 @@ export class NpcManager {
         const viewer = this.shadowViewer;
         if (!viewer) return;
         const r2 = this.shadowCastDistance * this.shadowCastDistance;
+        const near2 = this.detailDistance * this.detailDistance;
         const vx = viewer.position.x;
+        const vy = viewer.position.y;
         const vz = viewer.position.z;
+        let builds = this.nearBuildsPerFrame;
         for (const npc of this.npcs) {
           const p = npc.view.root.position;
-          npc.view.rig.mesh.castShadow = (p.x - vx) ** 2 + (p.z - vz) ** 2 < r2;
+          const d2 = (p.x - vx) ** 2 + (p.z - vz) ** 2;
+          npc.view.setCastShadow(d2 < r2);
+          const near = d2 + (p.y - vy) ** 2 < near2;
+          if (near && !npc.view.rig.nearBuilt && builds > 0) {
+            builds--;
+            buildNearDetail(npc.view.rig);
+          }
+          npc.view.setDetail(near);
+          npc.updateGaze(ctx.frameSeconds, near ? this.attention : null);
         }
       },
     };

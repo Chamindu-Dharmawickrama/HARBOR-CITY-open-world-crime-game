@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildClipLibrary } from '../../characters/anim/clip';
+import { buildClipLibrary } from '../../characters/anim/clip-library';
 import { NpcManager, type NpcCharacter } from '../../characters/npc/npc-character';
 import { randomAppearance } from '../../characters/rig/appearance';
 import { createCharacterMaterial } from '../../characters/rig/character-mesh';
@@ -8,7 +8,7 @@ import { CombatWorld } from '../../combat/combat-world';
 import { emptyShotRequest } from '../../combat/gunfire';
 import { NpcTarget } from '../../combat/target-adapters';
 import { emptyHit } from '../../combat/targets';
-import { ANIMATION_CLIPS } from '../../content/animations';
+import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { COMBAT_ARENA } from '../../content/combat-arena';
 import { ARENA_SQUAD, enemyById } from '../../content/enemies';
 import { weaponById } from '../../content/weapons';
@@ -42,7 +42,7 @@ function setup() {
     { waterLevel: -10, isWater: () => false },
     world,
     scene,
-    buildClipLibrary(ANIMATION_CLIPS),
+    buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION),
     createCharacterMaterial(),
   );
   const combat = new CombatWorld({

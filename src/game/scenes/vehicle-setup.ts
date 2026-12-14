@@ -1,9 +1,9 @@
-import { buildClipLibrary } from '../../characters/anim/clip';
+import { buildClipLibrary } from '../../characters/anim/clip-library';
 import { NpcManager } from '../../characters/npc/npc-character';
 import { createCameraCollision } from '../../characters/player/physics-queries';
 import { randomAppearance } from '../../characters/rig/appearance';
 import { createCharacterMaterial } from '../../characters/rig/character-mesh';
-import { ANIMATION_CLIPS } from '../../content/animations';
+import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { PARKING_RULES } from '../../content/parking';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import { describeBinding } from '../../core/input/bindings';
@@ -53,7 +53,7 @@ export function setupVehicles(
   centre: () => { x: number; z: number },
 ): VehicleWorld {
   const { gfx, physics, world, scheduler, bus, rngs, params } = engine;
-  const clips = buildClipLibrary(ANIMATION_CLIPS);
+  const clips = buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION);
   const materials = {
     paint: createPaintMaterial(),
     glass: createGlassMaterial(),

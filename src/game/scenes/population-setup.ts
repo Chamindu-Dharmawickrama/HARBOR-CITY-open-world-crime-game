@@ -276,6 +276,10 @@ export function setupPopulation(
       fleeing: (states['flee'] ?? 0) + (states['cower'] ?? 0) + (states['evade'] ?? 0),
       ragdolls: vw.npcs.activeRagdolls,
       knockedDown: vw.npcs.npcs.filter((n) => n.knockdowns > 0).length,
+      // Near meshes are built lazily within the detail distance; heads turn toward the player.
+      nearBuilt: vw.npcs.npcs.filter((n) => n.view.rig.nearBuilt).length,
+      nearShown: vw.npcs.npcs.filter((n) => n.view.near).length,
+      glancing: vw.npcs.npcs.filter((n) => Math.abs(n.gazeYaw) > 0.1).length,
       nearest: crowd.peds
         .map((p) => ({
           x: p.pos.x,

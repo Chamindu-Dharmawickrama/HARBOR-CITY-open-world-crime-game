@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Animator, REQUIRED_CLIPS } from '../characters/anim/animator';
-import { buildClipLibrary } from '../characters/anim/clip';
+import { buildClipLibrary } from '../characters/anim/clip-library';
 import { Pose } from '../characters/anim/pose';
 import { BONE_INDEX, type BoneName } from '../characters/rig/skeleton-def';
-import { ANIMATION_CLIPS } from './animations';
+import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from './animations';
 
 function angleX(pose: Pose, bone: BoneName): number {
   const [x, , , w] = pose.quat(bone);
@@ -11,7 +11,7 @@ function angleX(pose: Pose, bone: BoneName): number {
 }
 
 describe('animation content', () => {
-  const library = buildClipLibrary(ANIMATION_CLIPS);
+  const library = buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION);
 
   it('provides every clip the animator needs, with sane durations', () => {
     for (const name of REQUIRED_CLIPS) expect(library[name], name).toBeDefined();

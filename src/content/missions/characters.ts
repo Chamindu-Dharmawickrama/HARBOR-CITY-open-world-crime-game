@@ -24,7 +24,7 @@ export const STORY_CHARACTERS: readonly StoryCharacterDef[] = [
     name: 'Marla Voss',
     colour: '#e58c6b',
     look: {
-      body: { height: 1.7, build: 1.05 },
+      body: { height: 1.7, build: 1.05, form: 0.95 },
       skin: 0xe0ac84,
       hair: 0x8c8c8c,
       hairStyle: 'long',
@@ -88,7 +88,7 @@ export const STORY_CHARACTERS: readonly StoryCharacterDef[] = [
     name: 'Ruth Halloran',
     colour: '#8fb3e8',
     look: {
-      body: { height: 1.72, build: 1.0 },
+      body: { height: 1.72, build: 1.0, form: 0.95 },
       skin: 0xe6b893,
       hair: 0xb7a27a,
       hairStyle: 'long',
@@ -104,7 +104,7 @@ export const STORY_CHARACTERS: readonly StoryCharacterDef[] = [
     name: 'Vesna Kroll',
     colour: '#e05d5d',
     look: {
-      body: { height: 1.78, build: 1.08 },
+      body: { height: 1.78, build: 1.08, form: 0.95 },
       skin: 0xd7a07a,
       hair: 0x6b1e1e,
       hairStyle: 'short',

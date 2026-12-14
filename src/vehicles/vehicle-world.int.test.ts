@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildClipLibrary } from '../characters/anim/clip';
+import { buildClipLibrary } from '../characters/anim/clip-library';
 import { NpcManager } from '../characters/npc/npc-character';
 import { randomAppearance } from '../characters/rig/appearance';
 import { createCharacterMaterial } from '../characters/rig/character-mesh';
-import { ANIMATION_CLIPS } from '../content/animations';
+import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../content/animations';
 import { PARKING_RULES } from '../content/parking';
 import { ALL_VEHICLES } from '../content/vehicles';
 import { EventBus, type GameEvents } from '../core/events';
@@ -80,7 +80,7 @@ function setup(): {
     water,
     world,
     scene,
-    buildClipLibrary(ANIMATION_CLIPS),
+    buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION),
     createCharacterMaterial(),
   );
   const fixedVehicles = manager.createFixedSystem();

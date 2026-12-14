@@ -382,6 +382,8 @@ test.describe('M5 — combat', () => {
     // Heavy losses: two go down, the rest are badly hurt → they fall back (or give up).
     await command(page, 'hurtenemies 1000 2');
     await command(page, 'hurtenemies 70');
+    // Deaths are counted in the next fixed step; a retreat may already have happened earlier.
+    await waitTicks(page, 2);
     const after = await until<EnemiesProbe>(
       page,
       'enemies',

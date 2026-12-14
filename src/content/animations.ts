@@ -1,4 +1,7 @@
 import type { ClipDef, Key } from '../characters/anim/clip';
+import type { ProceduralMotion } from '../characters/anim/clip-library';
+import type { GaitSpec } from '../characters/anim/gait';
+import type { ArmPoseSpec, StanceSpec } from '../characters/anim/stance';
 
 /**
  * Hand-authored animation clips (degrees; see characters/rig/skeleton-def.ts for axis
@@ -47,231 +50,6 @@ function cycle(
     hips,
   };
 }
-
-const idle: ClipDef = {
-  name: 'idle',
-  duration: 3.2,
-  loop: true,
-  tracks: {
-    spine: [
-      [0, 1, 0, 0],
-      [0.5, 2, 0, 0],
-    ],
-    chest: [
-      [0, 1.5, 0, 0],
-      [0.5, 3.5, 0, 0],
-    ],
-    neck: [
-      [0, -2, 0, 0],
-      [0.5, -3, 0, 0],
-    ],
-    head: [
-      [0, 0, -3, 0],
-      [0.5, 1, 4, 0],
-    ],
-    upperArmL: [
-      [0, 2, 0, 6],
-      [0.5, 3, 0, 7],
-    ],
-    lowerArmL: [
-      [0, -8, 0, 0],
-      [0.5, -10, 0, 0],
-    ],
-    upperArmR: [
-      [0, 2, 0, -6],
-      [0.5, 3, 0, -7],
-    ],
-    lowerArmR: [
-      [0, -8, 0, 0],
-      [0.5, -10, 0, 0],
-    ],
-    upperLegL: [[0, -2, 0, 2]],
-    upperLegR: [[0, 2, 0, -2]],
-    lowerLegL: [[0, 3, 0, 0]],
-    lowerLegR: [[0, 3, 0, 0]],
-  },
-  hips: [
-    [0, 0, 0, 0],
-    [0.5, 0, -0.008, 0],
-  ],
-};
-
-const walk = cycle(
-  'walk',
-  1.05,
-  {
-    upper: [
-      [0, -24, 0, 0],
-      [0.25, -2, 0, 0],
-      [0.5, 21, 0, 0],
-      [0.75, -9, 0, 0],
-    ],
-    lower: [
-      [0, 4, 0, 0],
-      [0.12, 14, 0, 0],
-      [0.3, 5, 0, 0],
-      [0.5, 18, 0, 0],
-      [0.66, 58, 0, 0],
-      [0.85, 22, 0, 0],
-    ],
-    foot: [
-      [0, -14, 0, 0],
-      [0.12, 0, 0, 0],
-      [0.42, 6, 0, 0],
-      [0.55, 22, 0, 0],
-      [0.72, -4, 0, 0],
-    ],
-  },
-  {
-    upper: [
-      [0, 16, 0, 5],
-      [0.5, -16, 0, 5],
-    ],
-    lower: [
-      [0, -10, 0, 0],
-      [0.5, -24, 0, 0],
-    ],
-  },
-  {
-    spine: [
-      [0, 3, 3, 0],
-      [0.5, 3, -3, 0],
-    ],
-    chest: [
-      [0, 1, -5, 0],
-      [0.5, 1, 5, 0],
-    ],
-    head: [
-      [0, -2, 2, 0],
-      [0.5, -2, -2, 0],
-    ],
-  },
-  [
-    [0, 0, -0.03, 0],
-    [0.25, 0, 0.012, 0],
-    [0.5, 0, -0.03, 0],
-    [0.75, 0, 0.012, 0],
-  ],
-);
-
-const run = cycle(
-  'run',
-  0.68,
-  {
-    upper: [
-      [0, -30, 0, 0],
-      [0.15, -8, 0, 0],
-      [0.35, 26, 0, 0],
-      [0.6, 2, 0, 0],
-      [0.8, -46, 0, 0],
-    ],
-    lower: [
-      [0, 16, 0, 0],
-      [0.15, 32, 0, 0],
-      [0.35, 22, 0, 0],
-      [0.55, 105, 0, 0],
-      [0.8, 62, 0, 0],
-    ],
-    foot: [
-      [0, -10, 0, 0],
-      [0.18, 4, 0, 0],
-      [0.36, 30, 0, 0],
-      [0.6, 12, 0, 0],
-      [0.85, -16, 0, 0],
-    ],
-  },
-  {
-    upper: [
-      [0, 36, 0, 6],
-      [0.5, -46, 0, 8],
-    ],
-    lower: [
-      [0, -78, 0, 0],
-      [0.5, -102, 0, 0],
-    ],
-  },
-  {
-    spine: [
-      [0, 9, 5, 0],
-      [0.5, 9, -5, 0],
-    ],
-    chest: [
-      [0, 4, -9, 0],
-      [0.5, 4, 9, 0],
-    ],
-    neck: [[0, -8, 0, 0]],
-    head: [
-      [0, -4, 3, 0],
-      [0.5, -4, -3, 0],
-    ],
-  },
-  [
-    [0, 0, -0.035, 0],
-    [0.15, 0, -0.065, 0],
-    [0.38, 0, 0.025, 0],
-    [0.5, 0, -0.035, 0],
-    [0.65, 0, -0.065, 0],
-    [0.88, 0, 0.025, 0],
-  ],
-);
-
-const sprint = cycle(
-  'sprint',
-  0.56,
-  {
-    upper: [
-      [0, -38, 0, 0],
-      [0.15, -10, 0, 0],
-      [0.35, 34, 0, 0],
-      [0.6, 0, 0, 0],
-      [0.8, -62, 0, 0],
-    ],
-    lower: [
-      [0, 20, 0, 0],
-      [0.15, 38, 0, 0],
-      [0.35, 28, 0, 0],
-      [0.55, 118, 0, 0],
-      [0.8, 80, 0, 0],
-    ],
-    foot: [
-      [0, -8, 0, 0],
-      [0.18, 6, 0, 0],
-      [0.36, 38, 0, 0],
-      [0.6, 14, 0, 0],
-      [0.85, -18, 0, 0],
-    ],
-  },
-  {
-    upper: [
-      [0, 48, 0, 6],
-      [0.5, -64, 0, 8],
-    ],
-    lower: [
-      [0, -82, 0, 0],
-      [0.5, -108, 0, 0],
-    ],
-  },
-  {
-    spine: [
-      [0, 15, 6, 0],
-      [0.5, 15, -6, 0],
-    ],
-    chest: [
-      [0, 6, -11, 0],
-      [0.5, 6, 11, 0],
-    ],
-    neck: [[0, -14, 0, 0]],
-    head: [[0, -6, 0, 0]],
-  },
-  [
-    [0, 0, -0.045, 0],
-    [0.15, 0, -0.08, 0],
-    [0.38, 0, 0.035, 0],
-    [0.5, 0, -0.045, 0],
-    [0.65, 0, -0.08, 0],
-    [0.88, 0, 0.035, 0],
-  ],
-);
 
 const CROUCH_HIPS = -0.36;
 
@@ -1324,10 +1102,6 @@ export const ANIMATION_CLIPS: readonly ClipDef[] = [
   sitDrive,
   sitRide,
   sitPassenger,
-  idle,
-  walk,
-  run,
-  sprint,
   crouchIdle,
   crouchWalk,
   jump,
@@ -1358,3 +1132,200 @@ export const ANIMATION_CLIPS: readonly ClipDef[] = [
   recoil,
   handsUp,
 ];
+
+/**
+ * Locomotion cycles, synthesised from foot trajectories (characters/anim/gait.ts) for the
+ * reference 1.8 m body. Strides and stance fractions follow measured human gait: walking ≈ 118
+ * steps/min at 1.4 m/s with the foot down 60 % of the cycle, running with a flight phase.
+ */
+export const GAITS: readonly GaitSpec[] = [
+  {
+    name: 'walkSlow',
+    speed: 0.9,
+    stride: 1.12,
+    stance: 0.64,
+    pelvis: { drop: -0.008, bob: 0.012, high: 0.32, tilt: 2, yaw: 2.5, roll: 3, shift: 0.026 },
+    foot: {
+      contact: 12,
+      flat: 0.16,
+      heelRise: 0.52,
+      toeOff: 48,
+      reach: 0.25,
+      lift: 0.07,
+      liftAt: 0.32,
+      width: 0.11,
+      toeOut: 7,
+    },
+    trunk: { lean: 1, counter: 0.4, bounce: 0.4 },
+    arms: { swing: 8, mean: -3, elbow: 12, elbowSwing: 8, out: 6, lag: 0.05 },
+  },
+  {
+    name: 'walk',
+    speed: 1.4,
+    stride: 1.44,
+    stance: 0.61,
+    pelvis: { drop: -0.01, bob: 0.02, high: 0.3, tilt: 3, yaw: 4, roll: 4, shift: 0.022 },
+    foot: {
+      contact: 18,
+      flat: 0.17,
+      heelRise: 0.5,
+      toeOff: 58,
+      reach: 0.3,
+      lift: 0.09,
+      liftAt: 0.3,
+      width: 0.11,
+      toeOut: 6,
+    },
+    trunk: { lean: 2, counter: 0.5, bounce: 0.6 },
+    arms: { swing: 16, mean: -3, elbow: 14, elbowSwing: 14, out: 7, lag: 0.04 },
+  },
+  {
+    name: 'walkFast',
+    speed: 2.0,
+    stride: 1.72,
+    stance: 0.58,
+    pelvis: { drop: -0.014, bob: 0.024, high: 0.29, tilt: 4, yaw: 6, roll: 4.5, shift: 0.016 },
+    foot: {
+      contact: 22,
+      flat: 0.17,
+      heelRise: 0.48,
+      toeOff: 62,
+      reach: 0.34,
+      lift: 0.11,
+      liftAt: 0.3,
+      width: 0.1,
+      toeOut: 5,
+    },
+    trunk: { lean: 4, counter: 0.6, bounce: 0.8 },
+    arms: { swing: 26, mean: -2, elbow: 24, elbowSwing: 22, out: 8, lag: 0.04 },
+  },
+  {
+    name: 'jog',
+    speed: 3.0,
+    stride: 2.1,
+    stance: 0.38,
+    pelvis: { drop: -0.03, bob: 0.03, high: 0.44, tilt: 6, yaw: 5, roll: 4, shift: 0.01 },
+    foot: {
+      contact: 8,
+      flat: 0.22,
+      heelRise: 0.45,
+      toeOff: 46,
+      reach: 0.3,
+      lift: 0.22,
+      liftAt: 0.32,
+      width: 0.07,
+      toeOut: 4,
+    },
+    trunk: { lean: 6, counter: 0.6, bounce: 2 },
+    arms: { swing: 26, mean: 4, elbow: 78, elbowSwing: 14, out: 10, lag: 0.03 },
+  },
+  {
+    name: 'run',
+    speed: 4.6,
+    stride: 3.0,
+    stance: 0.3,
+    pelvis: { drop: -0.035, bob: 0.035, high: 0.42, tilt: 8, yaw: 6, roll: 4, shift: 0.008 },
+    foot: {
+      contact: 4,
+      flat: 0.25,
+      heelRise: 0.4,
+      toeOff: 55,
+      reach: 0.32,
+      lift: 0.34,
+      liftAt: 0.3,
+      width: 0.06,
+      toeOut: 3,
+    },
+    trunk: { lean: 8, counter: 0.7, bounce: 2.5 },
+    arms: { swing: 36, mean: 6, elbow: 86, elbowSwing: 16, out: 10, lag: 0.03 },
+  },
+  {
+    name: 'sprint',
+    speed: 7.2,
+    stride: 4.0,
+    stance: 0.22,
+    pelvis: { drop: -0.04, bob: 0.035, high: 0.39, tilt: 11, yaw: 7, roll: 3, shift: 0.006 },
+    foot: {
+      contact: -10,
+      flat: 0.25,
+      heelRise: 0.35,
+      toeOff: 60,
+      reach: 0.34,
+      lift: 0.45,
+      liftAt: 0.28,
+      width: 0.05,
+      toeOut: 2,
+    },
+    trunk: { lean: 14, counter: 0.7, bounce: 3 },
+    arms: { swing: 50, mean: 8, elbow: 92, elbowSwing: 14, out: 9, lag: 0.02 },
+  },
+];
+
+/**
+ * Standing stances (characters/anim/stance.ts): weight even or on one leg (contrapposto), with a
+ * slow postural sway. People shift between them while they wait; the loops differ in length so
+ * a crowd never sways in step.
+ */
+const STANCE_FEET = { width: 0.2, toeOut: 8, freeForward: 0.05, freeOut: 0.03, freeToeOut: 7 };
+const STANCE_PELVIS = { shift: 0.045, roll: 5, yaw: 5, tilt: 2, drop: -0.003 };
+const STANCE_ARMS = { out: 6, forward: 0, elbow: 9 };
+
+export const STANCES: readonly StanceSpec[] = [
+  {
+    name: 'idle',
+    duration: 7,
+    weight: 0,
+    feet: STANCE_FEET,
+    pelvis: STANCE_PELVIS,
+    sway: [0.009, 0.006],
+    trunk: { lean: 0.5, counter: 0.5 },
+    arms: STANCE_ARMS,
+  },
+  {
+    name: 'idleWeightL',
+    duration: 7.7,
+    weight: 1,
+    feet: STANCE_FEET,
+    pelvis: STANCE_PELVIS,
+    sway: [0.008, 0.004],
+    trunk: { lean: 0.5, counter: 0.5 },
+    arms: STANCE_ARMS,
+  },
+  {
+    name: 'idleWeightR',
+    duration: 6.6,
+    weight: -1,
+    feet: STANCE_FEET,
+    pelvis: STANCE_PELVIS,
+    sway: [0.008, 0.004],
+    trunk: { lean: 0.5, counter: 0.5 },
+    arms: STANCE_ARMS,
+  },
+];
+
+/** Idle arm habits (overlays on the stances), solved from wrist targets on the reference body. */
+export const ARM_POSES: readonly ArmPoseSpec[] = [
+  {
+    name: 'idleArmsPockets',
+    // Wrists at the pocket openings, the hands bent down into them (hidden in the hips).
+    left: { wrist: [0.158, 0.95, 0.058], pole: [0.7, 0, -1], hand: [55, 0, 0] },
+    right: { wrist: [-0.158, 0.95, 0.058], pole: [-0.7, 0, -1], hand: [55, 0, 0] },
+    clavicle: [0, 0, 0],
+  },
+  {
+    name: 'idleArmsBehind',
+    left: { wrist: [0.035, 1.0, -0.17], pole: [1, 0, -0.4], hand: [0, 0, 0] },
+    right: { wrist: [-0.045, 1.015, -0.155], pole: [-1, 0, -0.4], hand: [0, 0, 0] },
+    clavicle: [0, 5, 0],
+  },
+  {
+    name: 'idleArmsFolded',
+    // The left forearm over the right, each hand wrapping back around the other upper arm.
+    left: { wrist: [-0.06, 1.2, 0.17], pole: [0.4, -0.6, 0.5], hand: [0, 0, -45] },
+    right: { wrist: [0.06, 1.175, 0.15], pole: [-0.4, -0.6, 0.5], hand: [0, 0, 45] },
+    clavicle: [0, -5, 0],
+  },
+];
+
+/** Everything synthesised at load (gaits, stances, idle arm habits). */
+export const PROCEDURAL_MOTION: ProceduralMotion = { gaits: GAITS, stances: STANCES, armPoses: ARM_POSES };

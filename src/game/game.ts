@@ -1,5 +1,6 @@
 import { CITY } from '../content/city';
 import { createEngine } from './engine';
+import { setupCharacterLab } from './scenes/character-lab';
 import { setupCityScene } from './scenes/city-scene';
 import { setupPlaygroundScene } from './scenes/playground-scene';
 import type { UrlParams } from './url-params';
@@ -13,6 +14,7 @@ export async function startGame(root: HTMLElement, params: UrlParams): Promise<v
   }
   const engine = await createEngine(root, params);
   if (params.scene === 'playground' || params.bench === 'playground') setupPlaygroundScene(engine);
+  else if (params.scene === 'lab') setupCharacterLab(engine);
   else await setupCityScene(engine, CITY);
   engine.start();
 }

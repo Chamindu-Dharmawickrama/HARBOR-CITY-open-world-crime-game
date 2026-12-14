@@ -19,8 +19,8 @@ export interface UrlParams {
   /** Benchmark scenario to run, or null for normal play. */
   bench: string | null;
   gpu: GpuPreference;
-  /** Which scene to load: the streamed city (default) or the M0 physics playground. */
-  scene: 'city' | 'playground';
+  /** Which scene to load: the streamed city (default), the M0 physics playground or the character lab. */
+  scene: 'city' | 'playground' | 'lab';
   /** Start time of day (hours), or null for the default. */
   time: number | null;
   /** Pinned weather (holds the cycle), or null for the normal cycle. */
@@ -57,7 +57,8 @@ export function parseUrlParams(search: string): UrlParams {
     presetExplicit: isQualityPresetName(presetRaw),
     bench: bench === null || bench === '' ? null : bench,
     gpu: gpuRaw === 'low-power' || gpuRaw === 'high-performance' ? gpuRaw : 'default',
-    scene: params.get('scene') === 'playground' ? 'playground' : 'city',
+    scene:
+      params.get('scene') === 'playground' ? 'playground' : params.get('scene') === 'lab' ? 'lab' : 'city',
     time: timeRaw === null ? null : parseHours(timeRaw),
     weather: isWeatherKind(weatherRaw) ? weatherRaw : null,
     title: flag(params, 'title'),

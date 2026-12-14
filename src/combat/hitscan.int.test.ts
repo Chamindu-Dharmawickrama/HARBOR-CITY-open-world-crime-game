@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildClipLibrary } from '../characters/anim/clip';
+import { buildClipLibrary } from '../characters/anim/clip-library';
 import { NpcManager } from '../characters/npc/npc-character';
 import { randomAppearance } from '../characters/rig/appearance';
 import { createCharacterMaterial } from '../characters/rig/character-mesh';
-import { ANIMATION_CLIPS } from '../content/animations';
+import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../content/animations';
 import { weaponById } from '../content/weapons';
 import { Rng } from '../core/rng';
 import { World } from '../ecs/world';
@@ -37,7 +37,7 @@ function setup(): {
     { waterLevel: -10, isWater: () => false },
     world,
     scene,
-    buildClipLibrary(ANIMATION_CLIPS),
+    buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION),
     createCharacterMaterial(),
   );
   const appearance = { ...randomAppearance(new Rng(5)), body: { height: 1.8, build: 1 } };

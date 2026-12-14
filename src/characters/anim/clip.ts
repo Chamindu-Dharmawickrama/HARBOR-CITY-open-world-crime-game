@@ -13,6 +13,9 @@ export interface ClipDef {
   tracks: Partial<Record<BoneName, readonly Key[]>>;
   /** Hips translation offset keys [t, x, y, z] in metres. */
   hips?: readonly Key[];
+  /** Locomotion cycles: distance covered per cycle (m) at `speed` (m/s), reference body. */
+  stride?: number;
+  speed?: number;
 }
 
 interface Track {
@@ -28,6 +31,9 @@ export class Clip {
   readonly name: string;
   readonly duration: number;
   readonly loop: boolean;
+  /** Stride (m per cycle) and design speed (m/s) of a locomotion cycle, else 0. */
+  readonly stride: number;
+  readonly speed: number;
   private readonly tracks: Track[];
   private readonly hipsKeys: readonly Key[] | null;
   private readonly tmp = new Float64Array(3);
@@ -36,6 +42,8 @@ export class Clip {
     this.name = def.name;
     this.duration = def.duration;
     this.loop = def.loop;
+    this.stride = def.stride ?? 0;
+    this.speed = def.speed ?? 0;
     this.tracks = [];
     for (const bone of BONES) {
       const keys = def.tracks[bone];
@@ -45,15 +53,20 @@ export class Clip {
     this.hipsKeys = def.hips && def.hips.length > 0 ? validateKeys(def.name, 'hips', def.hips) : null;
   }
 
-  /** Writes the pose at `time` seconds (looping clips wrap; one-shots clamp to the last frame). */
-  sample(time: number, out: Pose): void {
+  /**
+   * Writes the pose at `time` seconds (looping clips wrap; one-shots clamp to the last frame).
+   * With a mask only the masked bones (and the hips offset if the hips are masked) are evaluated;
+   * the rest stay at rest.
+   */
+  sample(time: number, out: Pose, mask?: Uint8Array): void {
     out.identity();
     const t = this.normalized(time);
     for (const track of this.tracks) {
+      if (mask && mask[track.bone] === 0) continue;
       evaluate(track.keys, t, this.loop, this.tmp);
       out.setEuler(track.bone, this.tmp[0], this.tmp[1], this.tmp[2]);
     }
-    if (this.hipsKeys) {
+    if (this.hipsKeys && (!mask || mask[BONE_INDEX.hips] !== 0)) {
       evaluate(this.hipsKeys, t, this.loop, this.tmp);
       out.hips[0] = this.tmp[0];
       out.hips[1] = this.tmp[1];
@@ -147,12 +160,3 @@ function copyKey(key: Key, out: Float64Array): void {
 }
 
 export type ClipLibrary = Readonly<Record<string, Clip>>;
-
-export function buildClipLibrary(defs: readonly ClipDef[]): Record<string, Clip> {
-  const lib: Record<string, Clip> = {};
-  for (const def of defs) {
-    if (lib[def.name]) throw new Error(`Duplicate clip ${def.name}`);
-    lib[def.name] = new Clip(def);
-  }
-  return lib;
-}

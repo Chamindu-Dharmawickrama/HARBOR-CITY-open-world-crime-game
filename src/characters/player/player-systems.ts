@@ -10,6 +10,7 @@ import type { PhysicsWorld } from '../../physics/physics-world';
 import { ORBIT, OrbitCamera, type OrbitTarget } from '../../rendering/camera/orbit-camera';
 import { Animator, emptyAnimatorInput, type AimStyle, type CarryStyle } from '../anim/animator';
 import type { ClipLibrary } from '../anim/clip';
+import { NEUTRAL_STYLE, type MotionStyle } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
 import type { CharacterView, GroundQuery } from '../rig/character-view';
 import {
@@ -19,6 +20,15 @@ import {
   createGroundQuery,
 } from './physics-queries';
 import { PLAYER, yawFacingCamera, type PlayerCharacter } from './player-character';
+
+/** The player character's carriage: upright, a full arm swing, arms at the sides when idle. */
+const PLAYER_STYLE: MotionStyle = {
+  ...NEUTRAL_STYLE,
+  armSwing: 1.05,
+  shoulders: -2,
+  stoop: -0.5,
+  seed: 0.37,
+};
 
 /** Fixed step: player logic + motor, then publishes the pose to the entity's Transform. */
 export function createPlayerFixedSystem(player: PlayerCharacter, world: World, entity: Entity): FixedSystem {
@@ -100,7 +110,7 @@ export class PlayerPresentation implements RenderSystem {
     clips: ClipLibrary,
     private readonly camera: { yaw: number; pitch: number },
   ) {
-    this.animator = new Animator(clips);
+    this.animator = new Animator(clips, { scale: view.scale, style: PLAYER_STYLE });
     this.ground = createGroundQuery(physics);
     this.transforms = world.soa(Transform);
   }
@@ -184,6 +194,7 @@ export class PlayerPresentation implements RenderSystem {
     input.aimStyle = this.aimStyle;
     input.carry = this.carry;
     input.handsUp = this.handsUp;
+    input.heading = this.yaw;
     // Idle head look toward where the camera points (never over the shoulder).
     const rel = wrapAngle(yawFacingCamera(this.camera.yaw) - this.yaw);
     const lookTarget = !player.aiming && Math.abs(rel) < 1.9 && motor.speed < 3 ? clamp(rel, -1.1, 1.1) : 0;

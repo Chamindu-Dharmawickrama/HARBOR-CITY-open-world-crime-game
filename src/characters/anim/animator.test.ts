@@ -1,19 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { ANIMATION_CLIPS } from '../../content/animations';
+import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { Animator, emptyAnimatorInput, type AnimatorInput } from './animator';
-import { buildClipLibrary } from './clip';
+import { buildClipLibrary } from './clip-library';
+import { NEUTRAL_STYLE, type MotionStyle } from './motion-style';
 import { Pose } from './pose';
+import { poseJoints } from './pose-fk';
 
-const library = buildClipLibrary(ANIMATION_CLIPS);
+const library = buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION);
 const DT = 1 / 60;
 
 function run(animator: Animator, input: AnimatorInput, seconds: number, out: Pose): void {
   for (let t = 0; t < seconds; t += DT) animator.update(input, DT, out);
 }
 
-function angleX(pose: Pose, bone: 'upperLegL' | 'lowerLegL' | 'spine' | 'lowerArmR' | 'chest'): number {
+function angleX(
+  pose: Pose,
+  bone: 'hips' | 'upperLegL' | 'lowerLegL' | 'spine' | 'lowerArmR' | 'chest',
+): number {
   const [x, , , w] = pose.quat(bone);
   return (2 * Math.atan2(x, w) * 180) / Math.PI;
+}
+
+/** A style that never shifts its weight on its own (isolates other effects). */
+const STILL: MotionStyle = { ...NEUTRAL_STYLE, shiftEvery: 1e6 };
+
+/** Sideways tilt of the head (deg, + = toward the character's left) in the model frame. */
+function headLean(pose: Pose): number {
+  const j = poseJoints(pose).position;
+  return (Math.atan2(j.head.x - j.hips.x, j.head.y - j.hips.y) * 180) / Math.PI;
 }
 
 describe('Animator', () => {
@@ -53,6 +67,8 @@ describe('Animator', () => {
   });
 
   it('blends locomotion by speed (sprint leans further forward than walk)', () => {
+    // Lean of the trunk = pelvis tilt + spine + chest (the gaits tilt the pelvis too).
+    const lean = (pose: Pose): number => angleX(pose, 'hips') + angleX(pose, 'spine') + angleX(pose, 'chest');
     const walk = new Animator(library);
     const sprint = new Animator(library);
     const out = new Pose();
@@ -61,13 +77,13 @@ describe('Animator', () => {
     let walkLean = 0;
     for (let i = 0; i < 120; i++) {
       walk.update(input, DT, out);
-      walkLean += angleX(out, 'spine');
+      walkLean += lean(out);
     }
     input.speed = 7.2;
     let sprintLean = 0;
     for (let i = 0; i < 120; i++) {
       sprint.update(input, DT, out);
-      sprintLean += angleX(out, 'spine');
+      sprintLean += lean(out);
     }
     expect(sprintLean / 120).toBeGreaterThan(walkLean / 120 + 5);
   });
@@ -135,5 +151,99 @@ describe('Animator', () => {
     input.mode = 'air';
     a.update(input, DT, out);
     expect(a.footPlanting).toBe(0);
+  });
+
+  it('shifts its weight between stances while standing', () => {
+    const a = new Animator(library, { style: { ...NEUTRAL_STYLE, shiftEvery: 4 } });
+    const out = new Pose();
+    const input = emptyAnimatorInput();
+    let left = 0;
+    let right = 0;
+    for (let t = 0; t < 60; t += DT) {
+      a.update(input, DT, out);
+      if (out.hips[0] > 0.03) left++;
+      if (out.hips[0] < -0.03) right++;
+    }
+    expect(left).toBeGreaterThan(60);
+    expect(right).toBeGreaterThan(60);
+  });
+
+  it('settles the arms into the idle habit and frees them to walk', () => {
+    const a = new Animator(library, { style: { ...STILL, idleArms: 'folded' } });
+    const out = new Pose();
+    const input = emptyAnimatorInput();
+    run(a, input, 0.5, out);
+    expect(Math.abs(angleX(out, 'lowerArmR'))).toBeLessThan(30);
+    run(a, input, 3, out);
+    expect(Math.abs(angleX(out, 'lowerArmR'))).toBeGreaterThan(60);
+    input.speed = 1.4;
+    run(a, input, 1, out);
+    expect(Math.abs(angleX(out, 'lowerArmR'))).toBeLessThan(45);
+  });
+
+  it('breathes deeper after a sprint', () => {
+    const a = new Animator(library, { style: STILL });
+    const out = new Pose();
+    const input = emptyAnimatorInput();
+    const chestRange = (): number => {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let t = 0; t < 6; t += DT) {
+        a.update(input, DT, out);
+        lo = Math.min(lo, angleX(out, 'chest'));
+        hi = Math.max(hi, angleX(out, 'chest'));
+      }
+      return hi - lo;
+    };
+    run(a, input, 2, out);
+    const calm = chestRange();
+    expect(calm).toBeGreaterThan(0.3);
+    input.speed = 7.2;
+    run(a, input, 10, out);
+    input.speed = 0;
+    run(a, input, 1, out);
+    expect(chestRange()).toBeGreaterThan(calm * 1.6);
+  });
+
+  it('leans into turns', () => {
+    const lean = (turn: number): number => {
+      const a = new Animator(library, { style: STILL });
+      const out = new Pose();
+      const input = emptyAnimatorInput();
+      input.speed = 3;
+      run(a, input, 1, out);
+      let sum = 0;
+      let n = 0;
+      for (let t = 0; t < 1.5; t += DT) {
+        input.heading += turn * DT;
+        a.update(input, DT, out);
+        sum += headLean(out);
+        n++;
+      }
+      return sum / n;
+    };
+    // Turning left (heading increasing) tips the body toward the left (+X).
+    expect(lean(1.2)).toBeGreaterThan(lean(0) + 1.5);
+    expect(lean(-1.2)).toBeLessThan(lean(0) - 1.5);
+  });
+
+  it("swings the arms by the person's style", () => {
+    const range = (armSwing: number): number => {
+      const a = new Animator(library, { style: { ...STILL, armSwing } });
+      const out = new Pose();
+      const input = emptyAnimatorInput();
+      input.speed = 1.4;
+      run(a, input, 1, out);
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let t = 0; t < 2; t += DT) {
+        a.update(input, DT, out);
+        const z = poseJoints(out).position.handL.z;
+        lo = Math.min(lo, z);
+        hi = Math.max(hi, z);
+      }
+      return hi - lo;
+    };
+    expect(range(1.4)).toBeGreaterThan(range(0.6) * 1.8);
   });
 });

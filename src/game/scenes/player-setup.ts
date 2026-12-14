@@ -1,4 +1,4 @@
-import { buildClipLibrary } from '../../characters/anim/clip';
+import { buildClipLibrary } from '../../characters/anim/clip-library';
 import type { MotorEnvironment } from '../../characters/controller/character-motor';
 import { PlayerCharacter } from '../../characters/player/player-character';
 import {
@@ -14,7 +14,7 @@ import {
 } from '../../characters/rig/character-mesh';
 import { CharacterView } from '../../characters/rig/character-view';
 import { addArmor, heal } from '../../characters/stats/vitals';
-import { ANIMATION_CLIPS } from '../../content/animations';
+import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import type { RenderSystem } from '../../ecs/scheduler';
 import { teleport, Transform } from '../../ecs/transform';
@@ -166,7 +166,7 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
     world,
     entity,
     physics,
-    buildClipLibrary(ANIMATION_CLIPS),
+    buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION),
     cameraView,
   );
   camera = new PlayerCameraSystem(gfx.camera, physics, input, player, presentation);

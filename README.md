@@ -93,11 +93,25 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 ### On foot
 - Walk, sprint (with stamina), crouch, jump, climb ledges and swim. Falls cause damage. When you die the
   **FLATLINED** screen shows and you respawn.
-- Procedural animation: hand-keyed clips, crossfades, an upper-body aim layer, hit flinches, and foot IK on kerbs and
-  slopes.
+- Crossfades between moves, an upper-body aim layer, hit flinches, and foot IK on kerbs and slopes (see People below).
 - A third-person camera that does not clip through walls. Every frame is checked. There is also an over-the-shoulder
   aim view.
 - Keyboard and mouse, or gamepad. Every control can be rebound, and settings are saved in the browser.
+
+### People
+- Everyone is built in code from an anatomical body with real proportions. Each head is sculpted, with eyes, brows,
+  lips, ears and a hairline. Clothes have collars, necklines, hems, cuffs and open jackets over a shirt. Light wraps
+  softly through skin, cloth catches light at its edges, and ambient occlusion is baked into armpits, collars and
+  folds. Each person has a detailed mesh up close and a light one far away, both on one 22-bone skeleton. Crowds
+  build the detailed mesh only when someone first comes near.
+- Walking and running are synthesised from foot paths with leg IK rather than keyed by hand. The heel strikes, the foot
+  rolls and pushes off the toes, and the pelvis bobs, sways and turns. The arms swing against the legs. Planted feet do
+  not slide at any speed from a stroll to a sprint, and taller people take longer strides.
+- No two people move quite alike. Arm swing, posture, how the shoulders and head are carried, and breathing come from
+  each person's age, build and a personal seed. Older people stoop a little and swing their arms less.
+- Standing still, people shift their weight from leg to leg. Some fold their arms or put their hands in their pockets
+  or behind their back. They breathe harder after a sprint, lean into turns and acceleration, and glance at you when
+  you pass close by.
 
 ### Vehicles
 - 13 road vehicles (compact, sedan, taxi, sports, muscle, pickup, van, bus, motorbike, police, ambulance, SWAT truck,
@@ -541,6 +555,11 @@ between those two steps. Uncapped ranges are from two runs.
 16.6 ms in every scenario, and the flythrough, the firefight and the police chase had no frame over 50 ms. The main
 thread meets 10 ms in the flythrough and the firefight and in traffic at its best, but takes 10–13 ms at street level
 among crowds and about 14 ms in a heat-5 police chase under this background load.
+
+**People update (after M12):** the new bodies and motion cost about 5 % at street level. Measured back to back against
+the M12 build in the street walk on the Radeon 780M at Medium, under the same background load: 60–63 fps against
+64–65 fps, 0.6–0.8 ms more CPU per frame (0.4 ms of it animating everyone) and 26–30k more triangles. People cast their
+shadows with their light mesh, which keeps the triangle cost down.
 
 **Loading and memory:** the city loads in about 5 s on the test laptop, 1.4 s of it compiling shaders. Every shader and
 HUD style is compiled during loading, and no benchmark compiled a shader while recording. The tab uses 550–640 MB;

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { BONE_INDEX } from '../rig/skeleton-def';
 import { Blend1D } from './blend-1d';
-import { buildClipLibrary, Clip } from './clip';
+import { Clip } from './clip';
+import { buildClipLibrary } from './clip-library';
 import { solveTwoBoneIK } from './ik';
 import { blendPoses, boneMask, Pose } from './pose';
 

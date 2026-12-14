@@ -174,4 +174,87 @@ describe('CharacterMotor (Rapier character controller)', () => {
     physics.step();
     expect(m.crouched).toBe(false);
   });
+
+  it('stands without bobbing and runs without bouncing or stalling', () => {
+    // The body follows the capsule: a capsule popping up and down by centimetres shook people.
+    const { physics, motor } = course();
+    const m = motor(30, 0.5, -40);
+    run(physics, m, 1);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < 120; i++) {
+      run(physics, m, DT);
+      lo = Math.min(lo, m.position.y);
+      hi = Math.max(hi, m.position.y);
+    }
+    expect(hi - lo).toBeLessThan(0.001);
+    run(physics, m, 0.5, { moveX: 0.3, moveZ: 1, speed: 'sprint' });
+    lo = Infinity;
+    hi = -Infinity;
+    let stalls = 0;
+    for (let i = 0; i < 120; i++) {
+      const z = m.position.z;
+      run(physics, m, DT, { moveX: 0.3, moveZ: 1, speed: 'sprint' });
+      expect(m.grounded).toBe(true);
+      if (m.position.z - z < 0.5 * MOTOR.sprintSpeed * DT) stalls++;
+      lo = Math.min(lo, m.position.y);
+      hi = Math.max(hi, m.position.y);
+    }
+    // Rare single-step pops stay under a centimetre (the old controller bounced 5 cm every other step).
+    expect(hi - lo).toBeLessThan(0.015);
+    expect(stalls).toBe(0);
+  });
+
+  it('stays put on a walkable slope and slides off one too steep to stand on', () => {
+    const slope = (deg: number): { z: number; y: number } => {
+      const physics = new PhysicsWorld(rapier);
+      const a = (deg * Math.PI) / 180;
+      // A plane through the origin falling toward +Z.
+      const body = physics.world.createRigidBody(
+        rapier.RigidBodyDesc.fixed().setRotation({ x: Math.sin(a / 2), y: 0, z: 0, w: Math.cos(a / 2) }),
+      );
+      physics.world.createCollider(rapier.ColliderDesc.cuboid(20, 1, 40).setTranslation(0, -1, 0), body);
+      physics.world.step();
+      const m = new CharacterMotor(physics, { waterLevel: -100, isWater: () => false }, 0, 0.3, 0);
+      run(physics, m, 0.5);
+      const z0 = m.position.z;
+      const y0 = m.position.y;
+      run(physics, m, 2);
+      return { z: m.position.z - z0, y: m.position.y - y0 };
+    };
+    for (const deg of [15, 30]) {
+      const moved = slope(deg);
+      expect(Math.abs(moved.z), `${deg}°`).toBeLessThan(0.01);
+      expect(Math.abs(moved.y), `${deg}°`).toBeLessThan(0.01);
+    }
+    expect(slope(60).z).toBeGreaterThan(3);
+  });
+
+  it('stands up from a crouch on a triangle-mesh floor without leaving the ground', () => {
+    // City ground is a trimesh. The resized capsule used to stay at its crouched centre until the next
+    // physics step, sunk into the floor; the controller pushed it out 0.34 m (cover: aiming over a wall).
+    const physics = new PhysicsWorld(rapier);
+    const s = 20;
+    const vertices = new Float32Array([-s, 0, -s, s, 0, -s, s, 0, s, -s, 0, s]);
+    physics.world.createCollider(rapier.ColliderDesc.trimesh(vertices, new Uint32Array([0, 2, 1, 0, 3, 2])));
+    physics.world.step();
+    const m = new CharacterMotor(physics, { waterLevel: -100, isWater: () => false }, 0, 0.2, 0);
+    run(physics, m, 0.5);
+    const rest = m.position.y;
+    const standUp = (viaStep: boolean): void => {
+      expect(m.setCrouch(true)).toBe(true);
+      run(physics, m, 0.3);
+      // The cover system stands the player up between steps; a crouch toggle does it inside one.
+      if (viaStep) run(physics, m, DT, {}, { crouchToggle: true });
+      else expect(m.setCrouch(false)).toBe(true);
+      expect(m.crouched).toBe(false);
+      for (let i = 0; i < 20; i++) {
+        run(physics, m, DT);
+        expect(m.grounded).toBe(true);
+        expect(Math.abs(m.position.y - rest)).toBeLessThan(0.005);
+      }
+    };
+    standUp(false);
+    standUp(true);
+  });
 });

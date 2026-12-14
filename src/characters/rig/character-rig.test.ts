@@ -1,13 +1,27 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../../core/rng';
+import { SHADOW_PROXY_LAYER } from '../../rendering/shadow-layers';
 import { Pose } from '../anim/pose';
 import { PLAYER_APPEARANCE, randomAppearance } from './appearance';
-import { buildCharacter, createCharacterMaterial } from './character-mesh';
+import { buildCharacter, buildNearDetail, createCharacterMaterial } from './character-mesh';
 import { CharacterView, type GroundQuery } from './character-view';
 import { ankleHeight, BONE_COUNT, BONE_INDEX } from './skeleton-def';
 
 const material = createCharacterMaterial();
+
+function expectValidSkin(geometry: THREE.BufferGeometry): void {
+  const index = geometry.getAttribute('skinIndex');
+  const weight = geometry.getAttribute('skinWeight');
+  for (let v = 0; v < index.count; v++) {
+    let sum = 0;
+    for (let k = 0; k < 4; k++) {
+      expect(index.getComponent(v, k)).toBeLessThan(BONE_COUNT);
+      sum += weight.getComponent(v, k);
+    }
+    expect(sum).toBeCloseTo(1, 5);
+  }
+}
 
 describe('procedural character mesh', () => {
   it('has one bone per skeleton entry and valid, normalised skin weights', () => {
@@ -46,10 +60,61 @@ describe('procedural character mesh', () => {
       const look = randomAppearance(rng);
       heights.add(Math.round(look.body.height * 100));
       const rig = buildCharacter(look, material);
-      expect(rig.mesh.geometry.getAttribute('position').count).toBeGreaterThan(500);
-      expect(rig.mesh.geometry.getAttribute('position').count).toBeLessThan(4000);
+      // Near detail (faces, fingers) and the far LOD sharing the skeleton.
+      expect(rig.mesh.geometry.getAttribute('position').count).toBeGreaterThan(2500);
+      expect(rig.mesh.geometry.getAttribute('position').count).toBeLessThan(6000);
+      expect(rig.far.geometry.getAttribute('position').count).toBeLessThan(1500);
+      expect(rig.far.skeleton).toBe(rig.mesh.skeleton);
+      expectValidSkin(rig.far.geometry);
     }
     expect(heights.size).toBeGreaterThan(5);
+  });
+
+  it('builds a person in a few milliseconds (NPCs are built as they spawn)', () => {
+    const rng = new Rng('appearance-timing');
+    const looks = Array.from({ length: 12 }, () => randomAppearance(rng));
+    for (const look of looks.slice(0, 4)) buildCharacter(look, material); // warm the head caches
+    let start = performance.now();
+    for (const look of looks) buildCharacter(look, material);
+    const each = (performance.now() - start) / looks.length;
+    // About 6 ms on the dev machine when idle; generous for parallel test runs under load.
+    expect(each).toBeLessThan(60);
+    // Out-of-view spawns build only the far mesh.
+    start = performance.now();
+    for (const look of looks) buildCharacter(look, material, { lazyNear: true });
+    const lazy = (performance.now() - start) / looks.length;
+    expect(lazy).toBeLessThan(each * 0.6);
+  });
+
+  it('a lazy build shows the far mesh until the near one is built', () => {
+    const look = randomAppearance(new Rng('lazy-near'));
+    const rig = buildCharacter(look, material, { lazyNear: true });
+    const view = new CharacterView(rig, look.body);
+    expect(rig.nearBuilt).toBe(false);
+    expect(rig.mesh.visible).toBe(false);
+    expect(rig.far.visible).toBe(true);
+    expect(rig.far.layers.isEnabled(0)).toBe(true);
+    view.setDetail(true);
+    expect(rig.mesh.visible).toBe(false);
+    buildNearDetail(rig);
+    expect(rig.mesh.geometry.getAttribute('position').count).toBeGreaterThan(2500);
+    expectValidSkin(rig.mesh.geometry);
+    view.setDetail(true);
+    expect(rig.mesh.visible).toBe(true);
+    // The far mesh stays as the shadow caster, out of the view camera's layer.
+    expect(rig.far.visible).toBe(true);
+    expect(rig.far.layers.isEnabled(0)).toBe(false);
+    expect(rig.far.layers.isEnabled(SHADOW_PROXY_LAYER)).toBe(true);
+    expect(rig.far.castShadow).toBe(true);
+    expect(rig.mesh.castShadow).toBe(false);
+    view.setDetail(false);
+    expect(rig.mesh.visible).toBe(false);
+    expect(rig.far.layers.isEnabled(0)).toBe(true);
+    // The same mesh as an eager build of the look.
+    const eager = buildCharacter(look, material);
+    expect(rig.mesh.geometry.getAttribute('position').count).toBe(
+      eager.mesh.geometry.getAttribute('position').count,
+    );
   });
 });
 

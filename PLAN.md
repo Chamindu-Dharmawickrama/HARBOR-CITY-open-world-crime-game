@@ -176,11 +176,20 @@ T4  police  missions  economy  ui
    boxes into a coarse 256×128 depth buffer, test chunk/instance AABBs). Deterministic, unit-testable, no GPU stalls.
 
 ### Player and characters
-- **Rig:** procedural 18-bone skeleton, skinned mesh built per segment; variation from height, build, skin tone,
-  clothing colours, hair/hat meshes, archetype outfits.
-- **Animation:** own pose system (not `AnimationMixer`): TS keyframe clips, 1D blend trees, crossfades, upper-body
-  layer masked to spine+arms, additive recoil/flinch, two-bone IK (steering wheel, aim, feet on slopes). States: idle,
-  walk, run, sprint, crouch, jump, fall, land, climb, swim, aim, shoot, melee, enter/exit car, carjack, hit, die.
+- **Rig:** procedural 22-bone skeleton (clavicles, toes) with real leg proportions (hip joint at 0.52 × height). The
+  body is lofted from anatomical cross-section profiles (masculine ↔ feminine form, build), the head is a signed
+  distance field (cranium, jaw, chin, nose, lips, brows, ears) sampled radially, and clothes are radius offsets with
+  hem rings (necklines on the neck, open jackets over the shirt, tucked tops under skirts, drape on long tops). Baked
+  capsule ambient occlusion plus seam blending between parts; vertex attributes carry colour, roughness, skin, sheen and
+  occlusion for one shared `MeshStandardMaterial` extension (wrapped skin diffuse, cloth sheen, lamp light). Two LODs
+  per person on one skeleton; crowds build the near LOD lazily within the detail distance, one per frame.
+- **Animation:** own pose system (not `AnimationMixer`): TS keyframe clips plus clips synthesised at load with IK —
+  gaits (walkSlow, walk, walkFast, jog, run, sprint) from foot trajectories (heel/flat/ball rockers, Hermite swing,
+  pelvis bob/yaw/roll/shift, reach-limited pelvis height), weight-shift stances (contrapposto) and idle arm poses from
+  wrist targets. Stride-matched 1D blend (cadence = speed ÷ blended stride × body scale), crossfades, upper-body layer,
+  additive recoil/flinch, two-bone IK (steering wheel, aim, feet on slopes). A per-person `MotionStyle` (arm swing,
+  carriage, stoop, head, shoulders, breathing, idle habit, curiosity) from the appearance; breathing with exertion,
+  acceleration and turn leans, NPC glances at the player.
 - **Controller:** Rapier `KinematicCharacterController` (capsule, autostep, ground snap, slope limit). Stamina (sprint,
   swim), fall damage by impact speed, low-ledge climb (0.5–1.8 m) via ray probes, surface swimming, cover snapping.
 - **Camera:** orbit spring arm with Rapier shape-cast collision, critically damped follow, over-the-shoulder aim with
@@ -511,7 +520,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - AI drivers in missions ignore traffic lights and never overtake: they brake for whatever is ahead, so they queue behind traffic waiting at a red light, and standing in front of an escorted vehicle stops it.
 - Mission vehicles and people near the edge of the physics ring (about 150 m away on Low, 210 m on Medium) pause until you come closer, and they appear only inside it; a car you chase or escort keeps driving as long as you keep up.
 - Rain falls everywhere near the camera, also under bridges and in the tunnel (splashes do land on roofs and bridges, not under them). Wet streets darken and turn glossy; cars and people do not look wet.
-- Street lamp light is baked at load: a knocked-down lamp still lights the ground. Lamps light the ground and low walls, not cars or people.
+- Street lamp light is baked at load: a knocked-down lamp still lights the ground. Lamps light the ground, low walls and people, not cars.
 - Trees sway in the wind but their shadows do not; props have no wind besides trees.
 - Headlight pools are flat quads at road level: they are cut off at kerbs and do not light walls, cars or people. Only running vehicles near the camera (120 m) cast beams; brake and tail lights glow without lighting anything.
 - Lightning is a sky and ambient flash with no bolt geometry; its thunder rolls in after the flash (near or far by the strike's distance).

@@ -35,6 +35,8 @@ import { setupCombat } from './combat-setup';
 import { setupEnemies } from './enemy-setup';
 import { setupPolice } from './police-setup';
 import { setupMissions, type MissionHandle } from './mission-setup';
+import { linkCharacterMaterial } from '../../rendering/materials/character-material';
+import { setupAnimTrace } from './anim-trace';
 import { setupEnvironment } from './environment-setup';
 import { createAudioEngine, setupAudio } from './audio-setup';
 import { setupEconomy, type EconomyHandle } from './economy-setup';
@@ -268,12 +270,16 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     () => camera.position,
   );
   environment.attachVehicles(vehicleWorld.manager);
-  // People and vehicles stop casting shadows with distance (each caster is a draw per cascade).
+  // People are lit by the street lamps at night like everything else.
+  linkCharacterMaterial(vehicleWorld.npcs.material, shared);
+  // People and vehicles stop casting shadows with distance (each caster is a draw per cascade);
+  // people switch to their far mesh.
   vehicleWorld.manager.shadowViewer = camera;
   vehicleWorld.npcs.shadowViewer = camera;
   const applyShadowRanges = (): void => {
     vehicleWorld.manager.shadowCastDistance = gfx.settings.shadowDistance * SHADOW_RANGE.vehicles;
     vehicleWorld.npcs.shadowCastDistance = gfx.settings.shadowDistance * SHADOW_RANGE.people;
+    vehicleWorld.npcs.detailDistance = gfx.settings.characterDetail;
   };
   applyShadowRanges();
   engine.bus.on('settings:qualityChanged', applyShadowRanges);
@@ -307,6 +313,14 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       spawn,
     );
     driving = setupDriving(engine, vehicleWorld, playerHandle);
+    // People nearby glance at the player now and then.
+    vehicleWorld.npcs.attention = playerHandle.presentation.view.root.position;
+    linkCharacterMaterial(playerHandle.presentation.view.rig.mesh.material as THREE.Material, shared);
+    setupAnimTrace(
+      engine,
+      { view: playerHandle.presentation.view, motor: playerHandle.player.motor },
+      vehicleWorld.npcs,
+    );
     // Stream around the spawn before the first frame (the player camera takes over from here).
     camera.position.set(spawn.x, spawn.y + 2.5, spawn.z + 4);
     showControlHint(

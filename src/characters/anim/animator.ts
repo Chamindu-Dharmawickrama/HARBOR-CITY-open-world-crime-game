@@ -1,7 +1,9 @@
 import { clamp, clamp01, smoothstep } from '../../core/math';
+import { Rng } from '../../core/rng';
 import { BONE_INDEX, UPPER_BODY_BONES } from '../rig/skeleton-def';
 import { Blend1D } from './blend-1d';
 import type { Clip, ClipLibrary } from './clip';
+import { NEUTRAL_STYLE, type IdleArms, type MotionStyle } from './motion-style';
 import { addPose, blendPoses, boneMask, Pose } from './pose';
 
 export type AnimState = 'locomotion' | 'crouch' | 'air' | 'climb' | 'swim' | 'dead' | 'seated';
@@ -35,11 +37,21 @@ export interface AnimatorInput {
   carry: CarryStyle;
   /** Surrendering: hands raised (overrides the upper body). */
   handsUp: boolean;
+  /** Facing (world yaw, rad): its rate of change leans the body into turns. */
+  heading: number;
 }
 
 export const REQUIRED_CLIPS = [
   'idle',
+  'idleWeightL',
+  'idleWeightR',
+  'idleArmsPockets',
+  'idleArmsBehind',
+  'idleArmsFolded',
+  'walkSlow',
   'walk',
+  'walkFast',
+  'jog',
   'run',
   'sprint',
   'crouchIdle',
@@ -97,7 +109,29 @@ const FADE_IN: Record<AnimState, number> = {
   seated: 0.25,
 };
 
+/** Standing stances people shift between: weight even, on the left leg, on the right leg. */
+const STANCES = ['idle', 'idleWeightL', 'idleWeightR'] as const;
+const IDLE_ARMS: Record<Exclude<IdleArms, 'hang'>, ClipName> = {
+  pockets: 'idleArmsPockets',
+  behind: 'idleArmsBehind',
+  folded: 'idleArmsFolded',
+};
+/** Seconds standing still before the arms settle into the person's habit. */
+const ARMS_SETTLE = 1.2;
+const STANCE_SHIFT = 1.3;
+const GRAVITY = 9.81;
+
 const UPPER_MASK = boneMask(UPPER_BODY_BONES);
+const ARMS_SHOULDERS_MASK = boneMask([
+  'clavicleL',
+  'upperArmL',
+  'lowerArmL',
+  'handL',
+  'clavicleR',
+  'upperArmR',
+  'lowerArmR',
+  'handR',
+]);
 const ARMS_MASK = boneMask(['upperArmL', 'lowerArmL', 'handL', 'upperArmR', 'lowerArmR', 'handR']);
 const RIGHT_ARM_MASK = boneMask(['upperArmR', 'lowerArmR', 'handR']);
 const RAD2DEG = 180 / Math.PI;
@@ -117,15 +151,18 @@ export function emptyAnimatorInput(): AnimatorInput {
     aimStyle: 'unarmed',
     carry: 'none',
     handsUp: false,
+    heading: 0,
   };
 }
 
 /**
  * Character animation state machine:
- * base state (speed-blended locomotion / crouch / air / climb / swim / death) with crossfades →
- * landing overlay → weapon carry (arms) → upper-body aim per weapon style → one-shot moves
- * (strikes, throws, reloads) → hands up → additive hit flinch and gun recoil → procedural aim
- * pitch and head look. Allocation-free per update.
+ * base state (speed-blended locomotion / crouch / air / climb / swim / death; standing shifts its
+ * weight between stances) → the person's style (arm swing, posture, arm carriage) → crossfades →
+ * landing overlay → idle arm habit → weapon carry (arms) → upper-body aim per weapon style →
+ * one-shot moves (strikes, throws, reloads) → hands up → additive hit flinch and gun recoil →
+ * breathing (faster after exertion), leans into acceleration and turns → procedural aim pitch
+ * and head look. Allocation-free per update.
  */
 export class Animator {
   state: AnimState = 'locomotion';
@@ -156,7 +193,37 @@ export class Animator {
   private carryStyle: CarryStyle = 'none';
   private handsUpWeight = 0;
 
-  constructor(library: ClipLibrary) {
+  /** Body height relative to the 1.8 m reference: scales cadence and pelvis offsets. */
+  private readonly scale: number;
+  private readonly style: MotionStyle;
+  private readonly rng: Rng;
+  // Standing: the stance pose (blended while shifting weight), its clock and the next shift.
+  private readonly idlePose = new Pose();
+  private idleClock = 0;
+  private stance = 0;
+  private prevStance = 0;
+  private stanceFade = 1;
+  private stanceTimer: number;
+  /** Seconds standing still (the idle arm habit settles in after a moment). */
+  private stillTime = 0;
+  private idleArmsWeight = 0;
+  // Body dynamics: smoothed acceleration and turn rate, exertion and the breath cycle.
+  private lastSpeed = 0;
+  private accel = 0;
+  private lastHeading = Number.NaN;
+  private turnRate = 0;
+  private exertion = 0;
+  private breathPhase: number;
+
+  constructor(library: ClipLibrary, options: { scale?: number; style?: MotionStyle } = {}) {
+    this.scale = options.scale ?? 1;
+    this.style = options.style ?? NEUTRAL_STYLE;
+    this.rng = new Rng(`anim:${Math.round(this.style.seed * 0xffffffff)}`);
+    this.stance = this.rng.int(0, STANCES.length);
+    this.prevStance = this.stance;
+    this.stanceTimer = this.rng.range(1, this.style.shiftEvery);
+    this.idleClock = this.rng.range(0, 30);
+    this.breathPhase = this.rng.next();
     const clips = {} as Record<ClipName, Clip>;
     for (const name of REQUIRED_CLIPS) {
       const clip = library[name];
@@ -164,11 +231,16 @@ export class Animator {
       clips[name] = clip;
     }
     this.clips = clips;
+    // Gaits at the speeds they were synthesised for (the walk ↔ jog blend is brief in play).
+    const gait = (c: Clip): { clip: Clip; at: number } => ({ clip: c, at: c.speed });
     this.loco = new Blend1D([
       { clip: clips.idle, at: 0 },
-      { clip: clips.walk, at: 1.6 },
-      { clip: clips.run, at: 4.6 },
-      { clip: clips.sprint, at: 7.2 },
+      gait(clips.walkSlow),
+      gait(clips.walk),
+      gait(clips.walkFast),
+      gait(clips.jog),
+      gait(clips.run),
+      gait(clips.sprint),
     ]);
     this.crouch = new Blend1D([
       { clip: clips.crouchIdle, at: 0 },
@@ -291,7 +363,11 @@ export class Animator {
       this.fadeDuration = FADE_IN[next];
     }
     this.stateTime += dt;
+    this.updateStance(input, dt);
     this.evaluateState(input, dt, this.statePose);
+    // Clips move the pelvis in reference metres: scale to this body.
+    for (let k = 0; k < 3; k++) this.statePose.hips[k] *= this.scale;
+    if (this.state === 'locomotion' || this.state === 'crouch') this.applyStyle(input, this.statePose);
 
     // Crossfade from the frozen previous output.
     if (this.fade < 1) {
@@ -311,6 +387,23 @@ export class Animator {
       blendPoses(out, this.tmp, w, out);
     }
     this.landTime += dt;
+
+    // Standing still for a moment: the arms settle into the person's habit.
+    const habit = this.style.idleArms;
+    if (habit !== 'hang') {
+      const free =
+        this.state === 'locomotion' &&
+        input.carry === 'none' &&
+        !input.aiming &&
+        !input.handsUp &&
+        !this.acting;
+      const target = free && this.stillTime > ARMS_SETTLE ? 1 : 0;
+      this.idleArmsWeight += clamp(target - this.idleArmsWeight, -dt / 0.35, dt / 0.9);
+      if (this.idleArmsWeight > 0.001) {
+        this.clips[IDLE_ARMS[habit]].sample(0, this.tmp);
+        blendPoses(out, this.tmp, smoothstep(0, 1, this.idleArmsWeight), out, ARMS_SHOULDERS_MASK);
+      }
+    }
 
     // Arms carry the weapon while not aiming (the rest of the body keeps its locomotion).
     const upperAllowed = this.state === 'locomotion' || this.state === 'crouch';
@@ -366,6 +459,8 @@ export class Animator {
     }
     this.recoilTime += dt;
 
+    this.applyDynamics(input, dt, out);
+
     // Procedural aim pitch (spread over the spine) and head look.
     if (this.state !== 'dead' && this.state !== 'climb') {
       const pitchDeg = clamp(input.aimPitch, -1.1, 1.1) * RAD2DEG * this.aimWeight;
@@ -381,6 +476,106 @@ export class Animator {
       }
     }
     this.last.copy(out);
+  }
+
+  private get acting(): boolean {
+    return this.action !== null && this.actionTime < this.action.duration;
+  }
+
+  /** Standing: shifts the weight between stances now and then (the idle pose of the blend). */
+  private updateStance(input: AnimatorInput, dt: number): void {
+    const standing = this.state === 'locomotion' && input.speed < 0.15;
+    this.stillTime = standing ? this.stillTime + dt : 0;
+    this.idleClock += dt;
+    if (standing && this.stanceFade >= 1) {
+      this.stanceTimer -= dt;
+      if (this.stanceTimer <= 0) {
+        // People mostly stand on one leg or the other, now and then evenly.
+        const from = this.stance;
+        this.prevStance = from;
+        this.stance = from === 0 ? (this.rng.chance(0.5) ? 1 : 2) : this.rng.chance(0.35) ? 0 : 3 - from;
+        this.stanceFade = 0;
+        const every = this.style.shiftEvery;
+        this.stanceTimer = clamp(this.rng.gaussian(every, every * 0.35), 3, 30);
+      }
+    }
+    if (this.stanceFade < 1) this.stanceFade = Math.min(1, this.stanceFade + dt / STANCE_SHIFT);
+    // Only while the blend can use it (below the slowest gait).
+    if (this.state !== 'locomotion' || input.speed >= this.clips.walkSlow.speed) return;
+    this.clips[STANCES[this.stance]].sample(this.idleClock, this.idlePose);
+    if (this.stanceFade < 1) {
+      this.clips[STANCES[this.prevStance]].sample(this.idleClock, this.tmp2);
+      blendPoses(this.tmp2, this.idlePose, smoothstep(0, 1, this.stanceFade), this.idlePose);
+    }
+  }
+
+  /** The person's carriage: arm swing about its mean, posture, shoulders, arms off the body. */
+  private applyStyle(input: AnimatorInput, pose: Pose): void {
+    const st = this.style;
+    if (this.state === 'locomotion' && input.speed > 0.05 && st.armSwing !== 1) {
+      // Half a cycle on each arm is at the other end of its swing: the mean is the carriage.
+      this.loco.sampleShifted(0.5, this.tmp, ARMS_SHOULDERS_MASK);
+      blendPoses(pose, this.tmp, 0.5, this.tmp, ARMS_SHOULDERS_MASK);
+      blendPoses(this.tmp, pose, st.armSwing, pose, ARMS_SHOULDERS_MASK);
+    }
+    const B = BONE_INDEX;
+    pose.addEuler(B.spine, st.stoop * 0.35, 0, 0);
+    pose.addEuler(B.chest, st.stoop * 0.65, 0, 0);
+    // The head juts forward with the neck and tips back to keep the gaze level.
+    pose.addEuler(B.neck, st.headForward, 0, 0);
+    pose.addEuler(B.head, -(st.stoop + st.headForward) * 0.9, 0, 0);
+    pose.addEuler(B.clavicleL, 0, -st.shoulders, 0);
+    pose.addEuler(B.clavicleR, 0, st.shoulders, 0);
+    // Arms hang plumb from a stooped chest, held off the body by the build.
+    pose.addEuler(B.upperArmL, st.stoop * 0.8, 0, st.armOut);
+    pose.addEuler(B.upperArmR, st.stoop * 0.8, 0, -st.armOut);
+    pose.addEuler(B.lowerArmL, -st.elbow, 0, 0);
+    pose.addEuler(B.lowerArmR, -st.elbow, 0, 0);
+  }
+
+  /** Breathing (deeper and faster after exertion) and leans into acceleration and turns. */
+  private applyDynamics(input: AnimatorInput, dt: number, out: Pose): void {
+    const B = BONE_INDEX;
+    if (dt > 0) {
+      const a = (input.speed - this.lastSpeed) / dt;
+      this.accel += (clamp(a, -8, 8) - this.accel) * Math.min(1, dt * 6);
+      if (Number.isNaN(this.lastHeading)) this.lastHeading = input.heading;
+      let dh = input.heading - this.lastHeading;
+      if (dh > Math.PI) dh -= 2 * Math.PI;
+      else if (dh < -Math.PI) dh += 2 * Math.PI;
+      this.turnRate += (clamp(dh / dt, -6, 6) - this.turnRate) * Math.min(1, dt * 5);
+    }
+    this.lastSpeed = input.speed;
+    this.lastHeading = input.heading;
+    if (this.state === 'dead') return;
+
+    // Exertion builds over a few seconds of running and fades over half a minute.
+    const effort =
+      this.state === 'locomotion' || this.state === 'swim' ? clamp01((input.speed - 2.2) / 4.5) : 0;
+    this.exertion += (effort - this.exertion) * Math.min(1, dt / (effort > this.exertion ? 6 : 25));
+    const st = this.style;
+    this.breathPhase = (this.breathPhase + (dt * st.breathRate * (1 + 1.8 * this.exertion)) / 60) % 1;
+    const u = this.breathPhase;
+    // Inhale over 40 % of the cycle, a slower exhale.
+    const b = u < 0.4 ? smoothstep(0, 1, u / 0.4) : 1 - smoothstep(0, 1, (u - 0.4) / 0.6);
+    const depth = st.breathDepth * (1 + 1.6 * this.exertion) * b;
+    out.addEuler(B.spine, -depth * 0.3, 0, 0);
+    out.addEuler(B.chest, -depth * 0.7, 0, 0);
+    out.addEuler(B.neck, depth * 0.6, 0, 0);
+    out.addEuler(B.clavicleL, 0, 0, depth * 0.9);
+    out.addEuler(B.clavicleR, 0, 0, -depth * 0.9);
+
+    if (this.state !== 'locomotion') return;
+    // Lean into acceleration (forward speeding up, back slowing down) …
+    const forward = clamp(Math.atan(this.accel / GRAVITY) * RAD2DEG * 0.6, -6, 8);
+    // … and into turns (turning left, heading increasing, leans left: Z−), the eyes kept level.
+    const side = -clamp(Math.atan((input.speed * this.turnRate) / GRAVITY) * RAD2DEG * 0.7, -12, 12);
+    if (forward !== 0 || side !== 0) {
+      out.addEuler(B.hips, 0, 0, side * 0.35);
+      out.addEuler(B.spine, forward * 0.45, 0, side * 0.35);
+      out.addEuler(B.chest, forward * 0.35, 0, side * 0.2);
+      out.addEuler(B.head, -forward * 0.5, 0, -side * 0.6);
+    }
   }
 
   private stateFor(input: AnimatorInput): AnimState {
@@ -403,7 +598,7 @@ export class Animator {
     const c = this.clips;
     switch (this.state) {
       case 'locomotion':
-        this.loco.update(input.speed, dt, out);
+        this.loco.update(input.speed, dt, out, this.scale, this.idlePose);
         return;
       case 'crouch':
         this.crouch.update(input.speed, dt, out);

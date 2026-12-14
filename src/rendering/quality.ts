@@ -34,6 +34,8 @@ export interface QualitySettings {
   /** Hard caps on pedestrians and traffic vehicles around the camera. */
   readonly maxPedestrians: number;
   readonly maxTraffic: number;
+  /** People within this distance of the camera draw their detailed mesh, metres. */
+  readonly characterDetail: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityPresetName, QualitySettings>> = {
@@ -55,6 +57,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetName, QualitySettings
     propDistance: 140,
     maxPedestrians: 24,
     maxTraffic: 16,
+    characterDetail: 16,
   },
   medium: {
     name: 'medium',
@@ -74,6 +77,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetName, QualitySettings
     propDistance: 220,
     maxPedestrians: 48,
     maxTraffic: 30,
+    characterDetail: 24,
   },
   high: {
     name: 'high',
@@ -93,6 +97,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetName, QualitySettings
     propDistance: 300,
     maxPedestrians: 80,
     maxTraffic: 45,
+    characterDetail: 34,
   },
 };
 
@@ -125,5 +130,6 @@ export function scaleQuality(
     renderScale: base.renderScale * resolutionScale,
     drawDistance: Math.round(base.drawDistance * viewDistance),
     propDistance: Math.round(base.propDistance * viewDistance),
+    characterDetail: Math.round(base.characterDetail * viewDistance),
   };
 }

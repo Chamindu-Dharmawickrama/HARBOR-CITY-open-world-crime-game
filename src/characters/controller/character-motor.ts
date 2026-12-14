@@ -72,6 +72,9 @@ interface ClimbState {
   duration: number;
 }
 
+/** Ground the controller can climb: a grounded character rests on it (steeper ground slides). */
+const REST_NORMAL_Y = Math.cos((MOTOR.maxSlopeDeg * Math.PI) / 180);
+
 const CHARACTER_GROUPS = interactionGroups(
   Group.CHARACTER,
   Group.WORLD | Group.PROP | Group.VEHICLE | Group.DEBRIS | Group.CHARACTER,
@@ -114,7 +117,10 @@ export class CharacterMotor {
   private airTime = 0;
   private readonly desired: Vector = { x: 0, y: 0, z: 0 };
   private readonly moved: Vector = { x: 0, y: 0, z: 0 };
+  private readonly colliderAt: Vector = { x: 0, y: 0, z: 0 };
   private readonly hit: RayHit = createRayHit();
+  /** The ground probed under the capsule at the last step was too steep to stand on. */
+  private steep = false;
   private contact: CharacterCollision | null = null;
 
   constructor(
@@ -136,9 +142,10 @@ export class CharacterMotor {
     );
     this.kcc = world.createCharacterController(MOTOR.skin);
     this.kcc.setUp({ x: 0, y: 1, z: 0 });
-    // Larger normal nudge: avoids single-frame stalls the controller otherwise produces when
-    // sliding along flat colliders (measured: 11 → 0 stalled frames per 300 on a box floor).
-    this.kcc.setNormalNudgeFactor(0.05);
+    // Small normal nudge: the capsule pops up by this much on every floor contact (0.05 bobbed
+    // standing people by 5 cm). Single-frame stalls along floors and walls came from pushing into
+    // the floor each step, which a resting character no longer does (see restsOnGround).
+    this.kcc.setNormalNudgeFactor(0.001);
     this.kcc.setMaxSlopeClimbAngle((MOTOR.maxSlopeDeg * Math.PI) / 180);
     this.kcc.setMinSlopeSlideAngle(((MOTOR.maxSlopeDeg + 4) * Math.PI) / 180);
     this.kcc.enableAutostep(MOTOR.stepHeight, 0.2, false);
@@ -260,6 +267,12 @@ export class CharacterMotor {
     if (swimming) {
       const floatY = this.env.waterLevel - MOTOR.floatDepth;
       this.velocity.y = Math.max(-3, Math.min(3, (floatY - this.pos.y) * 4));
+    } else if (this.restsOnGround()) {
+      // Standing or walking on walkable ground: no push into it. Every contact with the floor makes
+      // the controller nudge the capsule up along the normal, and the snap pulls it back down the
+      // next step: a push of gravity × dt each step bobbed the body by the nudge (and crept down
+      // slopes). Snap-to-ground still follows slopes and steps down.
+      this.velocity.y = 0;
     } else {
       this.velocity.y = Math.max(-MOTOR.terminalSpeed, this.velocity.y - MOTOR.gravity * dt);
     }
@@ -296,8 +309,10 @@ export class CharacterMotor {
       }
       this.airTime = 0;
       // Zero (not slightly negative) vertical speed on the ground: snap-to-ground follows slopes down,
-      // and a constant downward push prevents the controller's autostep from climbing kerbs.
-      this.velocity.y = Math.max(this.velocity.y, 0);
+      // and a constant downward push prevents the controller's autostep from climbing kerbs (and on
+      // walkable footing the next step adds no gravity either: see restsOnGround). On ground too
+      // steep to stand on, gravity keeps building so the character slides off.
+      if (!this.steep) this.velocity.y = Math.max(this.velocity.y, 0);
       if (this.mode === 'air') this.mode = 'ground';
     } else {
       this.airTime += dt;
@@ -317,6 +332,21 @@ export class CharacterMotor {
     }
 
     this.commit();
+  }
+
+  /**
+   * On the ground on walkable footing (probed under the capsule): the step adds no gravity.
+   * Ground too steep to stand on, or none found under the middle (an edge), keeps the push, so
+   * steep slopes still slide and edges still drop.
+   */
+  private restsOnGround(): boolean {
+    this.steep = false;
+    if (!this.grounded || this.mode !== 'ground' || this.velocity.y > 0) return false;
+    const hit = this.hit;
+    const p = this.pos;
+    if (!this.physics.castRay(p.x, p.y + 0.1, p.z, 0, -1, 0, 0.6, hit, PROBE_GROUPS)) return false;
+    this.steep = hit.ny < REST_NORMAL_Y;
+    return !this.steep;
   }
 
   /** Removes the velocity component pushing into walls the controller collided with this step. */
@@ -363,7 +393,18 @@ export class CharacterMotor {
     this.crouched = crouched;
     const half = crouched ? MOTOR.crouchHalf : MOTOR.standHalf;
     this.collider.setHalfHeight(half);
-    this.collider.setTranslationWrtParent({ x: 0, y: half + MOTOR.radius, z: 0 });
+    const centre = this.colliderAt;
+    centre.x = 0;
+    centre.y = half + MOTOR.radius;
+    centre.z = 0;
+    this.collider.setTranslationWrtParent(centre);
+    // The world pose follows the new offset only at the next physics step. Until then the controller
+    // would sweep the resized capsule at its old centre: standing up, that is a capsule sunk into the
+    // floor by the height difference, which the controller pushed out (a 0.34 m jump into the air).
+    centre.x = this.pos.x;
+    centre.y = this.pos.y + half + MOTOR.radius;
+    centre.z = this.pos.z;
+    this.collider.setTranslation(centre);
   }
 
   /** Probes for a climbable ledge in front; starts the climb if one is found. */

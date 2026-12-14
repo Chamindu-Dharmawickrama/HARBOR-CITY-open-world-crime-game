@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { FOOTSTEP_VARIANTS_PER_SOLE } from '../../audio/synth/foley-sounds';
 import { Animator, emptyAnimatorInput, type AnimatorInput } from '../../characters/anim/animator';
-import { buildClipLibrary } from '../../characters/anim/clip';
+import { buildClipLibrary } from '../../characters/anim/clip-library';
 import { Pose } from '../../characters/anim/pose';
-import { ANIMATION_CLIPS } from '../../content/animations';
+import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { AUDIO_TUNING } from '../../content/audio';
 import { GroundSurface } from '../../world/gen/types';
 import { footDown, footstepSurface, Footsteps, type StepSound } from './footsteps';
 
-const library = buildClipLibrary(ANIMATION_CLIPS);
+const library = buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION);
 const DT = 1 / 60;
 
 function angleX(pose: Pose, bone: 'upperLegL' | 'upperLegR'): number {
@@ -92,7 +92,7 @@ describe('footDown', () => {
 describe('Footsteps', () => {
   it('step at the animation cadence: two per cycle of the walk, run and sprint clips', () => {
     const cases: [speed: number, clip: 'walk' | 'run' | 'sprint'][] = [
-      [1.6, 'walk'],
+      [1.4, 'walk'],
       [4.6, 'run'],
       [7.2, 'sprint'],
     ];
@@ -110,8 +110,9 @@ describe('Footsteps', () => {
       expect(heard.length).toBeGreaterThan(6);
       for (let i = 1; i < heard.length; i++) expect(heard[i].foot).not.toBe(heard[i - 1].foot);
       for (const step of heard) {
-        if (step.foot === 0) expect(step.legs, `left at ${speed} m/s`).toBeLessThan(-20);
-        else expect(step.legs, `right at ${speed} m/s`).toBeGreaterThan(20);
+        // (Running, the swinging thigh is already near vertical when the other foot lands.)
+        if (step.foot === 0) expect(step.legs, `left at ${speed} m/s`).toBeLessThan(-5);
+        else expect(step.legs, `right at ${speed} m/s`).toBeGreaterThan(5);
       }
     }
   });
@@ -124,7 +125,7 @@ describe('Footsteps', () => {
   });
 
   it('follow distant NPCs animated every few frames', () => {
-    const heard = walk({ speed: 1.6, seconds: 12, npc: true, stride: 3 });
+    const heard = walk({ speed: 1.4, seconds: 12, npc: true, stride: 3 });
     expect(Math.abs(heard.length - 24 / library.walk.duration)).toBeLessThanOrEqual(1.5);
   });
 
