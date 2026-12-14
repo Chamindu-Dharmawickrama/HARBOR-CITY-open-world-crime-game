@@ -1,4 +1,4 @@
-import { BUS_INDEX, type AudioBusName } from '../buses';
+import { AUDIO_BUSES, BUS_INDEX, type AudioBusName } from '../buses';
 import { VoiceLimiter } from '../mix/voice-limiter';
 import type { Mixer } from '../mix/mixer';
 import {
@@ -119,7 +119,7 @@ export class VoicePool {
     /** Sources nearer than this use HRTF panning; farther ones equal-power. */
     private readonly hrtfDistance: number,
   ) {
-    this.limiter = new VoiceLimiter(capacity, 6);
+    this.limiter = new VoiceLimiter(capacity, AUDIO_BUSES.length);
     for (let i = 0; i < capacity; i++) this.voices.push(new PooledVoice(ctx));
   }
 

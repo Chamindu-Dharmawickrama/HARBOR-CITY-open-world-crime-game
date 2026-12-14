@@ -151,6 +151,41 @@ describe('SettingsStore', () => {
     expect(s.gameplay).toEqual(defaultGameplaySettings());
   });
 
+  it('migrates v3 settings to v4: the music channel starts at the old radio level and mute', () => {
+    const turnedDown = migrateSettings({
+      version: 3,
+      audio: { volumes: { radio: 0.2, sfx: 0.7 }, muted: { radio: true } },
+    });
+    expect(turnedDown.version).toBe(SETTINGS_VERSION);
+    expect(turnedDown.audio.volumes.music).toBe(0.2);
+    expect(turnedDown.audio.muted.music).toBe(true);
+    expect(turnedDown.audio.volumes.radio).toBe(0.2);
+    expect(turnedDown.audio.volumes.sfx).toBe(0.7);
+    const untouched = migrateSettings({ version: 3, audio: { volumes: {}, muted: {} } });
+    expect(untouched.audio.volumes.music).toBe(DEFAULT_AUDIO_VOLUMES.radio);
+    expect(untouched.audio.muted.music).toBe(false);
+  });
+
+  it('keeps the music volume apart from every other channel', () => {
+    const storage = new MemoryStorage();
+    const store = new SettingsStore(storage);
+    const settings = defaultSettings();
+    settings.audio.volumes.music = 0.15;
+    settings.audio.muted.music = true;
+    store.save(settings);
+    const loaded = store.load();
+    expect(loaded.audio.volumes.music).toBe(0.15);
+    expect(loaded.audio.muted.music).toBe(true);
+    for (const channel of AUDIO_CHANNELS) {
+      if (channel === 'music') continue;
+      expect(loaded.audio.volumes[channel]).toBe(DEFAULT_AUDIO_VOLUMES[channel]);
+      expect(loaded.audio.muted[channel]).toBe(false);
+    }
+    expect(
+      migrateSettings({ version: 4, audio: { volumes: { music: 0, radio: 0.9 }, muted: {} } }).audio.volumes,
+    ).toMatchObject({ music: 0, radio: 0.9 });
+  });
+
   it('round-trips graphics and gameplay settings, clamping bad values', () => {
     const storage = new MemoryStorage();
     const store = new SettingsStore(storage);

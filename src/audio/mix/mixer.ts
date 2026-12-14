@@ -12,8 +12,8 @@ export interface ReverbWeights {
 
 /**
  * The mix: per-bus dry inputs and reverb sends (both at the bus volume), three procedural
- * reverbs crossfaded by the listener's surroundings, groups (world, radio, ui) for pausing,
- * then a master compressor, a brick-wall-ish limiter and the master volume.
+ * reverbs crossfaded by the listener's surroundings, groups (world, radio + music, ui) for
+ * pausing, then a master compressor, a brick-wall-ish limiter and the master volume.
  *
  *   voice ─dry─▶ input[bus] ─▶ group ─▶ preMaster ─▶ compressor ─▶ limiter ─▶ master ─▶ out
  *   voice ─wet─▶ send[bus] ─▶ reverb (street | tunnel | interior) ─▶ world group
@@ -36,6 +36,8 @@ export class Mixer {
   private masterVolume = 1;
   private masterMuted = false;
   private paused = false;
+  private meters: Record<AudioBusName, AnalyserNode> | null = null;
+  private meterData: Float32Array<ArrayBuffer> | null = null;
 
   constructor(
     private readonly ctx: BaseAudioContext,
@@ -86,7 +88,11 @@ export class Mixer {
     const input = {} as Record<AudioBusName, GainNode>;
     const send = {} as Record<AudioBusName, GainNode>;
     for (const bus of AUDIO_BUSES) {
-      const group = WORLD_BUSES.has(bus) ? this.world : bus === 'radio' ? this.radio : this.ui;
+      const group = WORLD_BUSES.has(bus)
+        ? this.world
+        : bus === 'radio' || bus === 'music'
+          ? this.radio
+          : this.ui;
       input[bus] = gain();
       input[bus].connect(group);
       send[bus] = gain();
@@ -111,6 +117,34 @@ export class Mixer {
     return this.muted.get(bus) === true ? 0 : (this.volumes.get(bus) ?? 1);
   }
 
+  /** The gain a bus applies right now (follows the volume glide). */
+  busGain(bus: AudioBusName): number {
+    return this.input[bus].gain.value;
+  }
+
+  /** Dev and tests: taps every bus after its volume with an analyser (once; adds no sound). */
+  startMeters(): void {
+    if (this.meters) return;
+    const meters = {} as Record<AudioBusName, AnalyserNode>;
+    for (const bus of AUDIO_BUSES) {
+      meters[bus] = new AnalyserNode(this.ctx, { fftSize: 2048 });
+      this.input[bus].connect(meters[bus]);
+    }
+    this.meters = meters;
+    this.meterData = new Float32Array(2048);
+  }
+
+  /** RMS of a bus over the last 2048 samples after its volume, or −1 without meters. */
+  busLevel(bus: AudioBusName): number {
+    const meter = this.meters?.[bus];
+    const data = this.meterData;
+    if (!meter || !data) return -1;
+    meter.getFloatTimeDomainData(data);
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+    return Math.sqrt(sum / data.length);
+  }
+
   setMaster(volume: number, muted: boolean): void {
     this.masterVolume = Math.max(0, Math.min(1, volume));
     this.masterMuted = muted;
@@ -121,7 +155,7 @@ export class Mixer {
     return this.masterMuted;
   }
 
-  /** Paused: world sounds fade out, the radio ducks, UI sounds stay. */
+  /** Paused: world sounds fade out, the radio and its music duck, UI sounds stay. */
   setPaused(paused: boolean): void {
     if (paused === this.paused) return;
     this.paused = paused;

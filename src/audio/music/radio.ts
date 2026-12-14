@@ -60,8 +60,9 @@ const PENDING = 8;
 /**
  * The car radio: three generated stations whose programmes run on the game clock. Tuning in
  * finds the segment at the current clock time and joins it mid-way (a burst of static covers the
- * switch). Songs play on the station's deck; DJ links, idents and ads are babble voices through
- * a "microphone" band-pass with subtitles.
+ * switch). Songs and jingles play on the station's deck into the music bus; DJ links, idents
+ * and ads are babble voices through a "microphone" band-pass with subtitles, into the radio bus
+ * (so the player can set the music and the talk apart).
  */
 export class Radio {
   station = -1;
@@ -72,8 +73,11 @@ export class Radio {
   /** DJ / ad lines spoken since boot (probe). */
   linesSpoken = 0;
   private readonly decks: (StationDeck | null)[];
+  /** Talk (DJ, ads, static) and music each pass an on/off gate and a ducker. */
   private readonly output: GainNode;
   private readonly ducker: GainNode;
+  private readonly musicOutput: GainNode;
+  private readonly musicDucker: GainNode;
   private duckLevel = 1;
   private readonly voiceBus: GainNode;
   private readonly dj: BabbleVoice;
@@ -102,6 +106,9 @@ export class Radio {
     this.output = new GainNode(ctx, { gain: 0 });
     this.ducker = new GainNode(ctx, { gain: 1 });
     this.output.connect(this.ducker).connect(mixer.input.radio);
+    this.musicOutput = new GainNode(ctx, { gain: 0 });
+    this.musicDucker = new GainNode(ctx, { gain: 1 });
+    this.musicOutput.connect(this.musicDucker).connect(mixer.input.music);
     // Voices through a broadcast microphone band.
     this.voiceBus = new GainNode(ctx, { gain: 0.9 });
     const low = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 180, Q: 0.7 });
@@ -154,7 +161,9 @@ export class Radio {
   duck(level: number): void {
     if (Math.abs(level - this.duckLevel) < 0.01) return;
     this.duckLevel = level;
-    this.ducker.gain.setTargetAtTime(level, this.ctx.currentTime, 0.2);
+    const t = this.ctx.currentTime;
+    this.ducker.gain.setTargetAtTime(level, t, 0.2);
+    this.musicDucker.gain.setTargetAtTime(level, t, 0.2);
   }
 
   /** Radio on (in a vehicle) or off; turning on rejoins the programme at `clock`. */
@@ -165,6 +174,7 @@ export class Radio {
     if (on && this.station >= 0) this.join(clock, true);
     else this.silence(t);
     this.output.gain.setTargetAtTime(on ? 1 : 0, t, on ? 0.15 : 0.25);
+    this.musicOutput.gain.setTargetAtTime(on ? 1 : 0, t, on ? 0.15 : 0.25);
   }
 
   /** Tunes to station `index` (−1: off) at game-clock time `clock`. */
@@ -228,7 +238,7 @@ export class Radio {
       deck = new StationDeck(
         this.ctx,
         setup.sound,
-        this.output,
+        this.musicOutput,
         this.kit(setup.sound.kit),
         this.waves,
         this.buffers.crackle,

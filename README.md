@@ -236,7 +236,7 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   same from the console.
 
 ### Sound and radio
-- Every sound is generated in code with the Web Audio API: there are no audio files. About 140 sounds are synthesised
+- Every sound is generated in code with the Web Audio API: there are no audio files. About 185 sounds are synthesised
   while the city loads, and the engines and the radio music are synthesised live. Sound starts with your first click
   or key press.
 - Engines are synthesised from each car's revs, throttle and load (an AudioWorklet synth: firing pulses from the
@@ -248,7 +248,11 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Every gun sounds different. A far gunshot arrives late (the speed of sound), duller and with more echo; shots in the
   tunnel ring longer than on the street. Explosions, bullet whizzes, ricochets, metal, glass, concrete and flesh hits,
   punches and bat swings, doors, window smashes, tyre bursts and the hotwire starter all have their own sounds.
-- Footsteps change with the surface (pavement, grass, gravel, metal, water) and splash in the rain.
+- Footsteps land when the feet do: each step plays as the walk, run or crouch animation puts a foot down, so the
+  rhythm follows the pace. A step is a heel strike and then the ball of the foot (one firm strike when running),
+  with the body's weight, sole scuff and the ground's own sound: pavement, gravel crunch, grass, a hollow steel
+  deck, or splashes on rain-soaked streets. Walking and running sound different, people wear trainers or hard
+  shoes, and no variant repeats twice in a row; strokes splash when you swim.
 - Sounds behind buildings are muffled. The echo follows where you are: open street, the tunnel, or under a bridge.
 - Ambience follows the district, the hour and the weather: traffic rumble and horns downtown, gulls, foghorns and
   water at the docks, birds by day and crickets at night in the suburbs, nightlife after dark, rain and dripping
@@ -259,8 +263,9 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   while you are tuned away, so switching back picks up mid-song.
 - Story characters speak in their own babble voice under the subtitles, and the radio turns down while they talk.
 - Sound cues for heat badges, mission passed and failed, money, the menus and getting CUFFED or FLATLINED.
-- Volume and mute for master, effects, vehicles, voices, radio, ambience and menus in **Esc → Settings → Audio**,
-  saved in the browser.
+- Volume and mute for master, music, effects, vehicles, voices, radio talk, ambience and menus in **Esc → Settings →
+  Audio**, applied as you drag and saved in the browser. **Music** is the background music (the radio's songs and
+  jingles); **Radio talk** is its DJs and ads.
 
 ### Map, money and saving
 - A **minimap** in the corner turns with the camera (or keeps north up) and zooms out as you speed up. It shows

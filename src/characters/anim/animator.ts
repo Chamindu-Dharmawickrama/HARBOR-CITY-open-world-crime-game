@@ -190,9 +190,30 @@ export class Animator {
     return this.handsUpWeight;
   }
 
-  /** Locomotion phase (0..1, left foot down at 0) — for footstep sounds later. */
+  /** Locomotion phase (0..1, left foot down at 0). */
   get phase(): number {
     return this.loco.phase;
+  }
+
+  /**
+   * Phase of the cycle the current state plays (0..1; left foot down at 0, right at 0.5;
+   * strokes while swimming), or −1 in states without one (air, climb, dead, seated).
+   * Footstep sounds follow it.
+   */
+  get gaitPhase(): number {
+    switch (this.state) {
+      case 'locomotion':
+        return this.loco.phase;
+      case 'crouch':
+        return this.crouch.phase;
+      case 'swim':
+        return this.swim.phase;
+      case 'air':
+      case 'climb':
+      case 'dead':
+      case 'seated':
+        return -1;
+    }
   }
 
   /** How much foot IK should apply in the current state (0..1). */

@@ -13,12 +13,15 @@ import {
 } from './call-sounds';
 import { rms } from './dsp';
 import {
+  FOOTSTEP_GAITS,
+  FOOTSTEP_SOLES,
   FOOTSTEP_SURFACES,
   renderCuffs,
   renderFootstep,
   renderLanding,
   renderSplash,
   renderStarter,
+  renderSwimStroke,
 } from './foley-sounds';
 import {
   renderConcreteHit,
@@ -73,7 +76,10 @@ describe('sound recipes', () => {
   check('tyre burst', (rng) => renderTyreBurst(SR, rng));
   check('door', (rng) => renderDoor(SR, rng));
   for (const surface of FOOTSTEP_SURFACES)
-    check(`footstep ${surface}`, (rng) => renderFootstep(surface, SR, rng));
+    for (const gait of FOOTSTEP_GAITS)
+      for (const sole of FOOTSTEP_SOLES)
+        check(`footstep ${surface} ${gait} ${sole}`, (rng) => renderFootstep(surface, gait, sole, SR, rng));
+  check('swim stroke', (rng) => renderSwimStroke(SR, rng));
   check('landing', (rng) => renderLanding(SR, rng));
   check('splash', (rng) => renderSplash(SR, rng));
   check('starter', (rng) => renderStarter(SR, rng));

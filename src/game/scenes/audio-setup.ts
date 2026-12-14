@@ -22,7 +22,7 @@ import type { AudioPanelModel } from '../../ui/menus/audio-panel';
 import { SurfaceIndex } from '../../world/mesh/surface-index';
 import type { CityModel } from '../../world/gen/city-layout';
 import { AudioRays } from '../audio/audio-rays';
-import { Footsteps } from '../audio/footsteps';
+import { audioStepSink, Footsteps } from '../audio/footsteps';
 import { ListenerSpace } from '../audio/listener-space';
 import { speedWind, VehicleSounds } from '../audio/vehicle-sounds';
 import type { Engine } from '../engine';
@@ -34,10 +34,11 @@ import type { VehicleWorld } from './vehicle-setup';
 
 const CHANNEL_LABELS: Readonly<Record<AudioChannel, string>> = {
   master: 'Master',
+  music: 'Music',
   sfx: 'Effects',
   vehicles: 'Vehicles',
   voice: 'Dialogue',
-  radio: 'Radio',
+  radio: 'Radio talk',
   ambience: 'Ambience',
   ui: 'Interface',
 };
@@ -60,6 +61,7 @@ export function audioPanelModel(engine: Engine, audio: AudioEngine): AudioPanelM
   const settings = engine.settings;
   const preview: Readonly<Record<AudioChannel, string>> = {
     master: 'ui:select',
+    music: 'ui:music',
     sfx: 'door',
     vehicles: 'horn:car',
     voice: 'ui:objective',
@@ -161,14 +163,13 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
     AUDIO_TUNING.bedRange,
   );
   const footsteps = new Footsteps(
-    audio,
+    audioStepSink(audio),
     (x, z) => {
       const district = model.terrain.districtAt(x, z);
       return district ? surfaces.sample(x, z, district).surface : -1;
     },
     () => environment.weather.wetness > 0.55,
-    AUDIO_TUNING.footstepRange,
-    AUDIO_TUNING.footstepNpcs,
+    AUDIO_TUNING,
   );
   vehicleWorld.npcs.listeners.removed.push((npc) => footsteps.forget(npc));
   const mix = createAmbienceMix();
@@ -552,7 +553,13 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
 
       // Vehicles, sirens, footsteps.
       vehicleSounds.update(dt, p.x, p.y, p.z);
-      footsteps.update(dt, player?.player ?? null, vehicleWorld.npcs.npcs, p.x, p.z);
+      footsteps.update(
+        player?.player ?? null,
+        player?.presentation ?? null,
+        vehicleWorld.npcs.npcs,
+        p.x,
+        p.z,
+      );
       // Fire: the nearest burning vehicle.
       if (fire) {
         let best: VehicleInstance | null = null;
@@ -654,8 +661,8 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
   };
   commands.register({
     name: 'audio',
-    usage: 'audio [status|start|mute|unmute|volume <channel> <0..1>|test <sound>|burst [n]|reset]',
-    help: 'Audio engine: status, start, master mute, channel volumes, play a test sound',
+    usage: 'audio [status|start|mute|unmute|volume <channel> <0..1>|test <sound>|burst [n]|meter|reset]',
+    help: 'Audio engine: status, start, master mute, channel volumes, play a test sound, bus meters',
     run: (args) => {
       const sub = args[0] ?? 'status';
       switch (sub) {
@@ -711,13 +718,19 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
           }
           return `Burst of ${n}.`;
         }
+        case 'meter': {
+          const mixer = audio.parts?.mixer;
+          if (!mixer) throw new CommandError(`Audio is ${audio.state} (click the game first).`);
+          mixer.startMeters();
+          return 'Bus meters on (audio probe: levels).';
+        }
         case 'reset':
           engine.settings.resetAudio();
           return 'Audio mix reset.';
         default:
           if (isAudioBus(sub)) return JSON.stringify(engine.settings.current.audio.volumes[sub]);
           throw new CommandError(
-            'Usage: audio [status|start|mute|unmute|volume <channel> <0..1>|test <sound>|reset]',
+            'Usage: audio [status|start|mute|unmute|volume <channel> <0..1>|test <sound>|burst [n]|meter|reset]',
           );
       }
     },
@@ -805,6 +818,14 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
     const limiter = parts?.pool.limiter;
     const perBus: Record<string, number> = {};
     if (limiter) AUDIO_BUSES.forEach((b, i) => (perBus[b] = limiter.activeOnBus(i)));
+    const buses: Record<string, number> = {};
+    const levels: Record<string, number> = {};
+    if (parts)
+      for (const b of AUDIO_BUSES) {
+        buses[b] = Number(parts.mixer.busGain(b).toFixed(3));
+        const level = parts.mixer.busLevel(b);
+        if (level >= 0) levels[b] = Number(level.toFixed(5));
+      }
     const sirens: { vehicle: number; doppler: number; mode: string }[] = [];
     if (parts)
       for (let s = 0; s < parts.sirens.size; s++)
@@ -876,7 +897,14 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
         tunnel: Number(space.tunnel.toFixed(2)),
       },
       reverb: parts ? { ...parts.mixer.reverb } : null,
+      buses,
+      levels,
       footsteps: footsteps.steps,
+      stepCycles: Number(footsteps.playerCycles.toFixed(3)),
+      lastStep:
+        footsteps.steps > 0
+          ? `${footsteps.last.surface}:${footsteps.last.gait}:${footsteps.last.foot === 0 ? 'L' : 'R'}`
+          : null,
       rays: rays.casts,
       errors: audio.errors,
     };

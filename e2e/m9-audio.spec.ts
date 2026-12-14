@@ -14,7 +14,18 @@ interface AudioProbe {
   dialogue: { lines: number; syllables: number; speaking: boolean; speaker: string };
   ambience: { traffic: number; district: string | null };
   reverb: { street: number; tunnel: number; interior: number } | null;
+  /** Gain each bus applies now, and its post-volume RMS once `audio meter` is on. */
+  buses: Record<string, number>;
+  levels: Record<string, number>;
+  footsteps: number;
+  /** Gait cycles the player's animation ran while moving. */
+  stepCycles: number;
+  lastStep: string | null;
   errors: string[];
+}
+
+interface PlayerProbe {
+  speed: number;
 }
 
 interface SettingsProbe {
@@ -90,11 +101,23 @@ test.describe('M9 — audio and radio', () => {
     await expect(page.getByTestId('audio-panel')).toBeVisible();
     await page.getByTestId('audio-volume-radio').fill('40');
     await page.getByTestId('audio-mute-ambience').check();
+    // Background music has its own slider: it changes the music bus at once (while paused too).
+    await expect(page.getByTestId('audio-volume-music')).toBeVisible();
+    await page.getByTestId('audio-volume-music').fill('30');
+    await audio(page, (x) => Math.abs(x.buses['music'] - 0.3) < 0.01, 10_000);
+    await page.getByTestId('audio-mute-music').check();
+    await audio(page, (x) => x.buses['music'] < 0.001, 10_000);
     await screenshot(page, 'M9', 'audio-panel');
     const settings = await probe<SettingsProbe>(page, 'settings');
-    expect(settings.version).toBe(3);
+    expect(settings.version).toBe(4);
     expect(settings.audio.volumes['radio']).toBeCloseTo(0.4, 5);
+    expect(settings.audio.volumes['music']).toBeCloseTo(0.3, 5);
+    expect(settings.audio.muted['music']).toBe(true);
     expect(settings.audio.muted['ambience']).toBe(true);
+    // The other buses keep their own levels.
+    const mix = await probe<AudioProbe>(page, 'audio');
+    expect(mix.buses['radio']).toBeCloseTo(0.4, 2);
+    expect(mix.buses['sfx']).toBeCloseTo(1, 2);
     await page.getByTestId('audio-reset').click();
     expect((await probe<SettingsProbe>(page, 'settings')).audio.muted['ambience']).toBe(false);
     await page.getByTestId('menu-back').click();
@@ -176,6 +199,120 @@ test.describe('M9 — audio and radio', () => {
     await screenshot(page, 'M9', 'radio');
     expect(a.errors).toEqual([]);
     expect(errors).toEqual([]);
+  });
+
+  test('footsteps follow the animation: the running and walking cadence, alternating feet', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const errors = await bootGame(page, `${BOOT}&weather=clear&time=12:00`);
+    await settle(page);
+    await clickToStart(page);
+    // Only the player walks (NPC steps count too).
+    await command(page, 'peds off');
+    await command(page, 'peds clear');
+    await command(page, 'traffic off');
+    await waitTicks(page, 30);
+    const still = (await probe<AudioProbe>(page, 'audio')).footsteps;
+    await waitTicks(page, 60);
+    expect((await probe<AudioProbe>(page, 'audio')).footsteps).toBe(still);
+
+    // Run (default pace, 4.6 m/s): two steps per 0.68 s run cycle.
+    const keys = async (codes: string[], down: boolean): Promise<void> => {
+      for (const c of codes) await key(page, c, down);
+    };
+    const stride = async (
+      codes: string[],
+      ticks: number,
+    ): Promise<{ steps: number; cycles: number; rate: number; speed: number; last: string }> => {
+      await keys(codes, true);
+      await waitTicks(page, 40); // up to speed
+      const before = await probe<AudioProbe>(page, 'audio');
+      const t0 = await page.evaluate(() => performance.now());
+      let speed = 0;
+      for (let i = 0; i < ticks / 30; i++) {
+        await waitTicks(page, 30);
+        speed += (await probe<PlayerProbe>(page, 'player')).speed / (ticks / 30);
+      }
+      const a = await probe<AudioProbe>(page, 'audio');
+      const seconds = ((await page.evaluate(() => performance.now())) - t0) / 1000;
+      await keys(codes, false);
+      const steps = a.footsteps - before.footsteps;
+      return {
+        steps,
+        cycles: a.stepCycles - before.stepCycles,
+        rate: steps / seconds,
+        speed,
+        last: a.lastStep ?? '',
+      };
+    };
+    // The animation runs on frame time; at SwiftShader frame rates the sim is slower than it, so
+    // steps are counted against the gait cycles the player's animation ran: two per cycle.
+    const run = await stride(['KeyW'], 180);
+    expect(run.speed).toBeGreaterThan(3.5);
+    expect(run.last).toMatch(/^(hard|grass|gravel|metal):run:[LR]$/);
+    expect(run.steps).toBeGreaterThan(5);
+    expect(Math.abs(run.steps - 2 * run.cycles)).toBeLessThanOrEqual(1.5);
+    await waitTicks(page, 60);
+
+    // Walk (Z held, 1.6 m/s): the walking set, at the slower walk cadence (1.05 s vs 0.68 s cycles).
+    const walked = await stride(['KeyZ', 'KeyS'], 180);
+    expect(walked.speed).toBeGreaterThan(1);
+    expect(walked.speed).toBeLessThan(2.5);
+    expect(walked.last).toMatch(/:walk:[LR]$/);
+    expect(walked.steps).toBeGreaterThan(3);
+    expect(Math.abs(walked.steps - 2 * walked.cycles)).toBeLessThanOrEqual(1.5);
+    expect(run.rate).toBeGreaterThan(walked.rate * 1.2);
+
+    // Standing again: silence.
+    await waitTicks(page, 40);
+    const stopped = (await probe<AudioProbe>(page, 'audio')).footsteps;
+    await waitTicks(page, 90);
+    expect((await probe<AudioProbe>(page, 'audio')).footsteps).toBe(stopped);
+    expect((await probe<AudioProbe>(page, 'audio')).errors).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('the Music slider sets the radio songs apart in real time and is remembered', async ({ page }) => {
+    test.setTimeout(240_000);
+    const errors = await bootGame(page, BOOT);
+    await settle(page);
+    await clickToStart(page);
+    await command(page, 'audio meter');
+    await command(page, 'spawncar meridian enter');
+    // A song on air reaches the music bus.
+    await audio(page, (x) => x.radio.on && x.radio.segment === 'song' && x.radio.notes > 0, 120_000);
+    await audio(page, (x) => x.levels['music'] > 0.0005, 30_000);
+    const station = (await probe<AudioProbe>(page, 'audio')).radio.station;
+
+    // Turn the music down to silence from the pause menu: the song fades, the radio keeps playing.
+    await page.evaluate(() => window.__HARBOR__?.input.keyDown('Escape'));
+    await expect(page.getByTestId('pause-menu')).toBeVisible();
+    await page.evaluate(() => window.__HARBOR__?.input.keyUp('Escape'));
+    await page.getByTestId('menu-settings').click();
+    await page.getByTestId('menu-audio').click();
+    await page.getByTestId('audio-volume-music').fill('0');
+    await audio(page, (x) => x.buses['music'] < 0.001 && x.levels['music'] < 0.00005, 10_000);
+    let a = await probe<AudioProbe>(page, 'audio');
+    expect(a.radio.on).toBe(true);
+    expect(a.radio.station).toBe(station);
+    expect(a.buses['radio']).toBeGreaterThan(0.5);
+    // And back up: the same song plays on.
+    await page.getByTestId('audio-volume-music').fill('50');
+    await audio(page, (x) => Math.abs(x.buses['music'] - 0.5) < 0.01 && x.levels['music'] > 0.0002, 10_000);
+    await page.getByTestId('menu-back').click();
+    await page.getByTestId('menu-resume').click();
+    await expect(page.getByTestId('pause-menu')).toBeHidden();
+    a = await probe<AudioProbe>(page, 'audio');
+    expect(a.radio.station).toBe(station);
+    expect(a.errors).toEqual([]);
+    expect(errors).toEqual([]);
+
+    // A new session starts with the stored level.
+    await bootGame(page, BOOT);
+    const settings = await probe<SettingsProbe>(page, 'settings');
+    expect(settings.audio.volumes['music']).toBeCloseTo(0.5, 5);
+    expect(settings.audio.muted['music']).toBe(false);
   });
 
   test('a mission dialogue line is spoken by the character’s babble voice', async ({ page }) => {

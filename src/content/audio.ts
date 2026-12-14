@@ -25,11 +25,18 @@ export const AUDIO_TUNING = {
   /** NPC footsteps are heard inside this range (m) for at most this many NPCs. */
   footstepRange: 16,
   footstepNpcs: 6,
+  /** Footstep level by gait (× each sound's own loudness); NPC steps are scaled by `npc`. */
+  footstepGain: { walk: 0.7, run: 0.95, sprint: 1.1, crouch: 0.35, swim: 0.65, npc: 0.55 },
+  /** Ground speeds (m/s): no steps below `min`, the running set from `run`, sprint level from `sprint`. */
+  footstepSpeeds: { min: 0.35, run: 3.2, sprint: 6 },
+  /** Share of NPCs in hard-soled shoes (leather, heels); the player wears trainers. */
+  hardSoles: 0.4,
 } as const;
 
 /** Default mix per settings channel (0..1). */
 export const AUDIO_DEFAULT_VOLUMES = {
   master: 0.8,
+  music: 0.65,
   sfx: 1,
   vehicles: 0.9,
   voice: 1,

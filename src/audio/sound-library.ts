@@ -12,12 +12,16 @@ import {
   renderThunder,
 } from './synth/call-sounds';
 import {
+  FOOTSTEP_GAITS,
+  FOOTSTEP_SOLES,
   FOOTSTEP_SURFACES,
+  FOOTSTEP_VARIANTS_PER_SOLE,
   renderCuffs,
   renderFootstep,
   renderLanding,
   renderSplash,
   renderStarter,
+  renderSwimStroke,
 } from './synth/foley-sounds';
 import {
   renderConcreteHit,
@@ -47,7 +51,7 @@ export const LOOP_RATE = 32000;
  *
  *   gunshot:<weapon>  explosion  explosion:small  swing  whizz  punch  punch:heavy
  *   metal:small|medium|large  glass  concrete  ricochet  ping  flesh  tyreBurst  door
- *   step:<surface>  landing  splash  starter  cuffs
+ *   step:<surface>:<gait> (soft soles, then hard)  swim  landing  splash  starter  cuffs
  *   bird  gull  foghorn  dog  thunder:near  thunder:far  horn:<kind>  ui:<cue>
  *   loop:<kind>  drum:<kit>:<voice>  noise (2 s of white noise for voices)
  */
@@ -79,7 +83,13 @@ export function renderSoundLibrary(
   add('flesh', 3, () => renderFleshHit(sr, rng));
   add('tyreBurst', 1, () => renderTyreBurst(sr, rng));
   add('door', 2, () => renderDoor(sr, rng));
-  for (const surface of FOOTSTEP_SURFACES) add(`step:${surface}`, 4, () => renderFootstep(surface, sr, rng));
+  for (const surface of FOOTSTEP_SURFACES)
+    for (const gait of FOOTSTEP_GAITS)
+      for (const sole of FOOTSTEP_SOLES)
+        add(`step:${surface}:${gait}`, FOOTSTEP_VARIANTS_PER_SOLE, () =>
+          renderFootstep(surface, gait, sole, sr, rng),
+        );
+  add('swim', 3, () => renderSwimStroke(sr, rng));
   add('landing', 2, () => renderLanding(sr, rng));
   add('splash', 2, () => renderSplash(sr, rng));
   add('starter', 1, () => renderStarter(sr, rng));

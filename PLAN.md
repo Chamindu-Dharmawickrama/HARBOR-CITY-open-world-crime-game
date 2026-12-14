@@ -296,7 +296,7 @@ T4  police  missions  economy  ui
   street lamps light the ground with additive splats instead of real lights.
 
 ### Audio (procedural Web Audio)
-- **Mixer:** buses sfx, vehicles, voice, radio, ambience, UI; master compressor + limiter; reverb sends with procedural
+- **Mixer:** buses sfx, vehicles, voice, radio (talk), music (radio songs), ambience, UI; master compressor + limiter; reverb sends with procedural
   impulse responses (street, tunnel, interior); occlusion low-pass behind buildings; HRTF near the listener; priority
   voice limiter (~32 voices).
 - **Engine:** AudioWorklet synth — firing-pulse train from cylinder count and RPM, exhaust resonance, intake noise,
@@ -522,12 +522,12 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Wet-road reflections (High) are screen-space: what is off screen is not reflected, and reflections fade at the screen edges.
 - Ambient occlusion (Medium, High) is not masked behind transparent surfaces: glass, rain, smoke and headlight beams in front of a crease can look slightly darker.
 - Vehicle shadows come from the whole body with its windows, also when the glass is shattered.
-- Audio is synthesised at load, not streamed: about 140 sounds (~30 MB of buffers) are rendered before the city appears, which adds about a second to loading. Variety comes from up to four rendered variants per sound (footsteps also vary in pitch).
+- Audio is synthesised at load, not streamed: about 185 sounds (~33 MB of buffers) are rendered before the city appears, which adds about a second to loading. Variety comes from up to four rendered variants per sound; footsteps have three per shoe type (trainers, hard soles) for each surface and gait, and also vary in pitch and level.
 - Sound starts on the first click or key press (browser autoplay rules); until then the game is silent.
 - Only the nearest 5 running vehicles have their own engine voice; every other car feeds one non-directional traffic bed whose level follows their count and distance. Engines have no Doppler; sirens do (three siren voices, nearest first).
 - Occlusion is a single ray: one per gunshot or blast when it plays, and one per frame round-robin over the engine and siren voices. Rays test static world colliders, which exist only inside the physics ring (about 150 m on Low, 210 m on Medium); farther sounds get distance low-pass and delay but are never occluded. Sounds are occluded by buildings and terrain only, not by vehicles or props.
 - Reverb spaces are guessed from three rays around the listener: open street, tunnel (roofed with walls close on both sides) and "interior" (any other roofed space — under a bridge or an overpass, since there are no enterable interiors yet).
-- Footsteps are placed by distance walked (a step per stride), not by the animation's foot contacts; NPC footsteps play for the 6 nearest walkers within 16 m. Surfaces: hard (asphalt, concrete, paving), gravel, grass, metal and water; in the rain hard ground splashes like shallow water.
+- Footsteps play on the frame the animation puts a foot down (cycle phase 0 left, 0.5 right), so they are as precise as the frame rate (about 16 ms at 60 fps). NPC footsteps play for the first 6 walkers within 16 m. Surfaces: hard (asphalt, concrete, paving), gravel, grass, metal (steel) and wet paving in the rain; there is no wood, and shallow water at the shore sounds like the ground under it. Each set has three variants per shoe (trainers, hard soles), with pitch and level spread per step.
 - Collision sounds come in four materials (metal in three sizes, glass, concrete, flesh); there is no wood or plastic.
 - The radio plays only inside vehicles, the player's car; parked and traffic cars have no radio, and there are no radios in the world.
 - The radio clock is the simulation clock since the page loaded: within a session re-tuning picks the station up mid-song, but every load starts the rotation from the same point, and the station does not follow the time of day.

@@ -14,6 +14,7 @@ export const UI_SOUNDS = [
   'heatDown',
   'cash',
   'flatline',
+  'music',
 ] as const;
 export type UiSound = (typeof UI_SOUNDS)[number];
 
@@ -112,6 +113,18 @@ const CUES: Readonly<
       [83, 0, 0.08, 0.6],
       [83, 0.7, 0.08, 0.6],
       [83, 1.4, 2.4, 0.55],
+    ],
+  },
+  /** Preview of the music volume: a chord under a short rising phrase. */
+  music: {
+    wave: 'soft',
+    notes: [
+      [57, 0, 0.9, 0.3],
+      [60, 0, 0.9, 0.28],
+      [64, 0, 0.9, 0.28],
+      [69, 0.14, 0.22, 0.45],
+      [72, 0.28, 0.22, 0.45],
+      [76, 0.42, 0.55, 0.5],
     ],
   },
 };

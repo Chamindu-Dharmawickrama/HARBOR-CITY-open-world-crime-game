@@ -189,6 +189,26 @@ export function normalize(out: Float32Array, peak = 0.9): Float32Array {
   return out;
 }
 
+/**
+ * Scales the buffer so the RMS of its first `seconds` is `target` (equal loudness across
+ * variants, whatever their transients), then down again if the peak would pass `maxPeak`.
+ */
+export function normalizeLoudness(
+  out: Float32Array,
+  sampleRate: number,
+  target: number,
+  seconds: number,
+  maxPeak = 0.98,
+): Float32Array {
+  const level = rms(out, 0, Math.ceil(seconds * sampleRate));
+  if (level < 1e-9) return out;
+  let peak = 0;
+  for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
+  const k = Math.min(target / level, maxPeak / peak);
+  for (let i = 0; i < out.length; i++) out[i] *= k;
+  return out;
+}
+
 /** Short linear fades at both ends (no clicks on one-shots). */
 export function fadeEdges(
   out: Float32Array,

@@ -2,7 +2,7 @@ import { cloneBindings, DEFAULT_BINDINGS, parseBindings, type BindingMap } from 
 import { DEFAULT_INPUT_SETTINGS } from '../core/input/input-system';
 
 /** Bump when the stored shape changes; add a migration step below. */
-export const SETTINGS_VERSION = 3;
+export const SETTINGS_VERSION = 4;
 export const SETTINGS_KEY = 'harbor-city:settings';
 
 export interface ControlSettings {
@@ -11,8 +11,20 @@ export interface ControlSettings {
   padLookSpeed: number;
 }
 
-/** Volume channels: the master and one per audio bus (same names as the audio engine's buses). */
-export const AUDIO_CHANNELS = ['master', 'sfx', 'vehicles', 'voice', 'radio', 'ambience', 'ui'] as const;
+/**
+ * Volume channels: the master and one per audio bus (same names as the audio engine's buses).
+ * `music` is the background music (the radio's songs), `radio` the radio's DJs and ads.
+ */
+export const AUDIO_CHANNELS = [
+  'master',
+  'music',
+  'sfx',
+  'vehicles',
+  'voice',
+  'radio',
+  'ambience',
+  'ui',
+] as const;
 export type AudioChannel = (typeof AUDIO_CHANNELS)[number];
 
 export interface AudioSettings {
@@ -24,6 +36,7 @@ export interface AudioSettings {
 /** Default mix (v1 settings migrate to this). */
 export const DEFAULT_AUDIO_VOLUMES: Readonly<Record<AudioChannel, number>> = {
   master: 0.8,
+  music: 0.65,
   sfx: 1,
   vehicles: 0.9,
   voice: 1,
@@ -175,6 +188,8 @@ function readGameplay(data: unknown, out: GameplaySettings): void {
  * as the radio keys get their default bindings from `parseBindings`).
  * v2 → v3: graphics (preset, resolution scale, view distance) and gameplay options start at
  * their defaults.
+ * v3 → v4: the radio's songs moved to their own `music` channel; it starts at the old radio
+ * level and mute (that slider was mostly music), the radio channel keeps the talk.
  */
 export function migrateSettings(data: unknown): GameSettings {
   const result = defaultSettings();
@@ -185,6 +200,10 @@ export function migrateSettings(data: unknown): GameSettings {
   // v1 is the first stored format; older/unversioned data carries nothing worth keeping.
   if (version < 1) return result;
   if (version >= 2) readAudio(record['audio'], result.audio);
+  if (version >= 2 && version < 4) {
+    result.audio.volumes.music = result.audio.volumes.radio;
+    result.audio.muted.music = result.audio.muted.radio;
+  }
   if (version >= 3) {
     readGraphics(record['graphics'], result.graphics);
     readGameplay(record['gameplay'], result.gameplay);
