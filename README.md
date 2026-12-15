@@ -16,8 +16,13 @@ external art or audio assets.
 
 | | | | |
 |---|---|---|---|
-| ![Noon: the player and pedestrians at a crossing, with sun shadows](docs/screenshots/noon-shadows.jpg) | ![Dusk: a car's headlights at the crossing, lit windows and a pink sky](docs/screenshots/dusk-headlights.jpg) | ![Night in the rain: lit windows, a glowing sign and a wet street](docs/screenshots/night-rain.jpg) | ![Morning fog on the same street corner](docs/screenshots/morning-fog.jpg) |
-| Noon: sun shadows and pedestrians at a crossing | Dusk: headlights and lit windows | Night in the rain: wet streets and street lamps | Morning fog |
+| ![Noon: the player and a pedestrian at a crossing, with sun shadows, cracked paving and glass offices](docs/screenshots/noon-shadows.jpg) | ![Dusk: a car at the crossing under a pink sky, with lit shopfronts](docs/screenshots/dusk-headlights.jpg) | ![Night in the rain: lit rooms behind the windows, a glowing sign and a wet street](docs/screenshots/night-rain.jpg) | ![Morning fog on the same street corner](docs/screenshots/morning-fog.jpg) |
+| Noon: sun shadows, weathered paving, glass offices | Dusk: a pink sky and lit shopfronts | Night in the rain: lit rooms behind the windows, wet streets | Morning fog |
+
+| | | | |
+|---|---|---|---|
+| ![A green sedan parked at the kerb, with its cabin, tail lamps and alloy wheels, in front of shopfronts with rooms behind the glass](docs/screenshots/car-sedan.jpg) | ![A red sports car parked by a park with broadleaf and conifer trees](docs/screenshots/car-sports.jpg) | ![A downtown sidewalk: recessed windows, shopfronts, cracked slabs, lamps and a hydrant](docs/screenshots/facades.jpg) | ![A suburban street with houses, garden trees and street lamps](docs/screenshots/suburbs.jpg) |
+| Every car is modelled in code: cabin, lamps, wheels and clear-coat paint | A sports car by the park: leaf-cluster trees and tiered conifers | Recessed windows, shopfronts with rooms behind them, weathered slabs | Linden Heights: clapboard houses, garden trees, street lamps |
 
 | | | | |
 |---|---|---|---|
@@ -28,15 +33,15 @@ external art or audio assets.
 |---|---|
 | ![Copperline Bridge between the docks and downtown](docs/screenshots/copperline.jpg) | ![Meridian downtown seen from the harbour](docs/screenshots/downtown.jpg) |
 | Copperline Bridge, from Gantry Point docks to Meridian | Meridian (downtown), seen from the harbour |
-| ![A downtown street with AI traffic, a bus and a pedestrian](docs/screenshots/street-traffic.jpg) | ![Driving a taken cab at 75 km/h with the chase camera](docs/screenshots/driving.jpg) |
-| Street level: AI traffic, a bus and pedestrians | Driving a taken cab: chase camera, gear and speed readout |
+| ![AI traffic at a junction: a van, a sedan and pedestrians by the park](docs/screenshots/street-traffic.jpg) | ![Driving a taken police cruiser at 81 km/h with the chase camera](docs/screenshots/driving.jpg) |
+| Street level: AI traffic and pedestrians at rush hour | Driving a taken police cruiser: chase camera, gear and speed readout |
 | ![A firefight in the combat test arena](docs/screenshots/combat-arena.jpg) | ![A molotov fire on the road at dusk](docs/screenshots/molotov.jpg) |
-| The combat test arena: a hit, spent casings and bullet holes | Molotov: ground fire and smoke at dusk |
+| The combat test arena: the squad in cover, bullet holes in the wall | Molotov: ground fire and smoke at dusk |
 | ![Mission 1 title card, objective and route on the minimap](docs/screenshots/mission-start.jpg) | ![Dez greets Cass on the corner, with a subtitle](docs/screenshots/mission-dialogue.jpg) |
 | Mission 1 starts: title card, objective, waypoint and route | Dez greets Cass on the corner: subtitles with the speaker's name |
 
 <sub>Every screenshot was captured in the game on a Radeon 780M at 1920 × 1080: the city on the Medium preset, the
-character lab (`?scene=lab`, second row except the last) on High.</sub>
+character lab (`?scene=lab`, third row except the last) on High. Retaken for the cars and city update (15 December 2026).</sub>
 
 ---
 
@@ -360,8 +365,9 @@ and Load; then click the view to capture the mouse and start playing.
 For a production build, run `npm run build` (output in `dist/`) and then `npm run preview`.
 
 The game picks the **Medium** preset by default. On an older or slower GPU, choose **Low** in **Esc → Settings →
-Graphics** (it applies at the next start) or lower the resolution scale (it applies at once); on a dedicated GPU,
-**High** adds full-resolution ambient occlusion, wet-road reflections and longer shadows.
+Graphics** (it applies at the next start) or lower the resolution scale (it applies at once). Low also leaves out the
+rooms behind the windows and the road cracks, patches and manholes. On a dedicated GPU, **High** adds full-resolution
+ambient occlusion, wet-road reflections, longer shadows and detailed cars to a greater distance.
 
 **URL options**
 
@@ -465,12 +471,12 @@ edge, **F** takes the stairs or the lift.
 | Debug overlay | F3 (or `?debug=1`): FPS, frame-time graph, per-system timings, draw calls, streaming queue |
 | Physics collider lines | F4 |
 | Console | `` ` `` (backtick), then type `help` |
-| Free-fly camera | `fly` (WASD, E/Q up/down, Shift fast); `goto <place>` also switches to it |
+| Free-fly camera | `fly` (WASD, E/Q up/down, Shift fast); `goto <place>` also switches to it; `goto <x> <y\|+h> <z> [yaw°] [pitch°]` places it exactly (`+h` = metres above the ground) |
 | Obstacle course | `course`, then `tpplayer wall12\|wall26\|tower10\|tower30\|water\|ceiling\|wallwalk` |
 | Player state | `damage <n>`, `heal`, `armor`, `kill`, `respawn`, `tpplayer <x> <z>` |
 | Character lab (`?scene=lab`) | `lab cast random [seed] [count]\|story\|player`, `lab mode idle\|walk\|tread\|circle\|aim [m/s]`, `lab cam lineup\|close\|face\|profile\|torso\|side\|back\|feet\|free [index] [extra distance]`, `lab arms auto\|hang\|pockets\|behind\|folded`, `lab style on\|off`, `lab detail near\|far`, `lab rate <k>` (0 pauses), `lab step <s>` |
 | Motion trace | `animtrace [seconds] [people]` records the player and the nearest people every frame (root, speed, heading, joint angles, stride) and the player's height every physics step; read it with the `animTrace` probe |
-| Vehicles | `spawncar <id> [enter\|locked\|driver]`, `fix`, `explode`, `vdamage <n>`, `siren`, `gearbox manual\|auto`, `telemetry` (with F3) |
+| Vehicles | `spawncar <id> [enter\|locked\|driver\|parked]`, `viewcar [front\|side\|left\|rear\|top\|<degrees>] [distance] [height]` (look at the nearest vehicle), `clearcars`, `fix`, `explode`, `vdamage <n>`, `siren`, `gearbox manual\|auto`, `telemetry` (with F3) |
 | Vehicle ids | `brisa` `meridian` `cab` `vireo` `brakker` `haul` `courier` `linewalker` `sprint` `interceptor` `medic` `bulwark` `vaultline` `gullwing` `patrol` |
 | Driving pad | `course`, then `tpplayer pad` (200 m pad with ramp), `tpplayer barrier` (crash wall), `tpplayer mooring` (boats) |
 | Traffic and crowds | `traffic on\|off\|clear`, `peds on\|off\|clear`, `time HH:MM [game min/s]`, `lanes` (draws lanes, junction paths, signals and pedestrian routes), `nearsignal`, `gunshot`, `pedtest` |
