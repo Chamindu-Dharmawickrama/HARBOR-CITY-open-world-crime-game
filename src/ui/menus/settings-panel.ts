@@ -4,6 +4,8 @@ import {
   type GameplaySettings,
   type GraphicsPreset,
   type GraphicsSettings,
+  SCREEN_MODES,
+  type ScreenMode,
 } from '../../save/settings-store';
 
 /** What the gameplay and graphics pages edit; the game applies and persists the changes. */
@@ -33,15 +35,21 @@ const PRESET_LABELS: Readonly<Record<GraphicsPreset, string>> = {
   high: 'High',
 };
 
+const SCREEN_LABELS: Readonly<Record<ScreenMode, string>> = {
+  fullscreen: 'Full screen',
+  window: 'Window',
+};
+
 function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
-/** Gameplay options (checkboxes) and graphics (preset, resolution, view distance). */
+/** Gameplay options (checkboxes) and graphics (screen mode, preset, resolution, view distance). */
 export class SettingsPanel {
   readonly gameplay: HTMLDivElement;
   readonly graphics: HTMLDivElement;
   private readonly checks = new Map<keyof GameplaySettings, HTMLInputElement>();
+  private readonly screen: HTMLSelectElement;
   private readonly preset: HTMLSelectElement;
   private readonly presetNote: HTMLParagraphElement;
   private readonly resolution: HTMLInputElement;
@@ -74,6 +82,23 @@ export class SettingsPanel {
     this.graphics = document.createElement('div');
     this.graphics.className = 'hc-options';
     this.graphics.dataset['testid'] = 'graphics-panel';
+    const screenRow = document.createElement('label');
+    screenRow.className = 'hc-option hc-option-wide';
+    const screenText = document.createElement('span');
+    screenText.textContent = 'Screen';
+    this.screen = document.createElement('select');
+    this.screen.dataset['testid'] = 'option-screen';
+    for (const mode of SCREEN_MODES) {
+      const option = document.createElement('option');
+      option.value = mode;
+      option.textContent = SCREEN_LABELS[mode];
+      this.screen.appendChild(option);
+    }
+    this.screen.addEventListener('change', () => {
+      const screenMode = this.screen.value as ScreenMode;
+      this.model.setGraphics({ ...this.model.getGraphics(), screenMode });
+    });
+    screenRow.append(screenText, this.screen);
     const presetRow = document.createElement('label');
     presetRow.className = 'hc-option hc-option-wide';
     const presetText = document.createElement('span');
@@ -136,7 +161,7 @@ export class SettingsPanel {
     this.resolutionValue = resolutionValue;
     this.distance = distance;
     this.distanceValue = distanceValue;
-    this.graphics.append(presetRow, this.presetNote, resolutionRow, distanceRow);
+    this.graphics.append(screenRow, presetRow, this.presetNote, resolutionRow, distanceRow);
     this.refresh();
   }
 
@@ -144,6 +169,7 @@ export class SettingsPanel {
     const g = this.model.getGameplay();
     for (const [key, input] of this.checks) input.checked = g[key];
     const gfx = this.model.getGraphics();
+    this.screen.value = gfx.screenMode;
     this.preset.value = gfx.preset;
     const active = this.model.activePreset();
     const pinned = this.model.presetPinned();

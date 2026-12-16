@@ -190,7 +190,12 @@ describe('SettingsStore', () => {
     const storage = new MemoryStorage();
     const store = new SettingsStore(storage);
     const settings = defaultSettings();
-    settings.graphics = { preset: 'low', resolutionScale: 0.75, viewDistance: 1.2 };
+    settings.graphics = {
+      screenMode: 'window',
+      preset: 'low',
+      resolutionScale: 0.75,
+      viewDistance: 1.2,
+    };
     settings.gameplay = { ...settings.gameplay, manualGearbox: true, minimapRotates: false, hints: false };
     store.save(settings);
     const loaded = store.load();
@@ -207,5 +212,13 @@ describe('SettingsStore', () => {
     expect(bad.gameplay.manualGearbox).toBe(false);
     expect(bad.gameplay.lockOn).toBe(false);
     expect(bad.gameplay.subtitles).toBe(true);
+  });
+
+  it('opens full screen until the player picks a window (v4 settings included)', () => {
+    expect(defaultSettings().graphics.screenMode).toBe('fullscreen');
+    const v4 = migrateSettings({ version: 4, graphics: { preset: 'low' } });
+    expect(v4.graphics).toMatchObject({ screenMode: 'fullscreen', preset: 'low' });
+    const bad = migrateSettings({ version: 5, graphics: { screenMode: 'huge' } });
+    expect(bad.graphics.screenMode).toBe('fullscreen');
   });
 });

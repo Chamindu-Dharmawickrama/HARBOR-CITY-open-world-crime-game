@@ -2,7 +2,7 @@ import { cloneBindings, DEFAULT_BINDINGS, parseBindings, type BindingMap } from 
 import { DEFAULT_INPUT_SETTINGS } from '../core/input/input-system';
 
 /** Bump when the stored shape changes; add a migration step below. */
-export const SETTINGS_VERSION = 4;
+export const SETTINGS_VERSION = 5;
 export const SETTINGS_KEY = 'harbor-city:settings';
 
 export interface ControlSettings {
@@ -49,7 +49,13 @@ export const DEFAULT_AUDIO_VOLUMES: Readonly<Record<AudioChannel, number>> = {
 export const GRAPHICS_PRESETS = ['low', 'medium', 'high'] as const;
 export type GraphicsPreset = (typeof GRAPHICS_PRESETS)[number];
 
+/** How the game fills the display: the whole screen, or the browser window. */
+export const SCREEN_MODES = ['fullscreen', 'window'] as const;
+export type ScreenMode = (typeof SCREEN_MODES)[number];
+
 export interface GraphicsSettings {
+  /** Full screen (from the first click or key press) or window; applies at once. */
+  screenMode: ScreenMode;
   /** Quality preset (a URL `?preset=` overrides it; a change applies at the next start). */
   preset: GraphicsPreset;
   /** Multiplier on the preset's render resolution (applies at once). */
@@ -108,7 +114,7 @@ export function defaultAudioSettings(): AudioSettings {
 }
 
 export function defaultGraphicsSettings(): GraphicsSettings {
-  return { preset: 'medium', resolutionScale: 1, viewDistance: 1 };
+  return { screenMode: 'fullscreen', preset: 'medium', resolutionScale: 1, viewDistance: 1 };
 }
 
 export function defaultGameplaySettings(): GameplaySettings {
@@ -164,6 +170,9 @@ function readAudio(data: unknown, out: AudioSettings): void {
 function readGraphics(data: unknown, out: GraphicsSettings): void {
   if (typeof data !== 'object' || data === null) return;
   const g = data as Record<string, unknown>;
+  const screenMode = g['screenMode'];
+  if (typeof screenMode === 'string' && (SCREEN_MODES as readonly string[]).includes(screenMode))
+    out.screenMode = screenMode as ScreenMode;
   const preset = g['preset'];
   if (typeof preset === 'string' && (GRAPHICS_PRESETS as readonly string[]).includes(preset))
     out.preset = preset as GraphicsPreset;
@@ -190,6 +199,7 @@ function readGameplay(data: unknown, out: GameplaySettings): void {
  * their defaults.
  * v3 → v4: the radio's songs moved to their own `music` channel; it starts at the old radio
  * level and mute (that slider was mostly music), the radio channel keeps the talk.
+ * v4 → v5: the screen mode starts at full screen.
  */
 export function migrateSettings(data: unknown): GameSettings {
   const result = defaultSettings();

@@ -30,6 +30,7 @@ import { getQuality, isQualityPresetName, scaleQuality, type QualityPresetName }
 import { createInstanceSyncSystem, createRenderObjectSyncSystem } from '../rendering/render-sync';
 import { showFatalError } from '../ui/fatal-error';
 import { LoadingScreen } from '../ui/loading-screen';
+import { installScreenMode } from '../ui/screen-mode';
 import { BenchRecorder, type BenchResult } from './bench';
 import { SettingsService } from './settings-service';
 import { registerCoreCommands } from './dev-commands';
@@ -103,6 +104,11 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
   const rngs = new RngStreams(params.seed);
   const benchMode = params.bench !== null;
   const settings = new SettingsService();
+  // Full screen or window, as set in the menu (tests and benchmarks keep their window).
+  if (params.scene === 'city' && !params.test && !benchMode) {
+    const setScreenMode = installScreenMode(settings.current.graphics.screenMode);
+    settings.onChange((s) => setScreenMode(s.graphics.screenMode));
+  }
   // The graphics setting picks the preset unless the URL names one; benches use the plain presets.
   const qualityFor = (name: QualityPresetName) => {
     const g = settings.current.graphics;

@@ -337,6 +337,9 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   Backspace, Esc) and a gamepad (D-pad, A, B, Start).
 - Settings: manual gearbox, gamepad lock-on, mouse aim assist, minimap rotation, subtitles, tutorial hints; graphics
   preset (applies at the next start), resolution scale and view distance (apply at once).
+- **Full screen** by default, from your first click or key press (browsers don't let a page do it on its own).
+  Choose **Window** in **Settings → Graphics → Screen** to stay windowed; the choice is remembered. In Chrome and
+  Edge a short Esc pauses and holding Esc leaves full screen.
 - A **weapon wheel** (hold Tab or LB): the game slows down while you point at a weapon with the mouse or the right
   stick.
 - The HUD also shows a clock and a "Saving…" / "Loading area…" indicator.
