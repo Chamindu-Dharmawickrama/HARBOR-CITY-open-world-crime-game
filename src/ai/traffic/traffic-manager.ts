@@ -492,8 +492,8 @@ export class TrafficManager {
     this.sim.removeCar(e.car);
     e.vehicle.aiDriven = false;
     e.vehicle.indicator = 0;
-    // Back to ordinary controls (the player may reverse a car taken from traffic).
-    e.sim.controls.allowReverse = true;
+    // Its controls now belong to whoever takes it: held while driverless (no reverse), the
+    // player's pedals (arcade reverse on) once they drive it.
   }
 
   /**

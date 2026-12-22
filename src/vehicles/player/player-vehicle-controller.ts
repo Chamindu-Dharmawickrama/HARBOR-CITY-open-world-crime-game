@@ -14,6 +14,7 @@ import type { PhysicsWorld } from '../../physics/physics-world';
 import { ChaseCamera, type ChaseTarget } from '../../rendering/camera/chase-camera';
 import type { CameraCollision } from '../../rendering/camera/orbit-camera';
 import { RaycastVehicle } from '../sim/raycast-vehicle';
+import { parkedControls } from '../sim/vehicle-controls';
 import type { VehicleInstance, VehicleManager } from '../vehicle-manager';
 import { DriveInputShaper, type DriveInputRaw } from './drive-input';
 
@@ -408,7 +409,10 @@ export class PlayerVehicleController {
       c.brake = v.wrecked ? 1 : 0;
       c.steer = 0;
       c.handbrake = false;
+      c.allowReverse = false;
     } else {
+      // The player's pedals: holding the brake at a standstill reverses (held vehicles turn it off).
+      c.allowReverse = true;
       const raw = this.rawDrive;
       raw.throttle = Math.max(0, input.axis('throttle'));
       raw.brake = Math.max(0, input.axis('brake'));
@@ -467,9 +471,8 @@ export class PlayerVehicleController {
     this.phase = 'exiting';
     this.seat.door.copy(this.exitPointLocal(v));
     if (this.door >= 0) v.view.doorTarget[this.door] = 1;
-    v.sim.controls.throttle = 0;
-    v.sim.controls.brake = 1;
-    v.sim.controls.handbrake = true;
+    // Held while the player climbs out (also when it was left in reverse gear).
+    parkedControls(v.sim.controls);
   }
 
   /** Jumps out of a moving vehicle: tumbles with part of its speed and takes a knock. */

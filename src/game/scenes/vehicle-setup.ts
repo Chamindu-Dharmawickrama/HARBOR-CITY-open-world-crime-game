@@ -569,6 +569,14 @@ export function setupDriving(
           onFire: v.onFire,
           engineHealth: v.engineHealth,
           sleeping: v.sim.body.isSleeping(),
+          engineOn: v.sim.engineOn,
+          gear: v.sim.telemetry.gear,
+          rpm: v.sim.telemetry.rpm,
+          throttle: v.sim.telemetry.throttle,
+          speed: v.sim.telemetry.speed,
+          // Fastest-spinning wheel (rad/s): a held vehicle's wheels stand still.
+          wheelSpin:
+            v.sim instanceof RaycastVehicle ? Math.max(0, ...v.sim.wheels.map((w) => Math.abs(w.omega))) : 0,
         };
       })
       .sort((a, b) => a.d - b.d)

@@ -36,6 +36,21 @@ interface MissionProbe {
   actors: { id: string; present: boolean; x: number; z: number }[];
 }
 
+interface VehiclesProbe {
+  list: {
+    model: string;
+    x: number;
+    z: number;
+    occupied: boolean;
+    engineOn: boolean;
+    gear: number;
+    rpm: number;
+    throttle: number;
+    speed: number;
+    wheelSpin: number;
+  }[];
+}
+
 const BOOT = 'test=1&preset=low';
 
 async function command(page: Page, line: string): Promise<string> {
@@ -187,6 +202,26 @@ test.describe('M7 — missions', () => {
     expect(dez).toBeDefined();
     if (dez) expect(Math.hypot(p.x - dez.x, p.z - dez.z)).toBeLessThan(8);
     expect(m.actors.map((a) => a.id).sort()).toEqual(['dez', 'ride']);
+    // The Brakker waits at the kerb with its driver and the engine running: it idles in a forward
+    // gear with every wheel still (held, it once engaged reverse against the handbrake: the engine
+    // at the limiter, a rear wheel spinning).
+    m = await mission(page, (x) => x.actors.some((a) => a.id === 'ride' && a.present));
+    await waitTicks(page, 120);
+    const ride = m.actors.find((a) => a.id === 'ride');
+    const cars = await probe<VehiclesProbe>(page, 'vehicles');
+    const brakker = cars.list.find(
+      (v) => v.model === 'brakker' && ride !== undefined && Math.hypot(v.x - ride.x, v.z - ride.z) < 3,
+    );
+    expect(brakker, JSON.stringify(cars.list.slice(0, 5))).toBeDefined();
+    if (brakker) {
+      expect(brakker.occupied).toBe(true);
+      expect(brakker.engineOn).toBe(true);
+      expect(brakker.gear).toBeGreaterThan(0);
+      expect(brakker.throttle).toBe(0);
+      expect(brakker.rpm).toBeLessThan(800); // idle 750
+      expect(brakker.wheelSpin).toBeLessThan(0.5);
+      expect(brakker.speed).toBeLessThan(0.3);
+    }
     await screenshot(page, 'M7', 'mission-1-retry');
     expect(errors).toEqual([]);
   });

@@ -245,10 +245,12 @@ export class VehicleManager {
           if ((v.driver !== 'player' && !v.aiDriven) || v.wrecked) {
             if (v.sim.speed < 1.5 || v.wrecked) parkedControls(v.sim.controls);
             else {
-              // Driverless but rolling (bailed out): coast to a stop.
+              // Driverless but rolling (bailed out): coast to a stop (never reverse: in reverse
+              // gear the brake would drive it on backwards).
               v.sim.controls.throttle = 0;
               v.sim.controls.brake = 0.15;
               v.sim.controls.handbrake = false;
+              v.sim.controls.allowReverse = false;
             }
           }
           const water = v.sim.water;

@@ -8,8 +8,10 @@ export interface VehicleControls {
   steer: number;
   handbrake: boolean;
   /**
-   * Holding the brake at a standstill engages reverse (arcade controls). AI drivers turn this off:
-   * they brake to hold a stop and must never roll backwards.
+   * Holding the brake at a standstill engages reverse, where the brake pedal drives (arcade
+   * controls), and a boat's brake backs it up. Only a driver's pedals do that: AI drivers and held
+   * vehicles turn it off — the brake then only brakes, and a vehicle left in reverse gear shifts
+   * back to first.
    */
   allowReverse: boolean;
 }
@@ -18,12 +20,17 @@ export function emptyControls(): VehicleControls {
   return { throttle: 0, brake: 0, steer: 0, handbrake: false, allowReverse: true };
 }
 
-/** Parked: no driver — brakes and handbrake hold the car. */
+/**
+ * Parked or held (no driver, a waiting AI driver, someone getting in or out): brakes and handbrake
+ * hold the vehicle; the engine, if it runs, idles. Never reverse: with the arcade rule the held
+ * brake engaged reverse gear, and reverse drove at full throttle against the handbrake (engine at
+ * the limiter, one rear wheel spinning, front-wheel-drive cars backing away).
+ */
 export function parkedControls(out: VehicleControls): VehicleControls {
   out.throttle = 0;
   out.brake = 1;
   out.steer = 0;
   out.handbrake = true;
-  out.allowReverse = true;
+  out.allowReverse = false;
   return out;
 }

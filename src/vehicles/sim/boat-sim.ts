@@ -25,6 +25,8 @@ const SAMPLES: readonly (readonly [number, number])[] = [
 const MAX_DEPTH = 1.2;
 /** Downward speed (m/s) at which landing in the water counts as a splash. */
 const SPLASH_SPEED = 2.5;
+/** Without reverse allowed, reverse thrust fades out as the headway falls below this (m/s). */
+const BRAKE_FADE_SPEED = 1.5;
 
 function rotate(q: Rotation, x: number, y: number, z: number, out: Vector): Vector {
   const { x: qx, y: qy, z: qz, w: qw } = q;
@@ -167,7 +169,10 @@ export class BoatSim implements VehicleSim {
     const vLat = lv.x * lx + lv.z * lz;
     const c = this.controls;
     const throttle = this.engineOn ? c.throttle * this.enginePower : 0;
-    const reverse = this.engineOn ? c.brake * this.enginePower : 0;
+    // The brake is reverse thrust. Only a helmsman who may reverse backs up with it; otherwise (an
+    // AI pilot slowing down, a moored boat) it takes off headway and stops once the boat is still.
+    const backing = c.allowReverse ? 1 : Math.min(1, Math.max(0, vLong / BRAKE_FADE_SPEED));
+    const reverse = this.engineOn ? c.brake * this.enginePower * backing : 0;
 
     if (this.submerged > 0) {
       const wetness = this.submerged;

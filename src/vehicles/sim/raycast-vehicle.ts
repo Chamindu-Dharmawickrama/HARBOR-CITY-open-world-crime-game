@@ -427,6 +427,13 @@ export class RaycastVehicle implements VehicleSim {
           this.reverseHold = 0;
         }
       } else this.reverseHold = 0;
+    } else if (!c.allowReverse) {
+      // In reverse with nobody allowed to reverse (held after the player stepped out mid-reverse, an
+      // AI driver done reversing): back to first, and the brake pedal brakes instead of driving.
+      dt0.shiftTo(1);
+      drive = c.throttle;
+      brake = c.brake;
+      this.reverseHold = 0;
     } else {
       drive = c.brake;
       brake = c.throttle;

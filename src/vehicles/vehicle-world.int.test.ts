@@ -17,8 +17,9 @@ import type { ParkingSpot } from '../world/gen/parking';
 import { createVehicleMaterials } from './body/vehicle-materials';
 import { DAMAGE, VehicleDamage } from './damage/vehicle-damage';
 import { ParkedVehicles } from './parked/parked-vehicles';
+import { RaycastVehicle } from './sim/raycast-vehicle';
 import type { VehicleDef } from './vehicle-def';
-import { VehicleManager } from './vehicle-manager';
+import { VehicleManager, type VehicleInstance } from './vehicle-manager';
 
 const DT = 1 / 60;
 let rapier: Rapier;
@@ -87,6 +88,21 @@ function setup(): {
   return { physics, manager, damage, npcs, bus, events, step };
 }
 
+function rig(v: VehicleInstance): RaycastVehicle {
+  if (!(v.sim instanceof RaycastVehicle)) throw new Error(`${v.def.id} is not a road vehicle`);
+  return v.sim;
+}
+
+/** Held with the engine running: first gear, idle revs, no throttle, every wheel still. */
+function expectIdlingAtRest(v: VehicleInstance): void {
+  const sim = rig(v);
+  expect(sim.drivetrain.gear, v.def.id).toBeGreaterThan(0);
+  expect(sim.telemetry.throttle, v.def.id).toBe(0);
+  expect(sim.rpm, v.def.id).toBeLessThan(v.def.engine.idleRpm * 1.05);
+  for (const w of sim.wheels) expect(Math.abs(w.omega), v.def.id).toBeLessThan(0.1);
+  expect(Math.abs(sim.telemetry.forwardSpeed), v.def.id).toBeLessThan(0.05);
+}
+
 describe('vehicles in the world (Rapier)', () => {
   it('a parked car settles on its wheels, holds still and goes to sleep', () => {
     const { manager, step } = setup();
@@ -101,6 +117,63 @@ describe('vehicles in the world (Rapier)', () => {
     expect(t.y).toBeLessThan(0.1);
     expect(v.sim.body.isSleeping()).toBe(true);
     expect(v.engineHealth).toBe(v.def.durability);
+  });
+
+  // Mission cars wait at the kerb with a driver and the engine running; the player steps out of
+  // a running car. Held by the brakes, they once engaged arcade reverse and drove against the
+  // handbrake: engine at the limiter, a rear wheel spinning (RWD), the car backing away (FWD).
+  it('a held car with its engine running idles with every wheel still (RWD, FWD, AWD)', () => {
+    const { manager, step } = setup();
+    const cars = ['brakker', 'meridian', 'brisa', 'vireo'].map((id, i) =>
+      manager.spawn(def(id), i * 20 - 30, 0.1, -40, 0, { engineOn: true }),
+    );
+    step(1);
+    const start = cars.map((v) => ({ ...v.sim.body.translation() }));
+    step(4);
+    cars.forEach((v, i) => {
+      expectIdlingAtRest(v);
+      const t = v.sim.body.translation();
+      expect(Math.hypot(t.x - start[i].x, t.z - start[i].z), v.def.id).toBeLessThan(0.02);
+    });
+  });
+
+  it('a car left in reverse gear holds still instead of reversing away', () => {
+    const { manager, step } = setup();
+    const cars = ['brisa', 'brakker'].map((id, i) =>
+      manager.spawn(def(id), i * 20, 0.1, -40, 0, { engineOn: true }),
+    );
+    for (const v of cars) rig(v).drivetrain.shiftTo(-1);
+    step(3);
+    cars.forEach((v, i) => {
+      expectIdlingAtRest(v);
+      const t = v.sim.body.translation();
+      expect(Math.hypot(t.x - i * 20, t.z + 40), v.def.id).toBeLessThan(0.05);
+    });
+  });
+
+  it('the player reverses a parked car, bails out: it coasts to a stop and stays there', () => {
+    const { manager, step } = setup();
+    const v = manager.spawn(def('brisa'), 0, 0.1, 0, 0); // parked: engine off, held
+    step(1);
+    // The player gets in and holds the brake: arcade reverse.
+    v.driver = 'player';
+    v.sim.engineOn = true;
+    const c = v.sim.controls;
+    c.allowReverse = true;
+    c.throttle = 0;
+    c.brake = 1;
+    c.handbrake = false;
+    step(2.5);
+    expect(rig(v).drivetrain.gear).toBe(-1);
+    expect(v.sim.telemetry.forwardSpeed).toBeLessThan(-2);
+    // Out at speed, still in reverse gear, engine running.
+    v.driver = 'none';
+    step(12);
+    expectIdlingAtRest(v);
+    const t0 = { ...v.sim.body.translation() };
+    step(2);
+    const t = v.sim.body.translation();
+    expect(Math.hypot(t.x - t0.x, t.z - t0.z)).toBeLessThan(0.02);
   });
 
   it('a hard crash dents the body and hurts the engine, but one crash is never fatal', () => {
