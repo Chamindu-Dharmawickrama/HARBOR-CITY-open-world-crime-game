@@ -3,12 +3,15 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { EventBus, type GameEvents } from '../../core/events';
 import { InputSystem } from '../../core/input/input-system';
 import { VirtualInputDevice } from '../../core/input/virtual-device';
+import { createTransformSnapshotSystem, interpolatePose, Transform } from '../../ecs/transform';
+import { World } from '../../ecs/world';
 import { PhysicsWorld } from '../../physics/physics-world';
 import { loadRapier, type Rapier } from '../../physics/rapier';
 import { OrbitCamera, type OrbitTarget } from '../../rendering/camera/orbit-camera';
 import { CharacterMotor, emptyCommand, MOTOR } from '../controller/character-motor';
 import { createCameraClipCheck, createCameraCollision } from './physics-queries';
 import { cameraRelativeMove, PLAYER, PlayerCharacter, yawFacingCamera } from './player-character';
+import { createPlayerFixedSystem } from './player-systems';
 
 const DT = 1 / 60;
 let rapier: Rapier;
@@ -179,6 +182,34 @@ describe('PlayerCharacter (Rapier)', () => {
     step(0.2);
     expect(player.placing).toBe(false);
     expect(player.motor.position.y).toBeCloseTo(0.5, 1);
+  });
+
+  it('a teleport publishes the new place and facing without blending from the old ones', () => {
+    // The camera snaps behind the player on the first frame after the placement: a facing still on
+    // its way from the old one left it looking (and the player walking) the wrong way.
+    const { physics, player, input, bus } = setup();
+    const world = new World();
+    const entity = world.create();
+    world.add(entity, Transform);
+    const transforms = world.soa(Transform);
+    const systems = [createTransformSnapshotSystem(world), createPlayerFixedSystem(player, world, entity)];
+    const pose = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+    const tick = (): void => {
+      input.update();
+      input.beginFixedStep();
+      for (const system of systems) system.fixedUpdate({ dt: DT, tick: 0, time: 0 });
+      physics.step();
+      bus.flush();
+    };
+    for (let i = 0; i < 30; i++) tick();
+    player.placeAt(22, 0, 12, -Math.PI / 2);
+    for (let i = 0; i < 60 && player.placing; i++) tick();
+    expect(player.placing).toBe(false);
+    // Drawn right after that tick, at its very start.
+    interpolatePose(transforms, entity, 0, pose);
+    expect(2 * Math.atan2(pose.qy, pose.qw)).toBeCloseTo(-Math.PI / 2, 3);
+    expect(pose.x).toBeCloseTo(22, 3);
+    expect(pose.y).toBeCloseTo(player.motor.position.y, 3);
   });
 });
 

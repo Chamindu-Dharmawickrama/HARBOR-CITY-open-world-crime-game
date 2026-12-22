@@ -4,7 +4,14 @@ import type { InputSystem } from '../../core/input/input-system';
 import { clamp, dampAngle, wrapAngle } from '../../core/math';
 import type { Entity } from '../../ecs/entity';
 import type { FixedSystem, RenderContext, RenderSystem } from '../../ecs/scheduler';
-import { interpolatePose, setPose, Transform, type PoseOut, type TransformStore } from '../../ecs/transform';
+import {
+  interpolatePose,
+  setPose,
+  teleport,
+  Transform,
+  type PoseOut,
+  type TransformStore,
+} from '../../ecs/transform';
 import type { World } from '../../ecs/world';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import { ORBIT, OrbitCamera, type OrbitTarget } from '../../rendering/camera/orbit-camera';
@@ -38,10 +45,13 @@ export function createPlayerFixedSystem(player: PlayerCharacter, world: World, e
     name: 'player',
     phase: 'prePhysics',
     fixedUpdate(ctx): void {
+      // Being placed (spawn, respawn, teleport) is a jump, not a movement: blended with the old pose,
+      // the first frame showed a facing in between, and the camera snaps behind the player just then.
+      const publish = player.placing ? teleport : setPose;
       player.step(ctx.dt);
       const p = player.motor.position;
       const half = player.motor.yaw / 2;
-      setPose(transforms, entity, p.x, p.y, p.z, 0, Math.sin(half), 0, Math.cos(half));
+      publish(transforms, entity, p.x, p.y, p.z, 0, Math.sin(half), 0, Math.cos(half));
     },
   };
 }

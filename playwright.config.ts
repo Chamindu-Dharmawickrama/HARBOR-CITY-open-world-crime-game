@@ -15,7 +15,12 @@ export default defineConfig({
   // stops after a handful of failures instead of retrying every test.
   globalTimeout: isCI ? 25 * 60_000 : 0,
   maxFailures: isCI ? 10 : 0,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
+  reporter: [
+    ['list'],
+    ['html', { open: 'never', outputFolder: 'playwright-report' }],
+    // Failed and flaky tests as annotations on the run's page, readable without opening the log.
+    ...(isCI ? [['github'] as const] : []),
+  ],
   outputDir: 'test-results/artifacts',
   use: {
     baseURL: 'http://localhost:4173',
