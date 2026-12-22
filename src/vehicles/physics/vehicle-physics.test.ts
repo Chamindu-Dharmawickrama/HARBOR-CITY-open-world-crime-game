@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   absModulate,
   antiRollForce,
+  brakeTorqueLimit,
+  createStabilityOutput,
   dragForce,
+  REAR_BRAKE_SHARE,
+  stabilityControl,
   steeringLimit,
   steerToward,
   suspensionForce,
@@ -150,11 +154,79 @@ describe('chassis helpers', () => {
     expect(tcsThrottle(1, 0.4, 20)).toBeLessThan(0.5);
   });
 
-  it('speed-sensitive steering and a steering rate limit', () => {
-    const spec = { maxAngle: 0.6, halfLockSpeed: 25, rate: 2 };
+  it('speed-sensitive steering follows the grip, and a steering rate limit', () => {
+    // 2.8 m wheelbase on tyres holding 1 g, peak slip angle 0.15 rad.
+    const spec = { maxAngle: 0.6, slipAngle: 0.15, turnReach: 2.8 * 9.81, rate: 2 };
     expect(steeringLimit(spec, 0)).toBeCloseTo(0.6);
-    expect(steeringLimit(spec, 25)).toBeCloseTo(0.3);
+    expect(steeringLimit(spec, 5)).toBeCloseTo(0.6);
+    // At speed: the tightest turn the tyres hold (radius v²/g) plus the slip angle.
+    for (const v of [15, 30, 50]) {
+      expect(steeringLimit(spec, v)).toBeCloseTo(0.15 + Math.atan((2.8 * 9.81) / (v * v)), 6);
+      expect(steeringLimit(spec, -v)).toBeCloseTo(steeringLimit(spec, v), 6);
+    }
+    // Never below the slip angle, so there is always enough lock to use the tyres at any speed.
+    expect(steeringLimit(spec, 90)).toBeGreaterThan(0.15);
+    expect(steeringLimit(spec, 30)).toBeLessThan(steeringLimit(spec, 15));
     expect(steerToward(0, 1, spec, 0.1)).toBeCloseTo(0.2);
+  });
+
+  it('brake distribution: fronts use all their grip, cornering rears keep side grip', () => {
+    expect(brakeTorqueLimit(1000, 0, false, REAR_BRAKE_SHARE)).toBe(1000);
+    expect(brakeTorqueLimit(1000, 1, false, REAR_BRAKE_SHARE)).toBe(1000);
+    expect(brakeTorqueLimit(1000, 0, true, REAR_BRAKE_SHARE)).toBeCloseTo(1000 * REAR_BRAKE_SHARE);
+    const half = brakeTorqueLimit(1000, 0.5, true, REAR_BRAKE_SHARE);
+    expect(half).toBeLessThan(1000 * REAR_BRAKE_SHARE);
+    expect(brakeTorqueLimit(1000, 1, true, REAR_BRAKE_SHARE)).toBeLessThan(half);
+    // Never released completely: a rear wheel always helps stop the car.
+    expect(brakeTorqueLimit(1000, 3, true, REAR_BRAKE_SHARE)).toBeGreaterThan(0);
+  });
+
+  it('stability control brakes the outer front when the car rotates more than steered, the inside rear when less', () => {
+    const out = createStabilityOutput();
+    const L = 2.8;
+    const grip = 9.81;
+    // Turning left at 25 m/s exactly as steered: nothing to do.
+    const angle = 0.04;
+    const yaw = (25 * Math.tan(angle)) / L;
+    stabilityControl(1, 25, yaw, angle, 0.02, L, grip, 2000, out);
+    expect(out.active).toBe(0);
+    expect(out.brake).toEqual([0, 0, 0, 0]);
+    expect(out.throttle).toBe(1);
+    // Rotating left far faster than steered (the rear stepping out): brake the right front, ease the
+    // other brakes and the throttle.
+    stabilityControl(1, 25, yaw + 0.5, angle, 0.02, L, grip, 2000, out);
+    expect(out.active).toBeGreaterThan(0.9);
+    expect(out.brake[1]).toBeGreaterThan(1500);
+    expect(out.brake[0]).toBe(0);
+    expect(out.release[0]).toBeLessThan(1);
+    expect(out.release[2]).toBeLessThan(1);
+    expect(out.throttle).toBeLessThan(0.5);
+    // Mirror: rotating right too fast brakes the left front.
+    stabilityControl(1, 25, -yaw - 0.5, -angle, -0.02, L, grip, 2000, out);
+    expect(out.brake[0]).toBeGreaterThan(1500);
+    expect(out.brake[1]).toBe(0);
+    // A slide shows in the sideslip before the yaw rate: the rear out to the right (sliding
+    // right of the heading) is caught by braking the right front.
+    stabilityControl(1, 25, 0, 0, -0.3, L, grip, 2000, out);
+    expect(out.brake[1]).toBeGreaterThan(0);
+    // Understeer (turning left far slower than steered, rear in line): a gentle brake on the
+    // inside rear (left, index 2) turns the car in; the throttle is left alone.
+    stabilityControl(1, 25, 0.1, 0.06, 0.01, L, grip, 2000, out);
+    expect(out.brake[2]).toBeGreaterThan(0);
+    expect(out.brake[2]).toBeLessThanOrEqual(1000);
+    expect(out.brake[0] + out.brake[1] + out.brake[3]).toBe(0);
+    expect(out.throttle).toBe(1);
+    stabilityControl(1, 25, -0.1, -0.06, -0.01, L, grip, 2000, out);
+    expect(out.brake[3]).toBeGreaterThan(0);
+    // Not while the car slides: that is the oversteer case's job.
+    stabilityControl(1, 25, 0.1, 0.06, 0.2, L, grip, 2000, out);
+    expect(out.brake[2]).toBe(0);
+    // Off when slow, switched off, or with no strength.
+    stabilityControl(1, 3, yaw + 0.5, angle, 0.3, L, grip, 2000, out);
+    expect(out.active).toBe(0);
+    stabilityControl(0, 25, yaw + 0.5, angle, 0.3, L, grip, 2000, out);
+    expect(out.active).toBe(0);
+    expect(out.release).toEqual([1, 1, 1, 1]);
   });
 
   it('aero drag grows with the square of speed', () => {

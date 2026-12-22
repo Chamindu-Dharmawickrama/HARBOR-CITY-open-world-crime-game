@@ -66,10 +66,13 @@ interface Headline {
   antiRoll?: number;
   liftArea?: number;
   steerDeg?: number;
-  halfLockSpeed?: number;
+  /** Front slip angle full lock asks for at speed, as a multiple of the tyre's peak slip angle. */
+  steerSlip?: number;
   abs?: boolean;
   tcs?: boolean;
   yawAssist?: number;
+  /** Stability control strength 0..1 (default 1; 0 for bikes). */
+  stability?: number;
   doors: 0 | 2 | 4;
   seats: number;
   durability: number;
@@ -177,11 +180,17 @@ function build(h: Headline): VehicleDef {
     },
     steering: {
       maxAngle: ((h.steerDeg ?? 36) * Math.PI) / 180,
-      halfLockSpeed: h.halfLockSpeed ?? 26,
+      slipAngle: tire.peakSlipAngle * (h.steerSlip ?? 0.35),
+      turnReach: h.wheelbase * tire.mu * G,
       rate: 2.6,
     },
     aero: { dragArea, liftArea: h.liftArea ?? 0, rollingResistance: crr },
-    assists: { abs: h.abs ?? true, tcs: h.tcs ?? true, yawAssist: h.yawAssist ?? 0.4 },
+    assists: {
+      abs: h.abs ?? true,
+      tcs: h.tcs ?? true,
+      yawAssist: h.yawAssist ?? 0.4,
+      stability: h.stability ?? (h.style === 'bike' ? 0 : 1),
+    },
     doors: h.doors,
     seats: h.seats,
     durability: h.durability,
@@ -315,7 +324,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     antiRoll: 0.8,
     liftArea: 0.4,
     steerDeg: 34,
-    halfLockSpeed: 30,
     yawAssist: 0.3,
     doors: 2,
     seats: 2,
@@ -455,7 +463,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     sag: 0.12,
     antiRoll: 1.0,
     steerDeg: 40,
-    halfLockSpeed: 18,
     doors: 4,
     seats: 2,
     durability: 2400,
@@ -491,8 +498,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     frontBias: 0.72,
     sag: 0.05,
     steerDeg: 32,
-    halfLockSpeed: 9,
-    yawAssist: 0,
     doors: 0,
     seats: 2,
     durability: 500,

@@ -3,10 +3,13 @@ import { BOATS, VEHICLES } from '../content/vehicles';
 import { loadRapier, type Rapier } from '../physics/rapier';
 import {
   brake100To0,
+  brakeInTurn,
   driftRecovery,
   highSpeedStability,
   jTurn,
+  laneChange,
   skidpad,
+  stepSteer,
   topSpeed,
   tunnelling,
   zeroTo100,
@@ -84,6 +87,22 @@ describe.each(VEHICLES.map((v) => [v.id, v] as const))('handling: %s', (_id, def
     const stability = highSpeedStability(rapier, def, top);
     expect(stability.upright).toBe(true);
     expect(stability.maxYawRate).toBeLessThan(0.5);
+  });
+
+  it('turns in, changes lane and brakes in a bend at speed without spinning', () => {
+    // Fast for the class, but within reach of everything: 140 km/h or 85 % of top speed.
+    const kmh = Math.min(140, def.targets.topSpeedKmh[0] * 0.85);
+    const step = stepSteer(rapier, def, kmh);
+    expect(step.lateralG, 'step steer: grip at speed').toBeGreaterThan(0.6);
+    expect(step.yawOvershoot, 'step steer: yaw overshoot').toBeLessThan(1.35);
+    expect(step.maxSideslip, 'step steer: no slide').toBeLessThan(0.2);
+    const lane = laneChange(rapier, def, kmh);
+    expect(lane.maxSideslip, 'lane change: no slide').toBeLessThan(0.2);
+    expect(Math.abs(lane.heading), 'lane change: straight after').toBeLessThan(0.25);
+    expect(lane.offset, 'lane change: moved over').toBeGreaterThan(2);
+    const bend = brakeInTurn(rapier, def, kmh);
+    expect(bend.maxSideslip, 'brake in a bend: no spin').toBeLessThan(0.4);
+    expect(bend.decelG, 'brake in a bend: still stops hard').toBeGreaterThan(0.4);
   });
 
   it('does not tunnel through a thin wall at top speed', () => {

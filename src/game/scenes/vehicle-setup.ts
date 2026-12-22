@@ -11,6 +11,7 @@ import { CommandError, numberArg, toggleArg } from '../../debug/command-registry
 import type { RenderSystem } from '../../ecs/scheduler';
 import { PARTICLES, ParticleSystem } from '../../rendering/particles/particle-system';
 import type { QualitySettings } from '../../rendering/quality';
+import { dialMaxFor } from '../../ui/hud/gauge-scale';
 import { VehicleHud, type VehicleHudState } from '../../ui/hud/vehicle-hud';
 import { createVehicleMaterials, type VehicleMaterials } from '../../vehicles/body/vehicle-materials';
 import { buildVehicleModel, vehicleModelCacheSize } from '../../vehicles/body/vehicle-mesh';
@@ -176,13 +177,22 @@ export function setupDriving(
   const state: VehicleHudState = {
     driving: false,
     speedKmh: 0,
-    gear: 1,
+    dialMaxKmh: 240,
     rev: 0,
+    redlineRpm: 6000,
+    gear: 1,
+    automatic: true,
+    assist: 0,
+    handbrake: false,
     engine: 1,
+    tripKm: 0,
     hotwire: null,
     prompt: '',
   };
   let promptTimer = 0;
+  // Trip meter: distance on the sim clock (render systems run while paused), reset per vehicle.
+  let tripVehicle: VehicleInstance | null = null;
+  let tripTime = 0;
   scheduler.addRender({
     name: 'vehicleHud',
     phase: 'ui',
@@ -192,11 +202,22 @@ export function setupDriving(
       state.driving = inside;
       if (inside) {
         const t = v.sim.telemetry;
+        const car = v.sim instanceof RaycastVehicle ? v.sim : null;
         state.speedKmh = Math.abs(t.forwardSpeed) * 3.6;
+        state.dialMaxKmh = dialMaxFor(v.def.targets.topSpeedKmh[1]);
+        state.redlineRpm = car ? v.def.engine.redlineRpm : 6000;
+        state.rev = t.rpm / state.redlineRpm;
         state.gear = v.def.kind === 'boat' ? null : t.gear;
-        state.rev = v.sim instanceof RaycastVehicle ? t.rpm / v.def.engine.redlineRpm : t.rpm / 6000;
+        state.automatic = car ? car.drivetrain.automatic : true;
+        state.assist = Math.max(t.stability, t.traction);
+        state.handbrake = v.sim.controls.handbrake;
         state.engine = v.engineHealth / v.def.durability;
-      }
+        if (v !== tripVehicle) {
+          tripVehicle = v;
+          state.tripKm = 0;
+        } else state.tripKm += (t.speed * Math.max(0, ctx.time - tripTime)) / 1000;
+        tripTime = ctx.time;
+      } else tripVehicle = null;
       state.hotwire = controller.phase === 'hotwire' ? controller.hotwire : null;
       promptTimer -= ctx.frameSeconds;
       if (promptTimer <= 0) {

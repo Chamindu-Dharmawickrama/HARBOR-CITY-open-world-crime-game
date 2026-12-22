@@ -6,6 +6,8 @@
   --hc-panel: rgba(8, 12, 18, 0.82);
   --hc-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
   --hc-sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  /* Analog speedometer (bottom right); the vehicle toast and the activity indicator sit above it. */
+  --hc-gauge-size: clamp(168px, 27vh, 236px);
 }
 
 * {
@@ -526,73 +528,182 @@ body {
 
 .hc-speedo {
   position: absolute;
-  right: 26px;
-  bottom: 24px;
-  display: grid;
-  grid-template-columns: auto auto;
-  grid-template-rows: auto auto auto;
-  align-items: baseline;
-  column-gap: 8px;
-  min-width: 170px;
-  padding: 10px 14px 12px;
-  border-radius: 8px;
-  background: rgba(6, 9, 13, 0.62);
+  right: 22px;
+  bottom: 18px;
+  width: var(--hc-gauge-size);
+  height: var(--hc-gauge-size);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, #1c232d 0%, #0d1117 58%, #06080b 100%);
+  box-shadow:
+    0 8px 26px rgba(0, 0, 0, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
   transition: opacity 0.3s ease;
 }
 
-.hc-speedo-gear {
-  grid-row: 1 / span 2;
-  font: 700 26px var(--hc-mono);
-  color: var(--hc-accent);
+.hc-speedo-dial {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  font-family: var(--hc-sans);
 }
 
-.hc-speedo-value {
-  font: 700 38px/1 var(--hc-mono);
-  color: var(--hc-fg);
-  text-align: right;
+.hc-speedo-dial text {
+  text-anchor: middle;
+  dominant-baseline: central;
 }
 
-.hc-speedo-unit {
-  grid-column: 2;
-  justify-self: end;
-  color: var(--hc-muted);
-  font: 11px var(--hc-mono);
+.hc-speedo-bezel {
+  fill: none;
+  stroke: #3b434e;
+  stroke-width: 3;
 }
 
-.hc-rev {
-  grid-column: 1 / span 2;
-  height: 5px;
-  margin-top: 8px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.1);
-  overflow: hidden;
+.hc-speedo-major {
+  stroke: #eef2f6;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.hc-speedo-minor {
+  stroke: #8f9aa7;
+  stroke-width: 1.1;
+}
+
+.hc-speedo-numbers {
+  fill: #eef2f6;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.hc-rev-track,
+.hc-rev-red,
+.hc-rev-fill {
+  fill: none;
+  stroke-width: 5;
+}
+
+.hc-rev-track {
+  stroke: rgba(255, 255, 255, 0.08);
+}
+
+.hc-rev-red {
+  stroke: rgba(255, 64, 48, 0.5);
 }
 
 .hc-rev-fill {
-  height: 100%;
-  width: 0;
-  background: linear-gradient(90deg, #5fd0ff, #ffd35f);
+  stroke: #8fd8ff;
+  transition: stroke 0.15s linear;
 }
 
-.hc-rev-fill.hc-rev-red {
-  background: #ff5040;
+.hc-rev-fill.hc-rev-hot {
+  stroke: #ff4a3a;
 }
 
-.hc-engine-warning {
-  grid-column: 1 / span 2;
-  margin-top: 6px;
-  color: #ffb547;
-  font: 700 11px var(--hc-mono);
-  letter-spacing: 0.2em;
+.hc-rev-ticks {
+  stroke: #6f7a86;
+  stroke-width: 1;
 }
 
-.hc-engine-warning[hidden] {
-  display: none;
+.hc-rev-numbers {
+  fill: #8f9aa7;
+  font-size: 8px;
 }
 
-.hc-engine-critical {
-  color: #ff4f43;
+.hc-rev-caption {
+  fill: #6f7a86;
+  font-size: 6px;
+  letter-spacing: 0.05em;
+}
+
+.hc-speedo-gear {
+  fill: var(--hc-accent);
+  font-family: var(--hc-mono);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.hc-gear-num {
+  font-size: 11px;
+}
+
+.hc-speedo-value {
+  fill: var(--hc-fg);
+  font-family: var(--hc-mono);
+  font-size: 23px;
+  font-weight: 700;
+}
+
+.hc-speedo-unit {
+  fill: var(--hc-muted);
+  font-size: 7.5px;
+  letter-spacing: 0.08em;
+}
+
+.hc-lamp {
+  color: #59626d;
+  opacity: 0.22;
+}
+
+.hc-lamp path {
+  fill: currentColor;
+}
+
+.hc-lamp .hc-lamp-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.hc-lamp text {
+  fill: currentColor;
+  font-size: 7px;
+  font-weight: 800;
+}
+
+.hc-lamp-on {
+  opacity: 1;
+}
+
+.hc-lamp-esc.hc-lamp-on,
+.hc-lamp-engine.hc-lamp-on {
+  color: #ffae2b;
+}
+
+.hc-lamp-brake.hc-lamp-on,
+.hc-lamp-engine.hc-lamp-critical {
+  color: #ff4a3d;
+}
+
+.hc-lamp-engine.hc-lamp-critical {
   animation: hc-pulse 0.6s ease-in-out infinite;
+}
+
+.hc-trip-panel {
+  fill: #05080a;
+  stroke: rgba(255, 255, 255, 0.07);
+  stroke-width: 0.8;
+}
+
+.hc-trip {
+  fill: #9ccfe6;
+  font-family: var(--hc-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.04em;
+}
+
+.hc-speedo-needle path {
+  fill: #ff5a36;
+}
+
+.hc-speedo-hub {
+  fill: #1d232b;
+  stroke: #4a535e;
+  stroke-width: 1.2;
+}
+
+.hc-speedo-cap {
+  fill: #0e1216;
 }
 
 .hc-progress {
@@ -643,7 +754,7 @@ body {
 .hc-toast {
   position: absolute;
   right: 28px;
-  bottom: 150px;
+  bottom: calc(var(--hc-gauge-size) + 34px);
   color: var(--hc-fg);
   font: 700 20px var(--hc-sans);
   letter-spacing: 0.08em;
@@ -1108,7 +1219,7 @@ body {
 .hc-activity {
   position: absolute;
   right: 24px;
-  bottom: 150px;
+  bottom: calc(var(--hc-gauge-size) + 34px);
   z-index: 30;
   display: flex;
   align-items: center;

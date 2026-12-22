@@ -1,3 +1,5 @@
+import { speedometerMarkup } from './hud/speedometer';
+
 /**
  * Paint warm-up for the HUD. Chrome compiles a GPU raster pipeline the first time it draws a new
  * kind of page content (a gradient under a mask, a blurred text or box shadow, a drop-shadow
@@ -21,6 +23,8 @@ const SAMPLES: readonly string[] = [
   '<div class="hc-heat"><div class="hc-heat-badges">★★★</div></div>',
   '<div class="hc-weapon">RIFLE 30 / 90</div>',
   '<div class="hc-toast">+$100</div>',
+  // Analog speedometer: radial-gradient face with a blurred shadow, SVG dial, lit lamps.
+  `<div class="hc-speedo">${speedometerMarkup(240, 6500).replace(/class="hc-lamp /g, 'class="hc-lamp hc-lamp-on ')}</div>`,
   // Mission waypoint and banners.
   '<div class="hc-waypoint"><div class="hc-waypoint-diamond"></div><div class="hc-waypoint-label">120 m</div></div>',
   '<div class="hc-banner"><h2>MISSION</h2><p>Objective</p></div>',

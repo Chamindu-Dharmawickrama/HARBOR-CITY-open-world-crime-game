@@ -149,10 +149,15 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   suspension. Paint has a clear coat and metal flake, and each car carries its own share of road grime. Cars far
   away switch to a lighter model.
 - Custom raycast vehicle physics: a tire model with combined slip, torque curves, clutch, an automatic gearbox (manual
-  is optional), limited-slip differential, ABS, traction control and aerodynamic drag. Boats float on buoyancy
-  springs.
-- An automated handling harness tests every class for acceleration, top speed, braking, cornering grip and
-  stability.
+  is optional), limited-slip differential, ABS with brake-force distribution, traction control, stability control and
+  aerodynamic drag. Boats float on buoyancy springs.
+- Steering is tuned for speed: full lock turns as hard as the tyres allow at any speed, keyboard steering ramps in
+  faster on city streets and gentler on the highway, and stability control keeps a quick lane change or hard braking
+  in a bend from spinning the car. A PIT or a shunt still spins you.
+- An analog speedometer in the bottom-right corner: a needle over a dial printed for the car's top speed, a rev ring
+  with its red zone, digital speed, gear, warning lamps (stability control, engine, parking brake) and a trip meter.
+- An automated handling harness tests every class for acceleration, top speed, braking, cornering grip, step-steer
+  response, a lane change and braking in a bend at speed, and stability.
 - You can steal parked cars, smash the window and hotwire locked ones, or pull drivers out.
 - Damage: dents, cracked and shattered glass, wheels torn off, engine fire, and explosions that can set off nearby
   cars.

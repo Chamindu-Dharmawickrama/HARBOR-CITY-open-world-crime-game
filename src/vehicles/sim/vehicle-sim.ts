@@ -14,6 +14,10 @@ export interface VehicleTelemetry {
   lateralG: number;
   longitudinalG: number;
   groundedWheels: number;
+  /** Stability control intervention 0..1 (dashboard lamp). */
+  stability: number;
+  /** Traction control intervention 0..1 (throttle taken away; dashboard lamp). */
+  traction: number;
 }
 
 export function createTelemetry(): VehicleTelemetry {
@@ -28,6 +32,8 @@ export function createTelemetry(): VehicleTelemetry {
     lateralG: 0,
     longitudinalG: 0,
     groundedWheels: 0,
+    stability: 0,
+    traction: 0,
   };
 }
 

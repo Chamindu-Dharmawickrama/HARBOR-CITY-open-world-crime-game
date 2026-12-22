@@ -15,6 +15,7 @@ import { ChaseCamera, type ChaseTarget } from '../../rendering/camera/chase-came
 import type { CameraCollision } from '../../rendering/camera/orbit-camera';
 import { RaycastVehicle } from '../sim/raycast-vehicle';
 import type { VehicleInstance, VehicleManager } from '../vehicle-manager';
+import { DriveInputShaper, type DriveInputRaw } from './drive-input';
 
 export type DrivePhase =
   'foot' | 'approach' | 'smash' | 'opening' | 'jackPull' | 'entering' | 'hotwire' | 'driving' | 'exiting';
@@ -79,6 +80,9 @@ export class PlayerVehicleController {
   entries = 0;
   /** Manual gearbox for cars and bikes the player drives (E/Q shift). */
   manualGearbox = false;
+  /** Keyboard/stick → smooth steering, throttle and brake. */
+  readonly driveInput = new DriveInputShaper();
+  private readonly rawDrive: DriveInputRaw = { steer: 0, throttle: 0, brake: 0 };
 
   constructor(
     private readonly player: PlayerCharacter,
@@ -227,7 +231,7 @@ export class PlayerVehicleController {
         return;
       }
       case 'driving':
-        this.stepDriving();
+        this.stepDriving(dt);
         return;
       case 'exiting':
         this.seat.blend = Math.max(0, this.seat.blend - dt / DRIVE.exitTime);
@@ -379,6 +383,7 @@ export class PlayerVehicleController {
   private beginDriving(jacked: boolean): void {
     const v = this.current();
     if (v.sim instanceof RaycastVehicle) v.sim.drivetrain.automatic = !this.manualGearbox;
+    this.driveInput.reset();
     this.onFootCamera.enabled = false;
     this.cameraTaken = true;
     this.chase.snap();
@@ -389,20 +394,27 @@ export class PlayerVehicleController {
 
   // ---- driving -----------------------------------------------------------------------------------
 
-  private stepDriving(): void {
+  private stepDriving(dt: number): void {
     const v = this.current();
     const input = this.input;
     this.keepPlayerAtSeat();
     const c = v.sim.controls;
     if (v.wrecked || !this.player.controlsEnabled) {
+      this.driveInput.reset();
       c.throttle = 0;
       c.brake = v.wrecked ? 1 : 0;
       c.steer = 0;
       c.handbrake = false;
     } else {
-      c.throttle = Math.max(0, input.axis('throttle'));
-      c.brake = Math.max(0, input.axis('brake'));
-      c.steer = input.axis('steer');
+      const raw = this.rawDrive;
+      raw.throttle = Math.max(0, input.axis('throttle'));
+      raw.brake = Math.max(0, input.axis('brake'));
+      raw.steer = input.axis('steer');
+      const shaped = this.driveInput;
+      shaped.update(raw, input.activeDevice === 'gamepad', v.sim.telemetry.forwardSpeed, dt);
+      c.throttle = shaped.throttle;
+      c.brake = shaped.brake;
+      c.steer = shaped.steer;
       c.handbrake = input.down('handbrake');
     }
     if (v.sim instanceof RaycastVehicle && !v.sim.drivetrain.automatic && this.player.controlsEnabled) {

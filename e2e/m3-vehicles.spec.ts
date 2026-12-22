@@ -127,6 +127,19 @@ test.describe('M3 — vehicles', () => {
     await key(page, 'KeyW', true);
     await vehicleOver(page, 'speedKmh', 35);
     await screenshot(page, 'M3', 'drive-chase');
+    // The analog speedometer (bottom right): shown, automatic in Drive, readout on the real speed.
+    const speedo = page.getByTestId('speedometer');
+    await expect(speedo).not.toHaveClass(/hc-hidden/);
+    await expect(speedo.locator('.hc-gear-mode')).toHaveText('D');
+    const shown = Number(await speedo.locator('.hc-speedo-value').textContent());
+    const actual = (await probe<VehicleProbe>(page, 'vehicle')).speedKmh ?? 0;
+    expect(Math.abs(shown - actual)).toBeLessThan(20);
+    // In the bottom-right corner.
+    const box = (await speedo.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+    const view = page.viewportSize() ?? { width: 0, height: 0 };
+    expect(box.x + box.width).toBeGreaterThan(view.width - 40);
+    expect(box.y + box.height).toBeGreaterThan(view.height - 40);
+    await speedo.screenshot({ path: 'test-results/screenshots/M3/speedometer.png' });
     await key(page, 'KeyD', true);
     await waitTicks(page, 40);
     await key(page, 'KeyD', false);

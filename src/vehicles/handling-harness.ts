@@ -1,5 +1,6 @@
 import { PhysicsWorld } from '../physics/physics-world';
 import type { Rapier } from '../physics/rapier';
+import { steeringLimit } from './physics/chassis';
 import { RaycastVehicle } from './sim/raycast-vehicle';
 import type { VehicleDef } from './vehicle-def';
 
@@ -131,9 +132,11 @@ export function skidpad(rapier: Rapier, def: VehicleDef, radius = 40): number {
     const fx = Math.sin(heading);
     const fz = Math.cos(heading);
     const headingErr = Math.atan2(fz * tx - fx * tz, fx * tx + fz * tz); // + = pointing right of the tangent
-    const feedForward = Math.atan(def.wheelbase / radius) / Math.max(0.05, def.steering.maxAngle);
-    c.steer = Math.max(-1, Math.min(1, -(feedForward + err * 0.25 + headingErr * 1.2)));
     const speed = forward(p);
+    // Steering input maps to an angle that narrows with speed: aim in angles, then convert.
+    const lock = Math.max(0.05, steeringLimit(def.steering, speed));
+    const angle = Math.atan(def.wheelbase / radius) + (err * 0.25 + headingErr * 1.2) * def.steering.maxAngle;
+    c.steer = Math.max(-1, Math.min(1, -angle / lock));
     c.throttle = Math.max(0, Math.min(1, (target - speed) * 0.6 + 0.15));
     c.brake = speed > target + 2 ? 0.3 : 0;
     p.step();
@@ -231,6 +234,121 @@ export function highSpeedStability(
     if (p.upY() < 0.8) upright = false;
   }
   return { maxYawRate: maxYaw, upright };
+}
+
+/** Sideslip at the centre of mass (rad); 0 below 6 m/s, where any creep reads as a large angle. */
+function sideslip(p: Pad): number {
+  const v = p.vehicle.body.linvel();
+  if (Math.hypot(v.x, v.z) < 6) return 0;
+  const h = p.heading();
+  const fx = Math.sin(h);
+  const fz = Math.cos(h);
+  return Math.atan2(v.x * fz - v.z * fx, Math.abs(v.x * fx + v.z * fz));
+}
+
+/** Accelerates to `kmh`, then lifts off. */
+function reach(p: Pad, kmh: number): void {
+  const c = p.vehicle.controls;
+  c.throttle = 1;
+  for (let t = 0; t < 60 && forward(p) < kmh / KMH; t += DT) p.step();
+  c.throttle = 0;
+}
+
+/** Throttle that holds roughly `kmh`. */
+function holdSpeed(p: Pad, kmh: number): void {
+  p.vehicle.controls.throttle = Math.max(0, Math.min(1, (kmh / KMH - forward(p)) * 0.5 + 0.3));
+}
+
+/**
+ * Step steer at `kmh`: the input ramps to `input` of full lock over `ramp` seconds (a driver's
+ * quick turn-in, as in the ISO step-steer test) and is held for 2 s. `lateralG` is the mean over
+ * the last 0.8 s; `yawOvershoot` the peak yaw rate ÷ that steady rate.
+ */
+export function stepSteer(
+  rapier: Rapier,
+  def: VehicleDef,
+  kmh: number,
+  input = 1,
+  ramp = 0.2,
+): { lateralG: number; yawOvershoot: number; maxSideslip: number } {
+  const p = createPad(rapier, def);
+  reach(p, kmh);
+  let peak = 0;
+  let yawSum = 0;
+  let latSum = 0;
+  let n = 0;
+  let maxSideslip = 0;
+  for (let t = 0; t < 2; t += DT) {
+    p.vehicle.controls.steer = input * Math.min(1, t / ramp);
+    holdSpeed(p, kmh);
+    p.step();
+    const yaw = Math.abs(p.vehicle.body.angvel().y);
+    peak = Math.max(peak, yaw);
+    maxSideslip = Math.max(maxSideslip, Math.abs(sideslip(p)));
+    if (t > 1.2) {
+      yawSum += yaw;
+      latSum += Math.abs(p.vehicle.telemetry.lateralG);
+      n++;
+    }
+  }
+  return { lateralG: latSum / n, yawOvershoot: peak / (yawSum / n), maxSideslip };
+}
+
+/**
+ * Lane change at `kmh` with digital steering (full right 0.45 s, full left 0.45 s, straight):
+ * the car must change lane and carry on straight, not spin. Heading change in rad at the end.
+ */
+export function laneChange(
+  rapier: Rapier,
+  def: VehicleDef,
+  kmh: number,
+): { maxSideslip: number; heading: number; offset: number } {
+  const p = createPad(rapier, def);
+  reach(p, kmh);
+  const h0 = p.heading();
+  const x0 = p.vehicle.body.translation().x;
+  let maxSideslip = 0;
+  for (let t = 0; t < 3.4; t += DT) {
+    p.vehicle.controls.steer = t < 0.45 ? 1 : t < 0.9 ? -1 : 0;
+    holdSpeed(p, kmh);
+    p.step();
+    maxSideslip = Math.max(maxSideslip, Math.abs(sideslip(p)));
+  }
+  const dh = p.heading() - h0;
+  return {
+    maxSideslip,
+    heading: Math.atan2(Math.sin(dh), Math.cos(dh)),
+    offset: Math.abs(p.vehicle.body.translation().x - x0),
+  };
+}
+
+/**
+ * Braking in a bend: half steering for 1.5 s at `kmh`, then the brake floored with the steering
+ * held. The car must stop without spinning; `decelG` is the mean deceleration to a stop.
+ */
+export function brakeInTurn(
+  rapier: Rapier,
+  def: VehicleDef,
+  kmh: number,
+): { maxSideslip: number; decelG: number } {
+  const p = createPad(rapier, def);
+  reach(p, kmh);
+  const c = p.vehicle.controls;
+  for (let t = 0; t < 1.5; t += DT) {
+    c.steer = 0.5;
+    holdSpeed(p, kmh);
+    p.step();
+  }
+  c.throttle = 0;
+  c.brake = 1;
+  const v0 = forward(p);
+  let maxSideslip = 0;
+  let t = 0;
+  for (; t < 8 && p.vehicle.speed > 1; t += DT) {
+    p.step();
+    maxSideslip = Math.max(maxSideslip, Math.abs(sideslip(p)));
+  }
+  return { maxSideslip, decelG: v0 / t / 9.81 };
 }
 
 /** Drives at top speed into a 0.3 m wall: returns how far past the wall face the car got (≤ ~0 = no tunnelling). */

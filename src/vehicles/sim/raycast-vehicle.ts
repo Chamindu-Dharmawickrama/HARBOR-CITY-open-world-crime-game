@@ -4,8 +4,12 @@ import { createRayHit, type PhysicsWorld, type RayHit } from '../../physics/phys
 import {
   absModulate,
   antiRollForce,
+  brakeTorqueLimit,
+  createStabilityOutput,
   downForce,
   dragForce,
+  REAR_BRAKE_SHARE,
+  stabilityControl,
   steeringLimit,
   steerToward,
   suspensionForce,
@@ -21,6 +25,33 @@ export const GRAVITY = 9.81;
 const SUBSTEPS = 4;
 /** Below this forward speed the slip ratio uses a fixed denominator (keeps wheel spin stable). */
 const SLIP_SPEED_FLOOR = 4;
+/** Forward speed (m/s) below which the arcade gear logic treats the vehicle as stopped. */
+const STANDSTILL = 0.6;
+/**
+ * Seconds the brake must be held at a standstill before reverse engages, so braking to a stop
+ * stops (and a brake held through the stop then reverses).
+ */
+const REVERSE_DELAY = 0.25;
+/** Sideslip (rad) where the counter-steer assist starts, and the further slide over which it reaches full strength. */
+const SLIDE_START = 0.1;
+const SLIDE_FULL = 0.25;
+/** Turn-in damping: speed it starts at and ramps over (m/s), steer eased per rad/s of overshoot, cap. */
+const TURN_DAMP_FROM = 14;
+const TURN_DAMP_RAMP = 14;
+const TURN_DAMP_GAIN = 1.0;
+const TURN_DAMP_GRIP = 0.9;
+const TURN_DAMP_MAX = 0.7;
+/**
+ * A yaw-rate change per step (rad/s) the car's own tyres did not cause marks an outside knock (a
+ * PIT, a shunt): the driving aids then stand back for a while, as a real system is overwhelmed.
+ */
+const KNOCK_YAW = 0.03;
+const KNOCK_HOLD = 1.5;
+
+/** Yaw inertia of the body: a solid box, slightly reduced (mass sits low and central). */
+function yawInertiaOf(d: VehicleDef): number {
+  return (d.mass / 12) * (d.width * d.width + d.length * d.length) * 0.9;
+}
 /** Vehicle hull: collides with everything except hitboxes/triggers. */
 export const VEHICLE_GROUPS = interactionGroups(
   Group.VEHICLE,
@@ -131,6 +162,17 @@ export class RaycastVehicle implements VehicleSim {
   private tcsFactor = 1;
   private stoppieCut = 1;
   private prevForward = 0;
+  /** Seconds the brake has been held at a standstill (arcade reverse). */
+  private reverseHold = 0;
+  private readonly esc = createStabilityOutput();
+  private readonly yawInertia: number;
+  private readonly angularDamping: number;
+  /** Yaw rate at the start of the last step, the yaw impulse it applied, and its physics step. */
+  private yawPrev = 0;
+  private yawOwn = 0;
+  private yawStep = -2;
+  /** Seconds left with the driving aids backed off after an outside knock. */
+  assistHold = 0;
 
   constructor(
     private readonly physics: PhysicsWorld,
@@ -142,13 +184,15 @@ export class RaycastVehicle implements VehicleSim {
   ) {
     const { rapier, world } = physics;
     const half = yaw / 2;
+    this.angularDamping = def.kind === 'bike' ? 1.2 : 0.4;
+    this.yawInertia = yawInertiaOf(def);
     this.body = world.createRigidBody(
       rapier.RigidBodyDesc.dynamic()
         .setTranslation(x, y, z)
         .setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) })
         .setCcdEnabled(true)
         // No linear damping: air drag and rolling resistance are modelled explicitly.
-        .setAngularDamping(def.kind === 'bike' ? 1.2 : 0.4),
+        .setAngularDamping(this.angularDamping),
     );
     this.createColliders();
     this.drivetrain = new Drivetrain(def.engine, def.gearbox);
@@ -225,7 +269,7 @@ export class RaycastVehicle implements VehicleSim {
       .setContactForceEventThreshold(d.mass * 6);
     // Inertia of a solid box, slightly reduced (mass is concentrated low and central).
     const ix = (d.mass / 12) * (d.height * d.height + d.length * d.length) * 0.8;
-    const iy = (d.mass / 12) * (d.width * d.width + d.length * d.length) * 0.9;
+    const iy = yawInertiaOf(d);
     const iz = (d.mass / 12) * (d.width * d.width + d.height * d.height) * 0.8;
     // Rapier takes the centre of mass in the COLLIDER's frame: subtract the collider offset.
     const colliderY = d.clearance + bodyHeight / 2;
@@ -250,6 +294,33 @@ export class RaycastVehicle implements VehicleSim {
 
   dispose(): void {
     this.physics.removeBody(this.body);
+  }
+
+  /**
+   * Compares this step's yaw rate with what the last step's own impulses should have made of it
+   * (Rapier's angular damping included). A larger change came from outside — a shunt, a PIT, a
+   * wall — and backs the driving aids off for `KNOCK_HOLD`.
+   */
+  private detectKnock(yawRate: number, dt: number): void {
+    const step = this.physics.stepCount;
+    if (this.yawStep === step - 1) {
+      const predicted = (this.yawPrev + this.yawOwn / this.yawInertia) / (1 + dt * this.angularDamping);
+      if (Math.abs(yawRate - predicted) > KNOCK_YAW) this.assistHold = KNOCK_HOLD;
+    }
+    this.assistHold = Math.max(0, this.assistHold - dt);
+    this.yawPrev = yawRate;
+    this.yawOwn = 0;
+    this.yawStep = step;
+  }
+
+  /** Yaw component (about `up`) of the moment of `impulse` applied at a world point, about the CoM. */
+  private yawMoment(x: number, y: number, z: number): number {
+    const rx = x - this.com.x;
+    const ry = y - this.com.y;
+    const rz = z - this.com.z;
+    const j = this.impulse;
+    const u = this.up;
+    return u.x * (ry * j.z - rz * j.y) + u.y * (rz * j.x - rx * j.z) + u.z * (rx * j.y - ry * j.x);
   }
 
   /** Advances one fixed step: reads the body state, applies suspension/tire/aero impulses. */
@@ -289,6 +360,12 @@ export class RaycastVehicle implements VehicleSim {
 
     const forwardSpeed = this.linvel.x * this.fwd.x + this.linvel.y * this.fwd.y + this.linvel.z * this.fwd.z;
     const speed = Math.hypot(this.linvel.x, this.linvel.y, this.linvel.z);
+    const lateralSpeed =
+      this.linvel.x * this.left.x + this.linvel.y * this.left.y + this.linvel.z * this.left.z;
+    // Sideslip at the centre of mass (+ = sliding toward the left of the heading).
+    const sideslip = speed > 1 ? Math.atan2(lateralSpeed, Math.abs(forwardSpeed)) : 0;
+    const yawRate = this.angvel.x * this.up.x + this.angvel.y * this.up.y + this.angvel.z * this.up.z;
+    this.detectKnock(yawRate, dt);
 
     // ---- driver intent: forward/reverse logic, steering -----------------------------------------
     const c = this.controls;
@@ -299,19 +376,30 @@ export class RaycastVehicle implements VehicleSim {
       // Manual box: throttle drives in whatever gear is selected (reverse included).
       drive = c.throttle;
       brake = c.brake;
+      this.reverseHold = 0;
     } else if (dt0.gear >= 0) {
       drive = c.throttle;
       brake = c.brake;
-      // Arcade reverse: holding the brake at a standstill (engine running) engages reverse.
-      if (c.allowReverse && this.engineOn && c.brake > 0.1 && c.throttle < 0.1 && speed < 0.8) {
-        dt0.shiftTo(-1);
-        brake = 0;
-      }
       if (dt0.gear === 0) dt0.shiftTo(1);
+      // Arcade reverse: the brake held at a standstill (engine running) engages reverse after a
+      // moment. While the car moves — forwards, sideways or backwards after a spin — the brake
+      // only brakes, so it always stops the car first.
+      const wantsReverse = c.allowReverse && this.engineOn && c.brake > 0.1 && c.throttle < 0.1;
+      if (wantsReverse && speed < STANDSTILL * 2 && Math.abs(forwardSpeed) < STANDSTILL) {
+        this.reverseHold += dt;
+        if (this.reverseHold >= REVERSE_DELAY) {
+          dt0.shiftTo(-1);
+          brake = 0;
+          this.reverseHold = 0;
+        }
+      } else this.reverseHold = 0;
     } else {
       drive = c.brake;
       brake = c.throttle;
-      if (c.throttle > 0.1 && c.brake < 0.1 && speed < 0.8) {
+      this.reverseHold = 0;
+      // Throttle in reverse: brakes a backward roll, then drives forward — at once when the car
+      // is not rolling backwards (stopped, or pushed forwards).
+      if (c.throttle > 0.1 && c.brake < 0.1 && forwardSpeed > -STANDSTILL) {
         dt0.shiftTo(1);
         brake = 0;
       }
@@ -319,14 +407,35 @@ export class RaycastVehicle implements VehicleSim {
     if (!this.engineOn) drive = 0;
 
     const limit = steeringLimit(d.steering, forwardSpeed);
-    let target = -c.steer * limit;
-    if (d.assists.yawAssist > 0 && speed > 5 && !c.handbrake) {
-      // Counter-steer toward the direction of travel when the rear steps out.
-      const lateral = this.linvel.x * this.left.x + this.linvel.y * this.left.y + this.linvel.z * this.left.z;
-      const drift = Math.atan2(lateral, Math.abs(forwardSpeed));
-      // Only the excess over a normal cornering slip angle counts as a slide to catch.
-      const excess = Math.sign(drift) * Math.max(0, Math.abs(drift) - 0.12);
-      if (excess !== 0) target += Math.max(-limit, Math.min(limit, excess * d.assists.yawAssist * 2));
+    const requested = -c.steer * limit;
+    let target = requested;
+    if (d.assists.yawAssist > 0 && speed > 5 && !c.handbrake && this.assistHold === 0) {
+      // Counter-steer: once the car slides (sideslip beyond normal cornering), the front wheels turn
+      // toward the way the front axle is travelling — the further it slides, the more — which
+      // takes the side force off the front tyres that is rotating the car.
+      const toFront = d.wheelbase / 2 - d.comForward;
+      const frontTravel = Math.atan2(lateralSpeed + yawRate * toFront, Math.abs(forwardSpeed));
+      const slide =
+        Math.min(1, Math.max(0, (Math.abs(sideslip) - SLIDE_START) / SLIDE_FULL)) *
+        Math.min(1, d.assists.yawAssist * 2.5);
+      if (slide > 0) {
+        target += (frontTravel - target) * slide;
+        target = Math.max(-d.steering.maxAngle, Math.min(d.steering.maxAngle, target));
+      } else if (requested !== 0) {
+        // Turn-in damping at speed: while the vehicle rotates faster than the steady turn for this
+        // steering angle (the overshoot after a quick turn-in), the wheels ease off a little.
+        const v = Math.abs(forwardSpeed);
+        const steady = Math.min(
+          (v * Math.abs(Math.tan(requested))) / d.wheelbase,
+          (d.steering.turnReach / d.wheelbase / v) * TURN_DAMP_GRIP,
+        );
+        const excess = Math.sign(requested) * yawRate - steady;
+        const fade = Math.min(1, Math.max(0, (v - TURN_DAMP_FROM) / TURN_DAMP_RAMP));
+        if (excess > 0 && fade > 0) {
+          const ease = Math.min(TURN_DAMP_MAX, (TURN_DAMP_GAIN * excess * fade) / Math.abs(requested));
+          target = requested * (1 - ease);
+        }
+      }
     }
     this.steerAngle = steerToward(this.steerAngle, target, d.steering, dt);
 
@@ -386,11 +495,25 @@ export class RaycastVehicle implements VehicleSim {
     }
     this.telemetry.groundedWheels = grounded;
 
+    // Stability control (cars on their wheels, driving forwards, not drifting on the handbrake).
+    const bike = d.kind === 'bike';
+    const esc = stabilityControl(
+      bike || c.handbrake || grounded < 3 || dt0.gear < 0 || this.assistHold > 0 ? 0 : d.assists.stability,
+      forwardSpeed,
+      yawRate,
+      requested,
+      sideslip,
+      d.wheelbase,
+      d.steering.turnReach / d.wheelbase,
+      (d.brakes.maxTorque * d.brakes.frontBias) / 2,
+      this.esc,
+    );
+
     // Engine → wheels.
     // Traction control, smoothed (cuts fast, restores gradually) so it does not chatter.
     const tcsTarget = d.assists.tcs && drive > 0 ? tcsThrottle(1, maxDrivenSlip, speed) : 1;
     this.tcsFactor += (tcsTarget - this.tcsFactor) * Math.min(1, dt * (tcsTarget < this.tcsFactor ? 25 : 6));
-    let throttle = drive * this.tcsFactor;
+    let throttle = drive * this.tcsFactor * esc.throttle;
     if (d.kind === 'bike') {
       // Wheelie control: back off the throttle as the front wheel unloads; stoppie control eases
       // the front brake as the rear lifts.
@@ -425,7 +548,6 @@ export class RaycastVehicle implements VehicleSim {
     const ackL = this.ackermann(this.steerAngle, true);
     const ackR = this.ackermann(this.steerAngle, false);
 
-    const bike = d.kind === 'bike';
     const frontAxleTorque =
       d.drive.layout === 'AWD'
         ? totalTorque * d.drive.frontSplit
@@ -509,13 +631,19 @@ export class RaycastVehicle implements VehicleSim {
       let grip = (front ? d.frontGrip : d.rearGrip) * (w.flat ? 0.45 : 1);
       if (c.handbrake && !front) grip *= 0.62;
       const driveTorque = this.wheelDriveTorque(w, frontAxleTorque, rearAxleTorque, i);
-      let brakeTorque = front ? brakeFront : brakeRear;
+      let brakeTorque = (front ? brakeFront : brakeRear) * (bike ? 1 : esc.release[i]);
       if (c.handbrake && !front) brakeTorque += d.brakes.handbrakeTorque;
+      const escBrake = bike ? 0 : esc.brake[i];
       if (d.assists.abs && !(c.handbrake && !front) && Math.abs(vLong) > 2.5) {
-        // ABS: never ask for more torque than the tire can turn into braking force, then trim on slip.
+        // ABS + brake-force distribution: never ask for more torque than the tire can turn into
+        // braking force (the rears less, beside the side grip they use), then trim on slip. The
+        // stability control's brake comes on top, up to the tyre's grip.
         const frictionTorque = effectiveMu(d.tire, load) * load * grip * radius * 0.98;
-        brakeTorque = absModulate(Math.min(brakeTorque, frictionTorque), w.slipRatio, Math.abs(vLong));
-      }
+        const cornering = Math.tan(Math.min(1.45, Math.abs(slipAngle))) / Math.tan(d.tire.peakSlipAngle);
+        const allowed = brakeTorqueLimit(frictionTorque, cornering, !front, REAR_BRAKE_SHARE);
+        brakeTorque = Math.min(frictionTorque, Math.min(brakeTorque, allowed) + escBrake);
+        brakeTorque = absModulate(brakeTorque, w.slipRatio, Math.abs(vLong));
+      } else brakeTorque += escBrake;
       // A flat tyre drags like a brake on the rim (spike strips stop a car within a few hundred metres).
       const rolling = d.aero.rollingResistance * (w.flat ? 9 : 1) * load * radius;
 
@@ -591,6 +719,7 @@ export class RaycastVehicle implements VehicleSim {
       this.impulse.y = fy * tireFx * dt;
       this.impulse.z = fz * tireFx * dt;
       this.body.applyImpulseAtPoint(this.impulse, this.point, true);
+      this.yawOwn += this.yawMoment(px, py, pz);
       this.impulse.x = lx * tireFy * dt;
       this.impulse.y = ly * tireFy * dt;
       this.impulse.z = lz * tireFy * dt;
@@ -598,6 +727,7 @@ export class RaycastVehicle implements VehicleSim {
       this.point.y = ay;
       this.point.z = az;
       this.body.applyImpulseAtPoint(this.impulse, this.point, true);
+      this.yawOwn += this.yawMoment(ax, ay, az);
     }
 
     // ---- aero --------------------------------------------------------------------------------------
@@ -630,6 +760,8 @@ export class RaycastVehicle implements VehicleSim {
     tel.longitudinalG = (forwardSpeed - this.prevForward) / dt / GRAVITY;
     // Centripetal acceleration = yaw rate × forward speed (+ = toward the left).
     tel.lateralG = (this.angvel.y * forwardSpeed) / GRAVITY;
+    tel.stability = esc.active;
+    tel.traction = drive > 0 ? 1 - this.tcsFactor : 0;
     this.prevForward = forwardSpeed;
   }
 
@@ -675,9 +807,29 @@ export class RaycastVehicle implements VehicleSim {
     const rollAccel = -roll * 6000 - rollRate * 1500;
     const aboutForward = -rollAccel * scale;
     const aboutLeft = -pitchRate * 600 * scale;
-    this.tmp.x = (this.fwd.x * aboutForward + this.left.x * aboutLeft) * dt;
-    this.tmp.y = (this.fwd.y * aboutForward + this.left.y * aboutLeft) * dt;
-    this.tmp.z = (this.fwd.z * aboutForward + this.left.z * aboutLeft) * dt;
+    // Yaw limiter: the bike turns no faster than its steering and grip ask for, and its heading is
+    // turned back toward its direction of travel once it slides. (Braking hard in a bend unloads
+    // the rear tyre: nothing would stop the front tyre slewing the bike round.)
+    let aboutUp = 0;
+    if (grounded > 0 && forwardSpeed > 3) {
+      const d = this.def;
+      const maxRate = ((d.steering.turnReach / d.wheelbase) * 1.1) / forwardSpeed;
+      const wanted = Math.max(
+        -maxRate,
+        Math.min(maxRate, (forwardSpeed * Math.tan(this.steerAngle)) / d.wheelbase),
+      );
+      const excess = yawRate - wanted;
+      const over = Math.sign(excess) * Math.max(0, Math.abs(excess) - 0.06);
+      const lateral = this.linvel.x * this.left.x + this.linvel.y * this.left.y + this.linvel.z * this.left.z;
+      const sideslip = Math.atan2(lateral, forwardSpeed);
+      const slide = Math.sign(sideslip) * Math.max(0, Math.abs(sideslip) - 0.06);
+      // ≈ 0.75 of the yaw excess per 60 Hz step for the reference bike: firm, never overshooting.
+      aboutUp = (-over * 4000 + slide * 3000) * scale;
+    }
+    this.yawOwn += aboutUp * dt;
+    this.tmp.x = (this.fwd.x * aboutForward + this.left.x * aboutLeft + this.up.x * aboutUp) * dt;
+    this.tmp.y = (this.fwd.y * aboutForward + this.left.y * aboutLeft + this.up.y * aboutUp) * dt;
+    this.tmp.z = (this.fwd.z * aboutForward + this.left.z * aboutLeft + this.up.z * aboutUp) * dt;
     this.body.applyTorqueImpulse(this.tmp, true);
   }
 
@@ -695,6 +847,7 @@ export class RaycastVehicle implements VehicleSim {
   setKinematic(on: boolean): void {
     if (on === this.kinematic) return;
     this.kinematic = on;
+    this.yawStep = -2;
     const types = this.physics.rapier.RigidBodyType;
     this.body.setBodyType(on ? types.KinematicPositionBased : types.Dynamic, true);
     if (on) {
@@ -787,6 +940,8 @@ export class RaycastVehicle implements VehicleSim {
   /** Teleports the vehicle (spawns, resets) and clears its motion. */
   teleport(x: number, y: number, z: number, yaw: number): void {
     const half = yaw / 2;
+    this.yawStep = -2;
+    this.assistHold = 0;
     this.body.setTranslation({ x, y, z }, true);
     this.body.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);

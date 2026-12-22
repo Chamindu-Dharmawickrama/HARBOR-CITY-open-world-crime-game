@@ -65,8 +65,12 @@ export class PhysicsWorld {
 
   private readonly contactListeners: ContactForceListener[] = [];
 
+  /** Fixed steps taken so far (lets a body's controller tell consecutive steps apart). */
+  stepCount = 0;
+
   /** Advances one fixed step and dispatches its contact-force events to every listener. */
   step(): void {
+    this.stepCount++;
     this.events.clear();
     this.world.step(this.events);
     if (this.contactListeners.length === 0) return;
