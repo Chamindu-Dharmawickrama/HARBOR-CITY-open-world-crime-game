@@ -356,7 +356,6 @@ test.describe('M5 — combat', () => {
   test('test arena: the squad takes cover, flanks a hiding player and falls back after losses', async ({
     page,
   }) => {
-    test.setTimeout(240_000);
     const errors = await bootGame(page, BOOT);
     await settle(page);
     await command(page, 'traffic off');

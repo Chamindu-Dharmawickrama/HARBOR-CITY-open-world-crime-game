@@ -61,9 +61,6 @@ async function until<T>(page: Page, name: string, check: (value: T) => boolean, 
 }
 
 test.describe('M4 — traffic and pedestrians', () => {
-  // Waits are in simulated time (see `until`); give the wall clock room on a slow machine.
-  test.describe.configure({ timeout: 360_000 });
-
   test('traffic drives the streets and pedestrians walk the sidewalks', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
     await settle(page);

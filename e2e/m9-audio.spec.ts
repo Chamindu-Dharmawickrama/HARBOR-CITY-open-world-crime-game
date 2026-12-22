@@ -245,7 +245,6 @@ test.describe('M9 — audio and radio', () => {
   test('footsteps follow the animation: the running and walking cadence, alternating feet', async ({
     page,
   }) => {
-    test.setTimeout(240_000);
     const errors = await bootGame(page, `${BOOT}&weather=clear&time=12:00`);
     await settle(page);
     await clickToStart(page);
@@ -317,7 +316,6 @@ test.describe('M9 — audio and radio', () => {
   });
 
   test('the Music slider sets the radio songs apart in real time and is remembered', async ({ page }) => {
-    test.setTimeout(240_000);
     const errors = await bootGame(page, BOOT);
     await settle(page);
     await clickToStart(page);

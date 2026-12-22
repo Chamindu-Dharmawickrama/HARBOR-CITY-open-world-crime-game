@@ -38,7 +38,6 @@ async function settle(page: Page): Promise<void> {
 
 test.describe('M12 polish', () => {
   test('passing the finale shows the story-complete card, then free roam goes on', async ({ page }) => {
-    test.setTimeout(240_000);
     const errors = await bootGame(page, BOOT);
     await settle(page);
     await command(page, 'mission start harbor-lights');
@@ -70,7 +69,6 @@ test.describe('M12 polish', () => {
   });
 
   test('bones stay out of the render traversals and casters share depth materials', async ({ page }) => {
-    test.setTimeout(180_000);
     const errors = await bootGame(page, BOOT);
     await settle(page);
     await waitTicks(page, 60);

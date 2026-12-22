@@ -46,8 +46,6 @@ async function placed(page: Page): Promise<void> {
 }
 
 test.describe('Water — sinking cars, drowning, under the surface', () => {
-  test.describe.configure({ timeout: 300_000 });
-
   test('a car driven into the harbour floats, floods and sinks; the driver drowns in the seat', async ({
     page,
   }) => {

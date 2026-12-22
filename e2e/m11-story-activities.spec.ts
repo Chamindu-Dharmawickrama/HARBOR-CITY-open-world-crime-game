@@ -101,9 +101,6 @@ async function walkTo(page: Page, x: number, z: number, done: () => Promise<bool
 }
 
 test.describe('M11 — story missions 4–10 and side activities', () => {
-  // SwiftShader runs the sim at about half speed; streaming, walking and boarding take a while.
-  test.describe.configure({ timeout: 300_000 });
-
   test('Clean Shot: the stairs take Cass onto the roof; quitting up there puts Cass back down', async ({
     page,
   }) => {

@@ -40,8 +40,6 @@ async function frames(page: Page, n: number): Promise<void> {
 }
 
 test.describe('People — bodies, gaits, stances', () => {
-  test.describe.configure({ timeout: 240_000 });
-
   test('the character lab walks and stands a varied cast without errors', async ({ page }) => {
     const errors = await bootGame(page, 'scene=lab&test=1&preset=low');
     await command(page, 'lab cast random 7 5');

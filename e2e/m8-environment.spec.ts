@@ -61,7 +61,6 @@ test.describe('M8 time of day, weather and lighting', () => {
   });
 
   test('four times of day in three weathers', async ({ page }) => {
-    test.setTimeout(300_000);
     const errors = await bootGame(page, 'test=1&preset=low');
     await waitForPlayer(page);
     const seen = new Map<string, EnvironmentProbe>();

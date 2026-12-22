@@ -208,8 +208,6 @@ function creep(page: Page, drive: Creep): Promise<string[]> {
 }
 
 test.describe('M6 — heat and police', () => {
-  test.describe.configure({ timeout: 300_000 });
-
   test('unwitnessed crimes add no heat; a witness calls it in unless stopped first', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
     await settle(page);

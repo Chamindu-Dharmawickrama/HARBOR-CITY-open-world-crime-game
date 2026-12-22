@@ -4,7 +4,9 @@ const isCI = Boolean(process.env['CI']);
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 180_000,
+  // A test takes 20–120 s. The rest is room for a busy machine: a GitHub runner can work at a fraction
+  // of its speed for minutes. What a wait may take is limited in simulated time (e2e/helpers.ts).
+  timeout: 360_000,
   expect: { timeout: 20_000 },
   // Every test boots its own page, so tests are independent: with one worker they still run in
   // file order, and CI shards (`--shard=i/n`) split by test rather than by whole file.
