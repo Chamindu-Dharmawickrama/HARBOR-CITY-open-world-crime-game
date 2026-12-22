@@ -23,10 +23,16 @@ export class DrawPacer {
   private drawing = false;
   private nextAt = 0;
   private wanted = false;
+  private held = false;
 
   /** A drawn frame is still being worked on by the renderer. */
   get busy(): boolean {
     return this.drawing;
+  }
+
+  /** Draws nothing (but requested frames) until released: what is watched must not wait for a frame. */
+  hold(on: boolean): void {
+    this.held = on;
   }
 
   /** Skips the pause: the next frame is drawn as soon as the renderer is free. */
@@ -45,7 +51,7 @@ export class DrawPacer {
   shouldDraw(nowMs: number): boolean {
     if (this.drawing && nowMs - this.submittedAt >= DRAW_PACING.maxDrawMs) this.finished(nowMs);
     if (this.drawing) return false;
-    return this.wanted || nowMs >= this.nextAt;
+    return this.wanted || (!this.held && nowMs >= this.nextAt);
   }
 
   /** A frame starts drawing. */

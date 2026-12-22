@@ -392,6 +392,7 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
       canvasProbe: () => gfx.probe(),
       framesDrawn: () => gfx.framesDrawn,
       requestDraw: () => gfx.requestDraw(),
+      holdDraws: (on) => gfx.holdDraws(on),
     });
   }
 

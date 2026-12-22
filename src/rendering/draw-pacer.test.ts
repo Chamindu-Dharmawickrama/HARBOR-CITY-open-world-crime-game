@@ -54,6 +54,19 @@ describe('DrawPacer', () => {
     expect(pacer.shouldDraw(401)).toBe(false);
   });
 
+  it('draws only requested frames while it is held', () => {
+    const pacer = new DrawPacer();
+    pacer.hold(true);
+    expect(pacer.shouldDraw(60_000)).toBe(false);
+    pacer.request();
+    expect(pacer.shouldDraw(60_001)).toBe(true);
+    pacer.started(60_001);
+    pacer.finished(60_101);
+    expect(pacer.shouldDraw(120_000)).toBe(false);
+    pacer.hold(false);
+    expect(pacer.shouldDraw(120_000)).toBe(true);
+  });
+
   it('gives up on a frame that never reports finished', () => {
     const pacer = new DrawPacer();
     pacer.started(0);

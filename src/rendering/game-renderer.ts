@@ -222,6 +222,11 @@ export class GameRenderer {
     this.pacer?.request();
   }
 
+  /** Paced draws: draw only requested frames until released. */
+  holdDraws(on: boolean): void {
+    this.pacer?.hold(on);
+  }
+
   /** Draws the frame (with paced draws: if it is due). */
   render(dt = 1 / 60): void {
     this.undrawn += dt;

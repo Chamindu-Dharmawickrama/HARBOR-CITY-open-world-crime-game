@@ -22,6 +22,11 @@ export interface HarborTestApi {
   framesDrawn(): number;
   /** Draws the next frame without waiting for its turn. */
   requestDraw(): void;
+  /**
+   * On a software renderer: draws only requested frames until released. A frame can block the page
+   * for seconds there, longer than a spoken line, which plays in real time.
+   */
+  holdDraws(on: boolean): void;
   readonly input: {
     keyDown(code: string): void;
     keyUp(code: string): void;
@@ -48,6 +53,7 @@ export interface TestApiDeps {
   canvasProbe: () => ColorProbe;
   framesDrawn: () => number;
   requestDraw: () => void;
+  holdDraws: (on: boolean) => void;
 }
 
 export function installTestApi(deps: TestApiDeps): HarborTestApi {
@@ -64,6 +70,7 @@ export function installTestApi(deps: TestApiDeps): HarborTestApi {
     canvasProbe: deps.canvasProbe,
     framesDrawn: deps.framesDrawn,
     requestDraw: deps.requestDraw,
+    holdDraws: deps.holdDraws,
     input: {
       keyDown: (code) => v.keyDown(code),
       keyUp: (code) => v.keyUp(code),

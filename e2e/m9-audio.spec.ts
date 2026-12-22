@@ -64,14 +64,79 @@ async function settle(page: Page): Promise<void> {
   await waitTicks(page, 20);
 }
 
-/** Waits until the audio probe satisfies `check` (serialised into the page: self-contained). */
+/**
+ * Waits until the audio probe satisfies `check` (serialised into the page: self-contained) and returns
+ * the value that did: a second read would be a round trip later, when a sound can be over.
+ */
 async function audio(page: Page, check: (a: AudioProbe) => boolean, timeout = 60_000): Promise<AudioProbe> {
-  const expression = `(${check.toString()})(window.__HARBOR__.probe('audio'))`;
-  await page.waitForFunction(expression, undefined, { timeout }).catch(async (error: unknown) => {
+  const expression = `(() => {
+    const value = window.__HARBOR__.probe('audio');
+    return (${check.toString()})(value) ? { value } : false;
+  })()`;
+  const met = await page.waitForFunction(expression, undefined, { timeout }).catch(async (error: unknown) => {
     const a = await probe<AudioProbe>(page, 'audio');
     throw new Error(`audio: ${check.toString()} not reached: ${JSON.stringify(a)} (${String(error)})`);
   });
-  return probe<AudioProbe>(page, 'audio');
+  return ((await met.jsonValue()) as { value: AudioProbe }).value;
+}
+
+/** What a spoken line did while it played. */
+interface SpokenLine {
+  /** Place in the conversation, from 1. */
+  number: number;
+  speaker: string;
+  source: string;
+  /** Frames it was seen playing in; the mix was ducked in one of them; loudest voice bus level. */
+  frames: number;
+  ducked: boolean;
+  level: number;
+}
+
+/**
+ * Records every spoken line from inside the page, frame by frame, and waits until one was heard with
+ * the mix ducked under it. Lines last a few seconds of real time however slow the machine is: a check
+ * from outside the page can come after the end of one.
+ */
+async function hearLine(page: Page, simSeconds: number): Promise<SpokenLine> {
+  const result = await page.evaluate(async (ticks) => {
+    const api = window.__HARBOR__;
+    if (!api) throw new Error('test API missing');
+    const lines: SpokenLine[] = [];
+    const start = api.tick();
+    const heard = await new Promise<SpokenLine | null>((resolve) => {
+      const frame = (): void => {
+        const a = api.probe('audio') as AudioProbe;
+        const d = a.dialogue;
+        if (d.speaking) {
+          let line = lines.at(-1);
+          if (line?.number !== d.lines) {
+            line = {
+              number: d.lines,
+              speaker: d.speaker,
+              source: d.source,
+              frames: 0,
+              ducked: false,
+              level: 0,
+            };
+            lines.push(line);
+          }
+          line.frames++;
+          line.ducked ||= d.ducked;
+          line.level = Math.max(line.level, a.levels['voice']);
+          if (line.ducked && line.level > 0.001) return resolve(line);
+        }
+        if (api.tick() - start >= ticks) return resolve(null);
+        requestAnimationFrame(frame);
+      };
+      frame();
+    });
+    return { heard, lines, last: api.probe('audio') };
+  }, simSeconds * 60);
+  if (!result.heard)
+    throw new Error(
+      `no spoken line heard in ${simSeconds} simulated s: ${JSON.stringify(result.lines)} ${JSON.stringify(result.last)}`,
+    );
+  return result.heard;
 }
 
 /** The real start-up path: audio stays locked until the player clicks the game. */
@@ -363,19 +428,18 @@ test.describe('M9 — audio and radio', () => {
     await command(page, 'audio meter');
     await command(page, 'mission start fresh-off-the-ferry');
     await settle(page);
+    // Nothing to see here: a frame drawn without a GPU can take longer than a line does.
+    await page.evaluate(() => window.__HARBOR__?.holdDraws(true));
     await command(page, 'mission skip');
     // The clip comes from the mission's voice pack and sounds on the voice bus, with the rest of
     // the mix ducked under it; no line falls back to babble.
-    const a = await audio(
-      page,
-      (x) => x.dialogue.voiced > 0 && x.dialogue.speaking && x.levels['voice'] > 0.001,
-      60_000,
-    );
-    expect(a.dialogue.speaker).toBe('dez');
-    expect(a.dialogue.source).toBe('file');
+    const line = await hearLine(page, 30);
+    expect(line.speaker).toBe(['dez', 'cass', 'dez', 'dez', 'dez'][line.number - 1]);
+    expect(line.source).toBe('file');
+    const a = await probe<AudioProbe>(page, 'audio');
+    expect(a.dialogue.voiced).toBeGreaterThan(0);
     expect(a.dialogue.unvoiced).toBe(0);
     expect(a.dialogue.syllables).toBe(0);
-    expect(a.dialogue.ducked).toBe(true);
     expect(a.dialogue.fetchedKB).toBeGreaterThan(0);
     expect(a.dialogue.errors).toEqual([]);
     expect(a.errors).toEqual([]);
