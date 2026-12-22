@@ -589,7 +589,7 @@ criteria for each milestone and the Definition of Done the finished game was che
 The end-to-end tests play the game through a virtual input device, the same input path a player uses, with no
 shortcuts. GitHub Actions runs the same gate on every push to `main` and on every pull request: typecheck, lint and unit
 tests in one job, and the production build plus the end-to-end suite in ten parallel Playwright shards (the suite
-takes over an hour on a single software-rendered runner).
+takes about half an hour on a single software-rendered runner).
 
 ## Performance
 

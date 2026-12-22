@@ -1,7 +1,7 @@
 name: CI
 
-# The same gate as `npm run ci`, split so it fits GitHub's runners: the Playwright suite takes
-# ~65–75 min on one SwiftShader worker of a GitHub runner, so it runs as 10 parallel shards beside
+# The same gate as `npm run ci`, split so a result is there within minutes: the Playwright suite takes
+# 25–30 min on one SwiftShader worker of a GitHub runner, so it runs as 10 parallel shards beside
 # the quick checks (the slow M4/M6 specs sit together, and shards are contiguous runs of tests).
 
 on:
@@ -50,8 +50,31 @@ jobs:
           cache: npm
       - run: npm ci
         timeout-minutes: 5
-      - run: npx playwright install --with-deps chromium
-        timeout-minutes: 5
+      # Ten shards fetch the browser at once, and now and then a download stalls for minutes: keep it
+      # between runs, and try again rather than wait.
+      - name: Cache the browser
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install the browser
+        run: |
+          for attempt in 1 2 3; do
+            timeout 120 npx playwright install chromium && exit 0
+            echo "Attempt $attempt did not finish."
+            rm -rf ~/.cache/ms-playwright/__dirlock
+          done
+          exit 1
+        timeout-minutes: 7
+      # The runner image ships a Chrome, so these libraries are there already; this only tops them up.
+      # A slow package mirror must not fail the tests.
+      - name: Install the browser's system libraries
+        run: |
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\n' \
+            | sudo tee /etc/apt/apt.conf.d/80-ci-timeouts > /dev/null
+          npx playwright install-deps chromium
+        timeout-minutes: 3
+        continue-on-error: true
       # Production build, then this shard's tests. Playwright's own globalTimeout (CI) ends the
       # run with a report before this step limit is reached.
       - run: npm run test:e2e -- --shard=${{ matrix.shard }}/10
