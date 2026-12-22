@@ -4,8 +4,12 @@ import { Noise2D } from './noise';
 import type { CityDef, DistrictDef, DistrictId, IslandShape } from './types';
 
 const COAST_VERTICES = 288;
-/** Sea floor height used for points that are not on any island. */
-export const SEA_FLOOR = -8;
+/**
+ * Sea floor height used for points that are not on any island: the harbour bed (collider and
+ * mesh), and where seawalls, pier and bridge piles and the tunnel's outer shell reach down to.
+ * Just below the immersed tunnel (floor −9, walls to −9.3), so one flat bed clears it.
+ */
+export const SEA_FLOOR = -10;
 
 /** Superellipse coastline with low-frequency radial noise (seamless around the loop). */
 export function generateCoastline(def: DistrictDef, seed: number): Polygon {

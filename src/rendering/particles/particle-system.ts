@@ -243,4 +243,52 @@ export const PARTICLES = {
     buoyancy: 0.4,
     drag: 2.5,
   },
+  /** Water thrown up by a vehicle hitting the surface (falls back). */
+  splash: {
+    size: 0.45,
+    growth: 1.1,
+    life: 1.1,
+    r: 0.85,
+    g: 0.92,
+    b: 0.96,
+    alpha: 0.75,
+    buoyancy: -9.8,
+    drag: 0.6,
+  },
+  /** Fine spray and mist over a splash. */
+  spray: {
+    size: 0.9,
+    growth: 2.2,
+    life: 1.6,
+    r: 0.9,
+    g: 0.95,
+    b: 0.98,
+    alpha: 0.3,
+    buoyancy: -1.5,
+    drag: 1.6,
+  },
+  /** Foam on the surface where a vehicle sinks (air escaping). */
+  foam: {
+    size: 0.22,
+    growth: 0.22,
+    life: 1.6,
+    r: 0.88,
+    g: 0.94,
+    b: 0.95,
+    alpha: 0.4,
+    buoyancy: 0,
+    drag: 3,
+  },
+  /** Air bubbles rising out of a flooding vehicle under water. */
+  bubble: {
+    size: 0.09,
+    growth: 0.05,
+    life: 2.4,
+    r: 0.75,
+    g: 0.9,
+    b: 0.95,
+    alpha: 0.6,
+    buoyancy: 2.2,
+    drag: 1.8,
+  },
 } satisfies Record<string, ParticleSpec>;

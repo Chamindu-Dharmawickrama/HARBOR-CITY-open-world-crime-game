@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { UNDERWATER } from './underwater';
 
 /**
  * Height fog for every material that uses scene fog: the fog chunks are replaced once, at boot,
@@ -9,6 +10,10 @@ import * as THREE from 'three';
  *
  * The scene fog is a `HeightFog` (a `THREE.Fog`): its `near` carries the sea-level extinction
  * (1/m) and its `far` the draw-distance edge (m), so no material needs extra uniforms.
+ *
+ * Under water (`far` < 0, see `HeightFog.underwater`) the same uniforms drive water instead:
+ * `near` is the water's extinction, absorbed per channel (red first), the fog colour is the lit
+ * water, brighter looking up than down, and what is seen darkens with its own depth.
  */
 export const HEIGHT_FOG = {
   /** Extinction halves every ~43 m of altitude. */
@@ -38,6 +43,15 @@ export class HeightFog extends THREE.Fog {
 
   set edge(value: number) {
     this.far = value;
+  }
+
+  /** Switches the fog to water (extinction `density`, colour `color`): a negative edge flags it. */
+  underwater(on: boolean, edge: number): void {
+    this.far = on ? -1 : edge;
+  }
+
+  get isUnderwater(): boolean {
+    return this.far < 0;
   }
 }
 
@@ -81,17 +95,29 @@ export function installHeightFog(): void {
     uniform float fogFar;
   #endif
 #endif`;
+  const [cr, cg, cb] = UNDERWATER.channels;
   chunks['fog_fragment'] = /* glsl */ `
 #ifdef USE_FOG
   #ifdef FOG_EXP2
     float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
   #else
+  if ( fogFar < 0.0 ) {
+    // Under water: fogNear = extinction (1/m), fogColor = the lit water.
+    float hcDist = length( vFogRay );
+    vec3 hcTrans = exp( - fogNear * hcDist * vec3( ${f(cr)}, ${f(cg)}, ${f(cb)} ) );
+    float hcSeen = max( 0.0, - ( cameraPosition.y + vFogRay.y ) );
+    float hcUp = vFogRay.y / max( hcDist, 1e-3 );
+    vec3 hcWater = fogColor * ( 0.55 + 0.45 * smoothstep( -0.7, 0.9, hcUp ) );
+    gl_FragColor.rgb = gl_FragColor.rgb * hcTrans * exp( - ${f(UNDERWATER.seenFalloff)} * hcSeen ) + hcWater * ( 1.0 - hcTrans );
+  } else {
     // fogNear: extinction at sea level (1/m); fogFar: draw-distance edge (m).
     float hcFogK = clamp( ${f(HEIGHT_FOG.falloff)} * vFogRay.y, -40.0, 40.0 );
     float hcFogPath = abs( hcFogK ) > 1e-4 ? ( 1.0 - exp( - hcFogK ) ) / hcFogK : 1.0 - 0.5 * hcFogK;
     float hcFogDepth = fogNear * exp( - ${f(HEIGHT_FOG.falloff)} * max( cameraPosition.y, -20.0 ) ) * length( vFogRay ) * hcFogPath;
     float fogFactor = max( 1.0 - exp( - hcFogDepth ), smoothstep( fogFar * ${f(HEIGHT_FOG.edgeStart)}, fogFar, vFogDepth ) );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+  }
   #endif
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
 #endif`;
 }

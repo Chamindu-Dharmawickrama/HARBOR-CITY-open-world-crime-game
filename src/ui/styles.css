@@ -221,6 +221,20 @@ body {
   background: #7a6a40;
 }
 
+.hc-bar-breath {
+  height: 7px;
+  width: 150px;
+  align-self: flex-end;
+}
+
+.hc-bar-breath .hc-bar-fill {
+  background: linear-gradient(90deg, #3fb7c9, #a6f0ff);
+}
+
+.hc-bar-breath.hc-bar-low .hc-bar-fill {
+  animation: hc-pulse 0.45s ease-in-out infinite;
+}
+
 @keyframes hc-pulse {
   50% {
     opacity: 0.45;

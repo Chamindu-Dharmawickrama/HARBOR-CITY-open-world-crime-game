@@ -1,4 +1,4 @@
-/** Health, armour and stamina of a character, plus the pure rules that change them. */
+/** Health, armour, stamina and breath of a character, plus the pure rules that change them. */
 export interface Vitals {
   health: number;
   maxHealth: number;
@@ -10,7 +10,20 @@ export interface Vitals {
   exhausted: boolean;
   /** Seconds before stamina starts regenerating after the last drain. */
   regenDelay: number;
+  /** Air left with the head under water (out of `maxBreath`). */
+  breath: number;
+  maxBreath: number;
 }
+
+/**
+ * How long the air lasts under water. Trapped in a flooded vehicle (panic, no room, the cabin
+ * filling up) it goes fast; swimming free it lasts a while. Back at the surface it returns quickly.
+ */
+export const BREATH = {
+  trappedSeconds: 2.5,
+  freeSeconds: 9,
+  recoverSeconds: 1.6,
+} as const;
 
 export const STAMINA = {
   regenPerSecond: 22,
@@ -31,7 +44,23 @@ export function createVitals(maxHealth = 100, maxArmor = 100, maxStamina = 100):
     maxStamina,
     exhausted: false,
     regenDelay: 0,
+    breath: 100,
+    maxBreath: 100,
   };
+}
+
+/**
+ * Advances the breath: with the head under water it runs out in `holdSeconds` (from full),
+ * otherwise (`holdSeconds` 0) it comes back. Returns true on the step the air runs out.
+ */
+export function updateBreath(v: Vitals, dt: number, holdSeconds: number): boolean {
+  if (holdSeconds > 0) {
+    const before = v.breath;
+    v.breath = Math.max(0, v.breath - (v.maxBreath / holdSeconds) * dt);
+    return before > 0 && v.breath === 0;
+  }
+  v.breath = Math.min(v.maxBreath, v.breath + (v.maxBreath / BREATH.recoverSeconds) * dt);
+  return false;
 }
 
 export interface DamageResult {
@@ -64,12 +93,13 @@ export function addArmor(v: Vitals, amount: number): void {
   v.armor = Math.min(v.maxArmor, v.armor + amount);
 }
 
-/** Resets to full health and stamina (respawn). Armour is kept as-is. */
+/** Resets to full health, stamina and breath (respawn). Armour is kept as-is. */
 export function revive(v: Vitals): void {
   v.health = v.maxHealth;
   v.stamina = v.maxStamina;
   v.exhausted = false;
   v.regenDelay = 0;
+  v.breath = v.maxBreath;
 }
 
 /** True if the character may sprint right now. */

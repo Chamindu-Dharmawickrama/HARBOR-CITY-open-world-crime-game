@@ -17,10 +17,12 @@ import {
 } from '../controller/character-motor';
 import {
   applyDamage,
+  BREATH,
   canSprint,
   createVitals,
   fallDamage,
   revive,
+  updateBreath,
   updateStamina,
   type Vitals,
 } from '../stats/vitals';
@@ -45,6 +47,9 @@ export const PLAYER = {
   getUpTime: 1.1,
   /** Getting out (bailing, thrown off a bike) faster than this tumbles as a ragdoll (m/s). */
   ragdollExitSpeed: 7,
+  /** Eye height above the feet standing, and above the pelvis of a body lying in the water (m). */
+  eyeHeight: 1.62,
+  lyingEyeHeight: 0.25,
 } as const;
 
 /** Knocked down: tumbling (ragdoll) → lying still → getting up. */
@@ -111,6 +116,13 @@ export class PlayerCharacter {
    * system keeps it at the seat). Survival rules (death, respawn) still apply.
    */
   seated = false;
+  /**
+   * Seated with the head under water (a flooded cabin): set every step by the vehicle layer, which
+   * knows where the seat is. The air runs out in `BREATH.trappedSeconds`.
+   */
+  seatSubmerged = false;
+  /** The head is under water this step (seated or not). */
+  headUnderwater = false;
   /**
    * Scripted walking (e.g. to a car door): replaces player movement input while set. World-space
    * direction × magnitude, speed, and an optional facing.
@@ -265,6 +277,7 @@ export class PlayerCharacter {
   /** Gets out at (x, y, z) facing yaw, optionally flung with a velocity (bail-out, crash). */
   stand(x: number, y: number, z: number, yaw: number, vx = 0, vy = 0, vz = 0): void {
     this.seated = false;
+    this.seatSubmerged = false;
     this.motor.collider.setEnabled(true);
     this.motor.teleport(x, y, z);
     this.motor.yaw = yaw;
@@ -272,6 +285,12 @@ export class PlayerCharacter {
     this.motor.velocity.y = vy;
     this.motor.velocity.z = vz;
     this.lastLandings = this.motor.landings;
+    if (this.env.isWater(x, z) && y < this.env.waterLevel - MOTOR.floatDepth + 0.15) {
+      // Out of a sinking vehicle: straight to swimming (no tumble through the water, no splash).
+      if (this.motor.mode !== 'dead') this.motor.mode = 'swim';
+      this.motor.velocity.y = 0;
+      return;
+    }
     const speed2 = vx * vx + vz * vz;
     if (speed2 > PLAYER.ragdollExitSpeed ** 2 && this.startRagdoll(vx, vy, vz)) return;
     if (speed2 > 9) {
@@ -316,12 +335,13 @@ export class PlayerCharacter {
       return;
     }
     if (this.seated) {
-      // The vehicle carries us; only the death timer runs here.
+      // The vehicle carries us; only the death timer and the breath run here.
       if (this.dead) {
         this.deadTime += dt;
         if (this.deadTime >= PLAYER.respawnDelay) this.respawn();
       }
       updateStamina(this.vitals, dt, 0);
+      this.breathe(dt, this.seatSubmerged, BREATH.trappedSeconds);
       return;
     }
     const motor = this.motor;
@@ -375,7 +395,20 @@ export class PlayerCharacter {
       const p = motor.position;
       this.bus.emit('player:enteredWater', { x: p.x, z: p.z });
     }
+    const p = motor.position;
+    this.breathe(dt, this.eyeUnder(p.x, p.y + motor.height * 0.9, p.z), BREATH.freeSeconds);
     if (!this.dead && motor.position.y < PLAYER.killPlaneY) this.kill('fell');
+  }
+
+  /** Under water the air runs out in `holdSeconds`; when it does, the player drowns. */
+  private breathe(dt: number, under: boolean, holdSeconds: number): void {
+    this.headUnderwater = under;
+    if (this.dead) return;
+    if (updateBreath(this.vitals, dt, under ? holdSeconds : 0) && !this.invulnerable) this.kill('drowned');
+  }
+
+  private eyeUnder(x: number, y: number, z: number): boolean {
+    return y < this.env.waterLevel && this.env.isWater(x, z);
   }
 
   /** Leaves cover (standing up if there is room). */
@@ -493,6 +526,7 @@ export class PlayerCharacter {
     if (!visual || this.seated || this.motor.mode === 'swim') return false;
     this.ragdollGroundY = this.motor.position.y;
     this.ragdoll = new Ragdoll(this.physics, visual.view, visual.height, vx, vy, vz);
+    this.ragdoll.water = this.env;
     this.downState = 'ragdoll';
     this.knockdowns++;
     this.cover = null;
@@ -519,6 +553,8 @@ export class PlayerCharacter {
       }
     }
     updateStamina(this.vitals, dt, 0);
+    const at = motor.position;
+    this.breathe(dt, this.eyeUnder(at.x, at.y + PLAYER.lyingEyeHeight, at.z), BREATH.freeSeconds);
     const r = this.ragdoll;
     if (r) {
       r.step(dt);

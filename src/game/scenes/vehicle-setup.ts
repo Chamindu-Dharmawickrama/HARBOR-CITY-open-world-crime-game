@@ -7,6 +7,7 @@ import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { PARKING_RULES } from '../../content/parking';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import { describeBinding } from '../../core/input/bindings';
+import { clamp } from '../../core/math';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import type { RenderSystem } from '../../ecs/scheduler';
 import { PARTICLES, ParticleSystem } from '../../rendering/particles/particle-system';
@@ -18,13 +19,14 @@ import { buildVehicleModel, vehicleModelCacheSize } from '../../vehicles/body/ve
 import { VehicleView } from '../../vehicles/body/vehicle-view';
 import { VehicleDamage } from '../../vehicles/damage/vehicle-damage';
 import { ParkedVehicles } from '../../vehicles/parked/parked-vehicles';
-import { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
+import { enterable, PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { WaterQuery } from '../../vehicles/sim/vehicle-sim';
 import { VehicleManager, type VehicleInstance } from '../../vehicles/vehicle-manager';
 import type { ParkingSpot } from '../../world/gen/parking';
 import type { Engine } from '../engine';
 import type { PlayerHandle } from './player-setup';
+import { createVehicleWaterSystems } from './vehicle-water';
 
 export interface VehicleWorld {
   readonly manager: VehicleManager;
@@ -81,6 +83,9 @@ export function setupVehicles(
   scheduler.addFixed(npcs.createFixedSystem());
   scheduler.addFixed(manager.createFixedSystem());
   scheduler.addFixed(damage.createFixedSystem());
+  const waterFx = createVehicleWaterSystems(manager, npcs, smoke, bus, rngs.get('vehicleWater'));
+  scheduler.addFixed(waterFx.fixed);
+  scheduler.addRender(waterFx.render);
   scheduler.addRender(manager.createRenderSystem());
   scheduler.addRender(npcs.createRenderSystem());
   scheduler.addRender(damage.createRenderSystem(gfx.camera, () => gfx.drawingBufferSize.height));
@@ -169,7 +174,10 @@ export function setupDriving(
   scheduler.addRender({
     name: 'vehicleCamera',
     phase: 'camera',
-    renderUpdate: (ctx) => controller.renderUpdate(ctx),
+    // The debug fly camera takes the view from the chase camera too.
+    renderUpdate: (ctx) => {
+      if (!engine.flyCamera.enabled) controller.renderUpdate(ctx);
+    },
   });
 
   // HUD.
@@ -225,7 +233,7 @@ export function setupDriving(
         state.prompt = '';
         if (controller.phase === 'foot' && player.alive && !player.placing) {
           const p = player.motor.position;
-          const near = vw.manager.nearest(p.x, p.y, p.z, 5, (c) => !c.wrecked && c.driver !== 'player');
+          const near = vw.manager.nearest(p.x, p.y, p.z, 5, enterable);
           const key = input.getBindings().interact[0];
           if (near && key) {
             const verb = near.occupant ? 'Carjack' : near.locked ? 'Break in' : 'Enter';
@@ -421,6 +429,90 @@ export function setupDriving(
             .join(' | ')
         : '';
     return `${v.def.name}  ${(t.forwardSpeed * 3.6).toFixed(0)} km/h  gear ${t.gear}  ${t.rpm.toFixed(0)} rpm  thr ${t.throttle.toFixed(2)} brk ${t.brake.toFixed(2)}  lat ${t.lateralG.toFixed(2)}g  long ${t.longitudinalG.toFixed(2)}g\n${wheels}`;
+  });
+
+  const water = vw.manager.water;
+  /** Nearest point of open water around (x, z) with `clear` m of water all round (spiral search). */
+  const openWaterNear = (x: number, z: number, clear: number): { x: number; z: number } | null => {
+    const wet = (px: number, pz: number): boolean => {
+      if (!water.isWater(px, pz)) return false;
+      for (let a = 0; a < 8; a++) {
+        const t = (a / 8) * Math.PI * 2;
+        if (!water.isWater(px + Math.cos(t) * clear, pz + Math.sin(t) * clear)) return false;
+      }
+      return true;
+    };
+    for (let r = 0; r <= 1500; r += 10) {
+      const steps = Math.max(1, Math.round((2 * Math.PI * r) / 12));
+      for (let i = 0; i < steps; i++) {
+        const t = (i / steps) * Math.PI * 2;
+        const px = x + Math.cos(t) * r;
+        const pz = z + Math.sin(t) * r;
+        if (wet(px, pz)) return { x: px, z: pz };
+      }
+    }
+    return null;
+  };
+  commands.register({
+    name: 'dunk',
+    usage: `dunk [${ids.filter((id) => ALL_VEHICLES.find((d) => d.id === id)?.kind !== 'boat').join('|')}] [speed]`,
+    help: 'Drop the current (or a new) car with the player at the wheel into the nearest open water',
+    run: (args) => {
+      const p = player.motor.position;
+      const at = openWaterNear(p.x, p.z, 16);
+      if (!at) throw new CommandError('No open water nearby.');
+      const speed = clamp(numberArg(args, 1, 'speed', 3), 0, 40);
+      let v = controller.driving ? controller.vehicle : null;
+      if (v && v.def.kind === 'boat') throw new CommandError('Boats float: get out first.');
+      if (!v) {
+        const id = args[0] ?? 'meridian';
+        const def = ALL_VEHICLES.find((d) => d.id === id && d.kind !== 'boat');
+        if (!def) throw new CommandError(`Unknown car or bike. Options: ${ids.join(', ')}`);
+        v = vw.manager.spawn(def, at.x, 2, at.z, 0, {
+          colour: def.colours[0],
+          locked: false,
+          engineOn: true,
+        });
+        v.persistent = true;
+        controller.enterImmediately(v);
+      }
+      const yaw = Math.atan2(at.x - p.x, at.z - p.z);
+      v.sim.teleport(at.x, 2, at.z, yaw);
+      v.sim.body.setLinvel({ x: Math.sin(yaw) * speed, y: 0, z: Math.cos(yaw) * speed }, true);
+      v.sim.engineOn = true;
+      return `${v.def.name} into the water at ${at.x.toFixed(0)} ${at.z.toFixed(0)} (${speed} m/s).`;
+    },
+  });
+  probes.register('water', () => {
+    const v = controller.vehicle;
+    const w = v?.sim.water;
+    return {
+      player: {
+        breath: player.vitals.breath,
+        maxBreath: player.vitals.maxBreath,
+        headUnderwater: player.headUnderwater,
+        seatSubmerged: player.seatSubmerged,
+        seated: player.seated,
+        swimming: player.motor.mode === 'swim',
+        dead: player.dead,
+        cause: player.deathCause,
+        y: player.motor.position.y,
+      },
+      vehicle: w
+        ? {
+            id: v.id,
+            model: v.def.id,
+            y: v.sim.body.translation().y,
+            submerged: w.submerged,
+            flooded: w.flooded,
+            cabinUnder: w.cabinUnder,
+            drowned: w.drowned,
+            engineOn: v.sim.engineOn,
+            entries: w.entries,
+          }
+        : null,
+      phase: controller.phase,
+    };
   });
 
   probes.register('vehicle', () => {

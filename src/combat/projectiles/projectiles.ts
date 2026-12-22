@@ -9,7 +9,7 @@ import { weaponModel } from '../weapons/weapon-models';
 /** Grenades bounce off the world, vehicles, props and people (never other projectiles). */
 export const PROJECTILE_GROUPS = interactionGroups(
   Group.PROJECTILE,
-  Group.WORLD | Group.PROP | Group.VEHICLE | Group.CHARACTER | Group.DEBRIS,
+  Group.WORLD | Group.PROP | Group.VEHICLE | Group.CHARACTER | Group.DEBRIS | Group.SEABED,
 );
 
 export interface Projectile {

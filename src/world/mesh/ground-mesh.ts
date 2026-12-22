@@ -13,7 +13,7 @@ import {
   type Polygon,
   type Vec2,
 } from '../gen/geometry2d';
-import type { TerrainModel } from '../gen/islands';
+import { SEA_FLOOR, type TerrainModel } from '../gen/islands';
 import { offsetPolyline3, type Point3 } from '../gen/nav';
 import { SIDEWALK_HEIGHT } from '../gen/props';
 import { GroundSurface, type CityLayout, type RoadClass } from '../gen/types';
@@ -32,7 +32,8 @@ export const ROAD_CLASS_CODE: Record<RoadClass, number> = {
 
 /** Extra width of road ribbons beyond the kerb line (hidden under the raised sidewalk). */
 const ROAD_OVERLAP = 0.5;
-const SEAWALL_BOTTOM = -3;
+/** Seawalls and pier piles reach into the harbour bed (seen from under the water). */
+const SEAWALL_BOTTOM = SEA_FLOOR - 0.5;
 const COAST_CELL = 16;
 
 export interface GroundContext {
@@ -406,7 +407,7 @@ function buildPiers(ctx: GroundContext, m: MeshBuilder, chunk: ChunkContents, de
       const inward = perpendicular(dir);
       for (let t = 4; t < len - 2; t += 10) {
         const c = add(add(a, scale(dir, t)), scale(inward, 1));
-        box(m, c.x, c.z, 0.45, -4, top - 1.2);
+        box(m, c.x, c.z, 0.45, SEAWALL_BOTTOM, top - 1.2);
       }
     }
   }

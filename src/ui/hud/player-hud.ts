@@ -7,6 +7,9 @@ export interface VitalsSource {
   readonly stamina: number;
   readonly maxStamina: number;
   readonly exhausted: boolean;
+  /** Air left under water. */
+  readonly breath: number;
+  readonly maxBreath: number;
 }
 
 function bar(className: string, label: string): { root: HTMLDivElement; fill: HTMLDivElement } {
@@ -23,7 +26,7 @@ function bar(className: string, label: string): { root: HTMLDivElement; fill: HT
 }
 
 /**
- * Health / armour / stamina bars (top right). The DOM is touched only when a displayed value
+ * Health / armour / stamina / breath bars (top right; stamina and breath only while not full). The DOM is touched only when a displayed value
  * changes by at least half a percent, so a steady state costs nothing per frame.
  */
 export class PlayerHud {
@@ -31,17 +34,20 @@ export class PlayerHud {
   private readonly health = bar('hc-bar-health', 'Health');
   private readonly armor = bar('hc-bar-armor', 'Armour');
   private readonly stamina = bar('hc-bar-stamina', 'Stamina');
-  private shown = [-1, -1, -1];
+  private readonly breath = bar('hc-bar-breath', 'Breath');
+  private shown = [-1, -1, -1, -1];
   private exhausted = false;
   private staminaVisible = false;
+  private breathVisible = false;
 
   constructor(parent: HTMLElement) {
     this.element = document.createElement('div');
     this.element.className = 'hc-hud-vitals';
     this.element.dataset['testid'] = 'hud-vitals';
-    this.element.append(this.health.root, this.armor.root, this.stamina.root);
+    this.element.append(this.health.root, this.armor.root, this.stamina.root, this.breath.root);
     parent.appendChild(this.element);
     this.stamina.root.classList.add('hc-hidden');
+    this.breath.root.classList.add('hc-hidden');
   }
 
   setVisible(visible: boolean): void {
@@ -58,6 +64,13 @@ export class PlayerHud {
       this.staminaVisible = staminaVisible;
       this.stamina.root.classList.toggle('hc-hidden', !staminaVisible);
     }
+    const breath = v.maxBreath > 0 ? v.breath / v.maxBreath : 1;
+    this.set(3, this.breath, breath);
+    const breathVisible = breath < 0.995;
+    if (breathVisible !== this.breathVisible) {
+      this.breathVisible = breathVisible;
+      this.breath.root.classList.toggle('hc-hidden', !breathVisible);
+    }
     if (v.exhausted !== this.exhausted) {
       this.exhausted = v.exhausted;
       this.stamina.root.classList.toggle('hc-bar-exhausted', v.exhausted);
@@ -70,6 +83,6 @@ export class PlayerHud {
     this.shown[slot] = percent;
     target.fill.style.width = `${percent}%`;
     target.root.setAttribute('aria-valuenow', String(Math.round(percent)));
-    if (slot === 0) target.root.classList.toggle('hc-bar-low', percent <= 25);
+    if (slot === 0 || slot === 3) target.root.classList.toggle('hc-bar-low', percent <= 25);
   }
 }

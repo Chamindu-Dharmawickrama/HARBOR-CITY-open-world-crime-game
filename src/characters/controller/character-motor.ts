@@ -77,7 +77,7 @@ const REST_NORMAL_Y = Math.cos((MOTOR.maxSlopeDeg * Math.PI) / 180);
 
 const CHARACTER_GROUPS = interactionGroups(
   Group.CHARACTER,
-  Group.WORLD | Group.PROP | Group.VEHICLE | Group.DEBRIS | Group.CHARACTER,
+  Group.WORLD | Group.PROP | Group.VEHICLE | Group.DEBRIS | Group.CHARACTER | Group.SEABED,
 );
 /** What ledge/headroom probes can stand on or bump into. */
 const PROBE_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.PROP | Group.VEHICLE);

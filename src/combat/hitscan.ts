@@ -10,7 +10,10 @@ import type { CombatTarget, TargetRegistry } from './targets';
 import type { HitZone } from './weapons/weapon-def';
 
 /** What bullets collide with in the physics world (characters are tested on their hitboxes). */
-export const SHOT_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.PROP | Group.VEHICLE | Group.DEBRIS);
+export const SHOT_GROUPS = interactionGroups(
+  0xffff,
+  Group.WORLD | Group.PROP | Group.VEHICLE | Group.DEBRIS | Group.SEABED,
+);
 
 export const HITSCAN = {
   /** Characters farther than this from the shooter are tested on one capsule, not per bone. */

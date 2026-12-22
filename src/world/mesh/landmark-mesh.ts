@@ -8,7 +8,7 @@ import {
   add,
   type Vec2,
 } from '../gen/geometry2d';
-import type { TerrainModel } from '../gen/islands';
+import { SEA_FLOOR, type TerrainModel } from '../gen/islands';
 import { offsetPolyline3, type Point3 } from '../gen/nav';
 import { GroundSurface, type CityDef, type CityLayout, type RoadChain } from '../gen/types';
 import type { ChunkIndex } from './chunk-index';
@@ -20,6 +20,8 @@ const DECK_THICKNESS = 1.6;
 const WALKWAY = 1.4;
 const PARAPET = 1.05;
 const TUNNEL_CLEARANCE = 6.5;
+/** Bridge piers stand on the harbour bed. */
+const PIER_FOOT = SEA_FLOOR - 0.5;
 
 export interface LandmarkMeshes {
   /** Collidable structure: decks, walls, tunnel shell, towers, overpass slabs. */
@@ -250,7 +252,7 @@ function buildBridge(
     const side = perpendicular(dir);
     for (const s of [-1, 1]) {
       const c = add(p, scale(side, s * (hw * 0.6)));
-      beam(solid, { x: c.x, y: -6, z: c.z }, { x: c.x, y: p.y - DECK_THICKNESS, z: c.z }, 1.1);
+      beam(solid, { x: c.x, y: PIER_FOOT, z: c.z }, { x: c.x, y: p.y - DECK_THICKNESS, z: c.z }, 1.1);
     }
   }
 
@@ -265,7 +267,7 @@ function buildBridge(
       const side = perpendicular(dir);
       const legs = [-1, 1].map((s) => add(p, scale(side, s * edgeOffset)));
       for (const leg of legs)
-        beam(solid, { x: leg.x, y: -6, z: leg.z }, { x: leg.x, y: towerTop, z: leg.z }, 1.3);
+        beam(solid, { x: leg.x, y: PIER_FOOT, z: leg.z }, { x: leg.x, y: towerTop, z: leg.z }, 1.3);
       for (const y of [p.y + 9, towerTop - 4, towerTop - 0.6]) {
         beam(solid, { x: legs[0].x, y, z: legs[0].z }, { x: legs[1].x, y, z: legs[1].z }, 0.9);
       }
@@ -412,8 +414,27 @@ function buildTunnel(
       solid.setData(GroundSurface.tunnel, 0, 0, 0);
     }
   }
-  // Parapet caps along open trench walls.
+  // Outer shell where the tube lies on the harbour bed (the walls above face inward only, so
+  // from the water the tube would be see-through): down to the bed, up to the roof.
   solid.setData(GroundSurface.concrete, 0, 0, 0);
+  const shellBottom = SEA_FLOOR - 0.3;
+  let u = 0;
+  for (let i = 0; i + 1 < dense.length; i++) {
+    const a = dense[i];
+    const b = dense[i + 1];
+    if (!terrain.isLand(a.x, a.z) && !terrain.isLand(b.x, b.z)) {
+      const ta = a.y + TUNNEL_CLEARANCE + 0.5;
+      const tb = b.y + TUNNEL_CLEARANCE + 0.5;
+      const r0 = right[i];
+      const r1 = right[i + 1];
+      const l0 = left[i];
+      const l1 = left[i + 1];
+      solid.wall(r0.x, r0.z, r1.x, r1.z, shellBottom, ta, shellBottom, tb, u);
+      solid.wall(l1.x, l1.z, l0.x, l0.z, shellBottom, tb, shellBottom, ta, u);
+    }
+    u += distance(a, b);
+  }
+  // Parapet caps along open trench walls.
   for (const [side, sign] of [
     [right, 1],
     [left, -1],

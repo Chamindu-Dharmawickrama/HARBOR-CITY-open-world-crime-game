@@ -37,11 +37,13 @@ export const DAMAGE = {
   /** Chain reaction: engine damage (× durability) to vehicles at the centre of a blast. */
   chainDamage: 1.15,
   looseWheelLifetime: 30,
+  /** Share of the hull under water that puts a fire out (and stops engine smoke). */
+  dousedAt: 0.45,
 } as const;
 
 const DEBRIS_GROUPS = interactionGroups(
   Group.DEBRIS,
-  Group.WORLD | Group.VEHICLE | Group.DEBRIS | Group.PROP,
+  Group.WORLD | Group.VEHICLE | Group.DEBRIS | Group.PROP | Group.SEABED,
 );
 
 interface LooseWheel {
@@ -160,6 +162,7 @@ export class VehicleDamage {
         for (const v of this.vehicles.vehicles) {
           const health = v.engineHealth / v.def.durability;
           if (!emitNow || (health > DAMAGE.smokeAt && !v.onFire && !v.wrecked)) continue;
+          if (v.sim.water.submerged > DAMAGE.dousedAt) continue;
           const root = v.view.root;
           point.set(
             0,
@@ -352,6 +355,12 @@ export class VehicleDamage {
 
   private stepEngine(v: VehicleInstance, dt: number): void {
     if (!v.onFire) return;
+    if (v.sim.water.submerged > DAMAGE.dousedAt) {
+      // The water puts the fire out (a drowned engine cannot burn or blow up any more).
+      v.onFire = false;
+      v.fireTime = 0;
+      return;
+    }
     v.fireTime += dt;
     if (!v.wrecked) {
       v.engineHealth = Math.max(0, v.engineHealth - v.def.durability * 0.02 * dt);

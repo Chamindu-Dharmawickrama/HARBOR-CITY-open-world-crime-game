@@ -18,8 +18,16 @@ import {
 import { Drivetrain, RAD_S_TO_RPM, splitAxleTorque } from '../physics/drivetrain';
 import { computeTireForces, createTireForces, effectiveMu } from '../physics/tire';
 import type { VehicleDef } from '../vehicle-def';
+import { HullWater, type HullShape } from './hull-water';
 import { emptyControls, type VehicleControls } from './vehicle-controls';
-import { createTelemetry, type VehicleSim, type VehicleTelemetry } from './vehicle-sim';
+import {
+  createTelemetry,
+  createWaterContact,
+  type VehicleSim,
+  type VehicleTelemetry,
+  type WaterContact,
+  type WaterQuery,
+} from './vehicle-sim';
 
 export const GRAVITY = 9.81;
 const SUBSTEPS = 4;
@@ -61,10 +69,11 @@ export const VEHICLE_GROUPS = interactionGroups(
     Group.CHARACTER |
     Group.DEBRIS |
     Group.RAGDOLL |
-    Group.PROJECTILE,
+    Group.PROJECTILE |
+    Group.SEABED,
 );
-/** Wheels ride on the world and on other vehicles (not on street furniture or people). */
-const WHEEL_RAY_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.VEHICLE);
+/** Wheels ride on the world, the harbour bed and other vehicles (not on street furniture or people). */
+const WHEEL_RAY_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.VEHICLE | Group.SEABED);
 
 /** Per-wheel state (read by rendering, audio and telemetry). */
 export interface WheelState {
@@ -134,6 +143,11 @@ export class RaycastVehicle implements VehicleSim {
   readonly drivetrain: Drivetrain;
   readonly controls: VehicleControls = emptyControls();
   readonly telemetry: VehicleTelemetry = createTelemetry();
+  readonly water: WaterContact = createWaterContact();
+  /** Buoyancy, flooding and drag in open water (null: no water in this world). */
+  readonly hull: HullWater | null;
+  /** Broken windows let water into the cabin faster (set by the damage system). */
+  glassBroken = false;
   /** The engine runs (hotwired / driven). A stopped engine gives no drive torque. */
   engineOn = false;
   /** Multiplies engine torque (damage reduces it). */
@@ -173,6 +187,8 @@ export class RaycastVehicle implements VehicleSim {
   private yawStep = -2;
   /** Seconds left with the driving aids backed off after an outside knock. */
   assistHold = 0;
+  /** Angular damping added by the water (applied when it changes). */
+  private waterDamping = 0;
 
   constructor(
     private readonly physics: PhysicsWorld,
@@ -181,6 +197,7 @@ export class RaycastVehicle implements VehicleSim {
     y: number,
     z: number,
     yaw: number,
+    water: WaterQuery | null = null,
   ) {
     const { rapier, world } = physics;
     const half = yaw / 2;
@@ -194,7 +211,9 @@ export class RaycastVehicle implements VehicleSim {
         // No linear damping: air drag and rolling resistance are modelled explicitly.
         .setAngularDamping(this.angularDamping),
     );
-    this.createColliders();
+    const shape = hullShapeOf(def);
+    this.createColliders(shape);
+    this.hull = water ? new HullWater(def, water, shape, this.water) : null;
     this.drivetrain = new Drivetrain(def.engine, def.gearbox);
     this.wheelInertia = def.kind === 'bike' ? 0.7 : Math.max(1, def.wheelRadius * def.wheelRadius * 12);
     this.staticGain = def.mass / (def.kind === 'bike' ? 2 : 4);
@@ -253,13 +272,10 @@ export class RaycastVehicle implements VehicleSim {
   }
 
   /** Hull: a lower body box plus a cabin box; mass properties set explicitly (low CoM). */
-  private createColliders(): void {
+  private createColliders(shape: HullShape): void {
     const d = this.def;
     const { rapier, world } = this.physics;
-    const bodyHeight = Math.max(0.2, (d.height - d.clearance) * (d.style === 'bike' ? 0.75 : 0.5));
-    const centreZ = d.length / 2 - (d.rearOverhang + d.wheelbase / 2);
-    // Bikes: a slim hull so it never scrapes the road when leaned over.
-    const halfWidth = d.style === 'bike' ? Math.min(d.width / 2, 0.16) : d.width / 2;
+    const { bodyHeight, centreZ, halfWidth } = shape;
     const main = rapier.ColliderDesc.cuboid(halfWidth, bodyHeight / 2, d.length / 2)
       .setTranslation(0, d.clearance + bodyHeight / 2, centreZ)
       .setCollisionGroups(VEHICLE_GROUPS)
@@ -280,11 +296,10 @@ export class RaycastVehicle implements VehicleSim {
       { x: 0, y: 0, z: 0, w: 1 },
     );
     this.colliders.push(world.createCollider(main, this.body));
-    const cabinHeight = d.height - d.clearance - bodyHeight;
-    if (cabinHeight > 0.15 && d.style !== 'bike') {
-      const cabinLength = cabinLengthFor(d);
+    const { cabinHeight, cabinLength, cabinCentre } = shape;
+    if (cabinHeight > 0) {
       const cabin = rapier.ColliderDesc.cuboid(d.width * 0.42, cabinHeight / 2, cabinLength / 2)
-        .setTranslation(0, d.clearance + bodyHeight + cabinHeight / 2, cabinCentreFor(d))
+        .setTranslation(0, d.clearance + bodyHeight + cabinHeight / 2, cabinCentre)
         .setCollisionGroups(VEHICLE_GROUPS)
         .setFriction(0.45)
         .setDensity(0);
@@ -357,6 +372,25 @@ export class RaycastVehicle implements VehicleSim {
     this.com.x += this.pos.x;
     this.com.y += this.pos.y;
     this.com.z += this.pos.z;
+
+    // ---- water: buoyancy, flooding, drag; a drowned engine stays off --------------------------------
+    if (this.hull) {
+      const damping = this.hull.step(
+        body,
+        this.pos,
+        rot,
+        this.linvel,
+        this.angvel,
+        this.com,
+        this.glassBroken,
+        dt,
+      );
+      if (Math.abs(damping - this.waterDamping) > 0.05 || (damping === 0 && this.waterDamping !== 0)) {
+        this.waterDamping = damping;
+        body.setAngularDamping(this.angularDamping + damping);
+      }
+      if (this.water.drowned) this.engineOn = false;
+    }
 
     const forwardSpeed = this.linvel.x * this.fwd.x + this.linvel.y * this.fwd.y + this.linvel.z * this.fwd.z;
     const speed = Math.hypot(this.linvel.x, this.linvel.y, this.linvel.z);
@@ -746,7 +780,8 @@ export class RaycastVehicle implements VehicleSim {
       }
     }
 
-    if (bike && this.balanced) this.balance(dt, forwardSpeed, grounded);
+    // In the water nothing holds a two-wheeler up any more.
+    if (bike && this.balanced && this.water.submerged < 0.2) this.balance(dt, forwardSpeed, grounded);
 
     // ---- telemetry ---------------------------------------------------------------------------------
     const tel = this.telemetry;
@@ -952,6 +987,7 @@ export class RaycastVehicle implements VehicleSim {
     }
     this.drivetrain.shiftTo(1);
     this.steerAngle = 0;
+    this.hull?.reset();
   }
 
   /** Revolutions per minute of a wheel (telemetry). */
@@ -1001,6 +1037,23 @@ export function rollCentreFactor(d: VehicleDef): number {
     case 'boat':
       return 0.45;
   }
+}
+
+/** Body and cabin boxes of the hull (its colliders and its buoyancy). */
+export function hullShapeOf(d: VehicleDef): HullShape {
+  const bike = d.style === 'bike';
+  const bodyHeight = Math.max(0.2, (d.height - d.clearance) * (bike ? 0.75 : 0.5));
+  const cabinHeight = d.height - d.clearance - bodyHeight;
+  const cabin = cabinHeight > 0.15 && !bike;
+  return {
+    bodyHeight,
+    centreZ: d.length / 2 - (d.rearOverhang + d.wheelbase / 2),
+    // Bikes: a slim hull so it never scrapes the road when leaned over.
+    halfWidth: bike ? Math.min(d.width / 2, 0.16) : d.width / 2,
+    cabinLength: cabin ? cabinLengthFor(d) : 0,
+    cabinCentre: cabin ? cabinCentreFor(d) : 0,
+    cabinHeight: cabin ? cabinHeight : 0,
+  };
 }
 
 /** Cabin length/centre used by the hull collider and the body mesh. */

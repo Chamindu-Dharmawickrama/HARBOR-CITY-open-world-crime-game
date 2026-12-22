@@ -18,7 +18,7 @@ import {
 } from '../../core/weather';
 import { CommandError, numberArg } from '../../debug/command-registry';
 import type { RenderContext } from '../../ecs/scheduler';
-import { GROUPS_CAMERA_QUERY } from '../../physics/collision-groups';
+import { ALL_GROUPS, Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit } from '../../physics/physics-world';
 import type { Headlights } from '../../rendering/effects/headlights';
 import { HeightFog } from '../../rendering/environment/height-fog';
@@ -27,11 +27,13 @@ import { Rain } from '../../rendering/environment/rain';
 import { SkyDome } from '../../rendering/environment/sky-dome';
 import { SkyEnvironment } from '../../rendering/environment/sky-environment';
 import { createSkyState, evaluateSky, type SkyState } from '../../rendering/environment/sky-model';
+import { createUnderwaterLook, evaluateUnderwater } from '../../rendering/environment/underwater';
 import { createSharedUniforms, type SharedMaterialUniforms } from '../../rendering/materials/glsl';
 import { enableShadowProxies } from '../../rendering/shadow-layers';
 import type { VehicleManager } from '../../vehicles/vehicle-manager';
 import type { PropSpec } from '../../world/gen/types';
 import type { Engine } from '../engine';
+import type { WaterScene } from './water-setup';
 
 export const ENVIRONMENT = {
   /** Street lamp pools: radius (m) and peak brightness in the baked light map. */
@@ -45,10 +47,15 @@ export const ENVIRONMENT = {
   /** Shadow depth bias for the sun cascades. */
   shadowBias: -0.0004,
   shadowNormalBias: 0.05,
+  /** The eye counts as under water this far below the surface, and back above at the surface. */
+  underEnter: 0.04,
+  underLeave: 0.0,
 } as const;
 
 /** Colour of rain drops lit by the city at night (linear). */
 const RAIN_NIGHT_LIGHT = new THREE.Color(0.3, 0.27, 0.22);
+/** Rain lands on the city and on vehicles; over open water it falls to the surface (not the bed). */
+const RAIN_GROUND = interactionGroups(ALL_GROUPS, Group.WORLD | Group.VEHICLE);
 
 export interface EnvironmentHandle {
   readonly shared: SharedMaterialUniforms;
@@ -56,6 +63,10 @@ export interface EnvironmentHandle {
   readonly sky: SkyState;
   /** Vehicles get headlight beams and brighter lamps at night. */
   attachVehicles(vehicles: VehicleManager): void;
+  /** The harbour: with it, the camera can go under water (fog, light, surface from below, bed). */
+  attachWater(water: WaterScene): void;
+  /** The camera is under water this frame. */
+  readonly underwater: boolean;
 }
 
 /**
@@ -109,6 +120,7 @@ export function setupEnvironment(
   const weather = new WeatherState(engine.rngs.get('weather'), initial);
   // Benchmarks and pinned URLs hold their weather; normal play cycles.
   weather.auto = params.bench === null && params.weather === null;
+  let water: WaterScene | null = null;
   const rain = new Rain(gfx.settings.rainDrops, engine.rngs.get('rainFx'), createGroundAt(physics));
   scene.add(rain.streaks, rain.splashes);
   let windAngle = engine.rngs.get('wind').range(0, Math.PI * 2);
@@ -140,6 +152,20 @@ export function setupEnvironment(
   let beams: Headlights | null = null;
   const rainLight = new THREE.Color();
   const wind = shared.uWind.value;
+  const under = createUnderwaterLook();
+  let underwater = false;
+  let underDepth = 0;
+
+  /** Eye below the surface of open water (not in the tunnel below sea level), with hysteresis. */
+  function eyeUnderwater(): boolean {
+    if (!water) return false;
+    const q = water.query;
+    const p = camera.position;
+    const depth = q.waterLevel - p.y;
+    const limit = underwater ? ENVIRONMENT.underLeave : ENVIRONMENT.underEnter;
+    underDepth = Math.max(0, depth);
+    return depth > limit && q.isWater(p.x, p.z);
+  }
 
   function update(dt: number): void {
     const hours = timeOfDay.hours;
@@ -207,19 +233,39 @@ export function setupEnvironment(
     const map = env.update();
     if (map) scene.environment = map;
 
+    // Under water: the water is the fog, the sky is gone, the bed shows, rain does not fall.
+    underwater = eyeUnderwater();
+    if (water) {
+      fog.underwater(underwater, gfx.settings.drawDistance);
+      water.seabed.visible = underwater;
+      water.motes.points.visible = underwater;
+      if (underwater) {
+        evaluateUnderwater(sky, underDepth, w.rain + w.fog * 0.5, under);
+        fog.color.copy(under.color);
+        fog.density = under.extinction;
+        water.underside.uUnderSky.value.copy(under.surfaceSky);
+        water.underside.uUnderDeep.value.copy(under.surfaceDeep);
+        water.seabedLook.uCaustics.value = under.caustics;
+        water.motes.update(camera, shared.uTime.value, under.color, gfx.viewHeight);
+      }
+      dome.setUnderwater(underwater, under.color);
+    }
+
     const day = daylight(sunBody.elevation);
     gfx.post.apply({
       bloomThreshold: 1.1 + 2.4 * day,
       bloomIntensity: 0.9 - 0.45 * day,
       wetness: weather.wetness,
       puddles: weather.puddles,
+      underwater: underwater ? 1 : 0,
+      time: shared.uTime.value,
     });
     // Drops catch the street lights at night (the ambient alone would hide them).
     rainLight
       .copy(sky.hemiSky)
       .multiplyScalar(0.35 + 0.5 * sky.hemiIntensity)
       .lerp(RAIN_NIGHT_LIGHT, sky.night * 0.7);
-    rain.update(dt, w.rain, wx, wz, rainLight, camera.position);
+    rain.update(dt, underwater ? 0 : w.rain, wx, wz, rainLight, camera.position);
 
     if (vehicles) vehicles.night = sky.night;
     if (beams) beams.scatter = Math.min(1, w.rain + w.fog);
@@ -285,6 +331,15 @@ export function setupEnvironment(
     lamps: pools.length,
     rain: rain.describe(),
     passes: gfx.post.passes,
+    underwater: {
+      on: underwater,
+      depth: underDepth,
+      extinction: underwater ? under.extinction : 0,
+      light: underwater ? under.light : 0,
+      caustics: underwater ? under.caustics : 0,
+      fogEdge: fog.edge,
+      seabed: water?.seabed.visible ?? false,
+    },
   }));
   engine.overlayLines.push(
     () =>
@@ -299,11 +354,20 @@ export function setupEnvironment(
       vehicles = manager;
       beams = manager.enableHeadlights(camera);
     },
+    attachWater(scene: WaterScene): void {
+      water = scene;
+    },
+    get underwater(): boolean {
+      return underwater;
+    },
   };
 }
 
-/** Where rain lands below a point: roofs, roads, vehicles (null over nothing streamed). */
+/**
+ * Where rain lands below a point: roofs, roads, vehicles (null over nothing streamed, and over
+ * the water: the harbour bed under it is not where rain splashes).
+ */
 function createGroundAt(physics: Engine['physics']): (x: number, y: number, z: number) => number | null {
   const hit = createRayHit();
-  return (x, y, z) => (physics.castRay(x, y, z, 0, -1, 0, 80, hit, GROUPS_CAMERA_QUERY) ? hit.y : null);
+  return (x, y, z) => (physics.castRay(x, y, z, 0, -1, 0, 80, hit, RAIN_GROUND) ? hit.y : null);
 }

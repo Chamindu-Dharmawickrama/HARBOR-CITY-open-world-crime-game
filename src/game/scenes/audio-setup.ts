@@ -448,6 +448,12 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
       near('splash', p.x, p.y, p.z, 0.9, 50, 40);
     });
   }
+  // A vehicle hitting the water: a heavier, lower splash, louder the faster it came in.
+  bus.on('vehicle:splashed', (e) => {
+    const k = Math.min(1, e.speed / 20);
+    near('splash', e.x, e.y, e.z, 0.9 + 0.5 * k, 60, 70 + 50 * k, 0.62 - 0.12 * k);
+    if (e.speed > 9) near('splash', e.x + 1.2, e.y, e.z - 0.8, 0.7 * k, 40, 60, 0.5);
+  });
   bus.on('player:arrested', () => flat('cuffs', 0.9, 90));
   bus.on('player:died', () => ui('flatline'));
   bus.on('weather:thunder', (e) => {
@@ -592,8 +598,11 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
         ambienceDt = 0;
       }
 
-      // Radio: on in a vehicle (or when forced by the console / benchmarks).
-      const inVehicle = driving?.driving === true;
+      // Under water (the eye, not the player): everything muffled.
+      parts.mixer.setUnderwater(environment.underwater);
+
+      // Radio: on in a vehicle (or when forced by the console / benchmarks); a flooded car's is dead.
+      const inVehicle = driving?.driving === true && driving.vehicle?.sim.water.drowned !== true;
       const want = inVehicle || radioForced;
       if (want !== parts.radio.on) {
         if (want && parts.radio.station !== radioStation) parts.radio.tune(radioStation, clock.time);

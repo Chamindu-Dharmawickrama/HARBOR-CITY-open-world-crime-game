@@ -29,6 +29,10 @@ export interface GameEvents {
   'vehicle:onFire': { vehicle: number };
   'vehicle:exploded': { vehicle: number; x: number; y: number; z: number };
   'vehicle:horn': { vehicle: number; siren: boolean };
+  /** A vehicle hit the water surface (`speed` m/s at the moment of entry). */
+  'vehicle:splashed': { vehicle: number; x: number; y: number; z: number; speed: number };
+  /** Water reached a vehicle's engine: it stops and never starts again. */
+  'vehicle:drowned': { vehicle: number };
   /**
    * A gunshot (or anything as loud) at a point: people panic, drivers flee, AI hears it within
    * `loudness` metres. `shooter` is the firing character's entity (−1: none / scripted).

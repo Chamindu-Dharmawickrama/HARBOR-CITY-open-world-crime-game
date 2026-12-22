@@ -13,6 +13,12 @@ export const Group = {
   DEBRIS: 1 << 6,
   TRIGGER: 1 << 7,
   PROJECTILE: 1 << 8,
+  /**
+   * The harbour bed: one box under the whole map. Bodies, wheels, shots and the camera stop on it;
+   * ground rays that wait for streamed chunks filter on WORLD and never see it (under an island
+   * whose chunks are not loaded yet it would pass for the ground).
+   */
+  SEABED: 1 << 9,
 } as const;
 
 export const ALL_GROUPS = 0xffff;
@@ -36,7 +42,8 @@ export function groupsInteract(a: number, b: number): boolean {
 /** Common presets. */
 export const GROUPS_STATIC_WORLD = interactionGroups(Group.WORLD, ALL_GROUPS);
 export const GROUPS_DYNAMIC_PROP = interactionGroups(Group.PROP, ALL_GROUPS);
+export const GROUPS_SEABED = interactionGroups(Group.SEABED, ALL_GROUPS);
 /** Static street furniture: solid for characters and vehicles, ignored by the camera. */
 export const GROUPS_STATIC_PROP = interactionGroups(Group.PROP, ALL_GROUPS);
-/** What the third-person camera collides with (buildings, ground, landmarks, vehicles). */
-export const GROUPS_CAMERA_QUERY = interactionGroups(ALL_GROUPS, Group.WORLD | Group.VEHICLE);
+/** What the third-person camera collides with (buildings, ground, landmarks, vehicles, the bed). */
+export const GROUPS_CAMERA_QUERY = interactionGroups(ALL_GROUPS, Group.WORLD | Group.VEHICLE | Group.SEABED);

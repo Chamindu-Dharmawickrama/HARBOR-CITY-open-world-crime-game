@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   addArmor,
   applyDamage,
+  BREATH,
   canSprint,
   createVitals,
   fallDamage,
   heal,
   revive,
   STAMINA,
+  updateBreath,
   updateStamina,
 } from './vitals';
 
@@ -80,5 +82,39 @@ describe('fall damage', () => {
     addArmor(v, 100);
     applyDamage(v, fallDamage(speedFromHeight(30), G), true);
     expect(v.health).toBe(0);
+  });
+});
+
+describe('breath', () => {
+  const hold = (
+    seconds: number,
+    holdSeconds: number,
+  ): { ranOut: number; v: ReturnType<typeof createVitals> } => {
+    const v = createVitals();
+    let ranOut = 0;
+    for (let t = 0; t < seconds; t += 1 / 60) if (updateBreath(v, 1 / 60, holdSeconds)) ranOut++;
+    return { ranOut, v };
+  };
+
+  it('runs out once, after the hold time, trapped in a flooded cabin', () => {
+    expect(hold(BREATH.trappedSeconds - 0.1, BREATH.trappedSeconds).ranOut).toBe(0);
+    const { ranOut, v } = hold(BREATH.trappedSeconds + 0.5, BREATH.trappedSeconds);
+    expect(ranOut).toBe(1);
+    expect(v.breath).toBe(0);
+    expect(BREATH.trappedSeconds).toBeGreaterThanOrEqual(2);
+    expect(BREATH.trappedSeconds).toBeLessThanOrEqual(3);
+  });
+
+  it('lasts longer swimming free, and comes back at the surface', () => {
+    const { v } = hold(BREATH.freeSeconds / 2, BREATH.freeSeconds);
+    expect(v.breath).toBeCloseTo(50, 0);
+    for (let t = 0; t < BREATH.recoverSeconds; t += 1 / 60) updateBreath(v, 1 / 60, 0);
+    expect(v.breath).toBe(v.maxBreath);
+  });
+
+  it('is refilled by a revive', () => {
+    const { v } = hold(BREATH.trappedSeconds, BREATH.trappedSeconds);
+    revive(v);
+    expect(v.breath).toBe(v.maxBreath);
   });
 });

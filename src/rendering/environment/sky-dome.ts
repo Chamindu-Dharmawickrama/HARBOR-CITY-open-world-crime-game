@@ -30,6 +30,7 @@ uniform vec2 uCloudOffset;
 uniform float uCloudDetail;
 uniform vec3 uFogColor;
 uniform float uFog;
+uniform float uUnder;
 varying vec3 vDir;
 ${GLSL_NOISE}
 void main() {
@@ -87,6 +88,8 @@ void main() {
 
   // Thick weather hides the sky: fully at the horizon, mostly overhead.
   col = mix(col, uFogColor, uFog * mix(1.0, 0.8, smoothstep(0.0, 0.6, max(h, 0.0))));
+  // Under water nothing of the sky is seen past the murk: the water itself, as the fog paints it.
+  if (uUnder > 0.5) col = uFogColor * (0.55 + 0.45 * smoothstep(-0.7, 0.9, h));
 
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -126,6 +129,7 @@ export class SkyDome {
         uCloudDetail: { value: 1 },
         uFogColor: c(),
         uFog: { value: 0 },
+        uUnder: { value: 0 },
       },
       side: THREE.BackSide,
       depthWrite: false,
@@ -161,6 +165,13 @@ export class SkyDome {
     (u['uFogColor'].value as THREE.Color).copy(sky.fogColor);
     // Only the fog above clear-air haze veils the dome.
     u['uFog'].value = 1 - Math.exp(-Math.max(0, sky.fogDensity - SKY.fogClear) * SKY_FOG_DEPTH);
+  }
+
+  /** Under water: the dome shows the water colour (`color`, the fog's) instead of the sky. */
+  setUnderwater(on: boolean, color: THREE.Color): void {
+    const u = this.material.uniforms as Record<string, { value: unknown }>;
+    u['uUnder'].value = on ? 1 : 0;
+    if (on) (u['uFogColor'].value as THREE.Color).copy(color);
   }
 
   /** Drifts the clouds with the wind (m/s, toward `dirX`, `dirZ`). */

@@ -6,11 +6,7 @@ import { GROUPS_STATIC_WORLD } from '../../physics/collision-groups';
 import { createRayHit } from '../../physics/physics-world';
 import { createBuildingMaterial } from '../../rendering/materials/building-material';
 import { createGroundMaterial } from '../../rendering/materials/ground-material';
-import {
-  createWaterMaterial,
-  createWaterMesh,
-  type WaterHole,
-} from '../../rendering/materials/water-material';
+import type { WaterHole } from '../../rendering/materials/water-material';
 import { OcclusionCuller } from '../../rendering/occlusion/occlusion-culler';
 import { generateCity, layoutHash, layoutStageHashes } from '../../world/gen/city-layout';
 import { minAreaRect, area as polygonArea } from '../../world/gen/geometry2d';
@@ -38,6 +34,7 @@ import { setupMissions, type MissionHandle } from './mission-setup';
 import { linkCharacterMaterial } from '../../rendering/materials/character-material';
 import { setupAnimTrace } from './anim-trace';
 import { setupEnvironment } from './environment-setup';
+import { setupWater } from './water-setup';
 import { createAudioEngine, setupAudio } from './audio-setup';
 import { setupEconomy, type EconomyHandle } from './economy-setup';
 import { setupMap } from './map-setup';
@@ -118,17 +115,9 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       halfWidth: box.halfWidth,
     };
   });
-  const { minX, minZ, maxX, maxZ } = city.bounds;
-  gfx.scene.add(
-    createWaterMesh(
-      createWaterMaterial(shared, holes),
-      minX - 3000,
-      minZ - 3000,
-      maxX + 3000,
-      maxZ + 3000,
-      city.waterLevel,
-    ),
-  );
+  const isWater = createWaterTest(model.terrain, layout);
+  const water = setupWater(engine, shared, city.bounds, holes, { waterLevel: city.waterLevel, isWater });
+  environment.attachWater(water);
 
   const groundMaterial = createGroundMaterial(shared, gfx.settings.surfaceDetail);
   const buildingMaterial = createBuildingMaterial(shared, gfx.settings.surfaceDetail);
@@ -263,12 +252,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   engine.flyCamera.baseSpeed = 30;
   // Vehicles (parked cars follow the streaming centre — also during the benchmark).
   const parkingSpots = generateParkingSpots(layout, model.terrain);
-  const vehicleWorld = setupVehicles(
-    engine,
-    { waterLevel: city.waterLevel, isWater: createWaterTest(model.terrain, layout) },
-    parkingSpots,
-    () => camera.position,
-  );
+  const vehicleWorld = setupVehicles(engine, water.query, parkingSpots, () => camera.position);
   environment.attachVehicles(vehicleWorld.manager);
   // People are lit by the street lamps at night like everything else.
   linkCharacterMaterial(vehicleWorld.npcs.material, shared);
@@ -333,7 +317,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
 
   // Traffic, pedestrians and live traffic lights.
   const population = setupPopulation(engine, model, vehicleWorld, props, playerHandle);
-  const waterQuery = { waterLevel: city.waterLevel, isWater: createWaterTest(model.terrain, layout) };
+  const waterQuery = water.query;
   let combatHandle: CombatHandle | null = null;
   let menus: MenuHandle | null = null;
   let saveHandle: SaveHandle | null = null;

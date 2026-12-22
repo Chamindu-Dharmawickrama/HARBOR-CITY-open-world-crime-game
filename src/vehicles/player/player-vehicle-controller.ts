@@ -36,6 +36,13 @@ export const DRIVE = {
   bailSpeed: 4,
   /** Impact force (N per kg of bike) that throws a rider off a motorbike. */
   bikeThrowForce: 120,
+  /** Share of the hull under water above which getting out is never a bail-out (no speed left). */
+  wetExit: 0.25,
+  /** A motorbike this far under water no longer carries its rider (they swim). */
+  bikeSwim: 0.3,
+  /** Eye above the seat point: car, motorbike (m). */
+  eyeCar: 1.08,
+  eyeBike: 1.45,
 } as const;
 
 const EXIT_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.VEHICLE | Group.PROP);
@@ -147,7 +154,9 @@ export class PlayerVehicleController {
     const player = this.player;
     const input = this.input;
     if (player.dead && this.vehicle) {
-      this.leave(false, true);
+      // Drowned at the wheel: stays in the seat, slumped, until the respawn takes over.
+      if (player.seated && player.deathCause === 'drowned') this.holdDrowned();
+      else this.leave(false, true);
       return;
     }
     // Moved out of the seat by something else (a teleport): let go of the vehicle.
@@ -262,7 +271,7 @@ export class PlayerVehicleController {
     t.speed = v.sim.speed;
     t.length = v.def.length;
     t.height = v.def.kind === 'bike' ? 1.2 : v.def.height;
-    t.eye.copy(v.view.model.seat).add(tmpV.set(0, v.def.kind === 'bike' ? 1.45 : 1.08, 0.05));
+    t.eye.copy(v.view.model.seat).add(tmpV.set(0, eyeLift(v), 0.05));
     this.seat.steer = v.sim.controls.steer;
     this.seat.hidden = this.chase.mode === 'interior' && this.phase === 'driving' && v.def.kind !== 'bike';
     this.chase.update(t, this.look.x, this.look.y, ctx.frameSeconds);
@@ -272,13 +281,7 @@ export class PlayerVehicleController {
 
   private tryStart(): void {
     const p = this.player.motor.position;
-    const v = this.vehicles.nearest(
-      p.x,
-      p.y,
-      p.z,
-      DRIVE.enterRange + 3,
-      (c) => !c.wrecked && c.driver !== 'player',
-    );
+    const v = this.vehicles.nearest(p.x, p.y, p.z, DRIVE.enterRange + 3, enterable);
     if (!v) return;
     // Within reach of its hull (big vehicles count from their surface, not their centre).
     const t = v.sim.body.translation();
@@ -426,10 +429,37 @@ export class PlayerVehicleController {
       if (v.def.lightBar) v.siren = !v.siren;
       this.bus.emit('vehicle:horn', { vehicle: v.id, siren: v.siren });
     }
+    if (v.def.kind === 'bike' && v.sim.water.submerged > DRIVE.bikeSwim) {
+      this.swimOff(v);
+      return;
+    }
     if (this.player.controlsEnabled && input.pressed('interact')) {
-      if (v.sim.speed > DRIVE.bailSpeed && v.def.kind !== 'boat') this.bail();
+      // In the water there is no road to tumble onto: getting out is climbing out.
+      const wet = v.sim.water.submerged >= DRIVE.wetExit;
+      if (v.sim.speed > DRIVE.bailSpeed && v.def.kind !== 'boat' && !wet) this.bail();
       else this.startExit();
     }
+  }
+
+  /** The motorbike sinks under its rider, who floats off it and swims. */
+  private swimOff(v: VehicleInstance): void {
+    if (v.sim instanceof RaycastVehicle) v.sim.balanced = false;
+    const lv = v.sim.body.linvel();
+    const at = this.localToWorld(v, this.scratchLocal.set(0, 0.6, 0), new THREE.Vector3());
+    this.leave(true, true, at, lv.x * 0.3, 0, lv.z * 0.3);
+  }
+
+  /** Dead in a flooded seat: hands off, carried down with the vehicle. */
+  private holdDrowned(): void {
+    const v = this.current();
+    const c = v.sim.controls;
+    c.throttle = 0;
+    c.brake = 0;
+    c.steer = 0;
+    c.handbrake = false;
+    this.driveInput.reset();
+    this.seat.steer = 0;
+    this.keepPlayerAtSeat();
   }
 
   private startExit(): void {
@@ -583,11 +613,37 @@ export class PlayerVehicleController {
     return out.set(x - t.x, y - t.y, z - t.z).applyQuaternion(tmpQ);
   }
 
-  /** The seated motor follows the seat so probes, streaming and AI see the player in the car. */
+  /**
+   * The seated motor follows the seat so probes, streaming and AI see the player in the car; and
+   * the head is checked against the water (a flooded cabin drowns whoever is still inside).
+   */
   private keepPlayerAtSeat(): void {
     const v = this.vehicle;
     if (!v || !this.player.seated) return;
     const w = this.localToWorld(v, this.seat.seat, this.scratchSeat);
     this.player.motor.teleport(w.x, w.y, w.z);
+    const water = this.vehicles.water;
+    let under = false;
+    if (v.def.kind !== 'boat' && v.sim.water.submerged > 0) {
+      this.scratchLocal.copy(this.seat.seat);
+      this.scratchLocal.y += eyeLift(v);
+      this.scratchLocal.z += 0.05;
+      const eye = this.localToWorld(v, this.scratchLocal, this.scratchSeat);
+      under = eye.y < water.waterLevel && water.isWater(eye.x, eye.z);
+    }
+    this.player.seatSubmerged = under;
   }
+}
+
+/** Height of the driver's eyes above the seat point. */
+function eyeLift(v: VehicleInstance): number {
+  return v.def.kind === 'bike' ? DRIVE.eyeBike : DRIVE.eyeCar;
+}
+
+/**
+ * Vehicles the player can get into: not burnt out, not already theirs, and not drowned (a flooded
+ * engine never starts again, and a sunken car is no place to sit).
+ */
+export function enterable(c: VehicleInstance): boolean {
+  return !c.wrecked && c.driver !== 'player' && !c.sim.water.drowned;
 }

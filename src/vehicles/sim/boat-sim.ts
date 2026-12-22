@@ -3,7 +3,14 @@ import type { PhysicsWorld } from '../../physics/physics-world';
 import type { BoatSpec, VehicleDef } from '../vehicle-def';
 import { VEHICLE_GROUPS } from './raycast-vehicle';
 import { emptyControls, type VehicleControls } from './vehicle-controls';
-import { createTelemetry, type VehicleSim, type VehicleTelemetry, type WaterQuery } from './vehicle-sim';
+import {
+  createTelemetry,
+  createWaterContact,
+  type VehicleSim,
+  type VehicleTelemetry,
+  type WaterContact,
+  type WaterQuery,
+} from './vehicle-sim';
 
 const GRAVITY = 9.81;
 /** Buoyancy samples across the hull bottom (fractions of half-length, half-width). */
@@ -16,6 +23,8 @@ const SAMPLES: readonly (readonly [number, number])[] = [
   [-0.75, -0.85],
 ];
 const MAX_DEPTH = 1.2;
+/** Downward speed (m/s) at which landing in the water counts as a splash. */
+const SPLASH_SPEED = 2.5;
 
 function rotate(q: Rotation, x: number, y: number, z: number, out: Vector): Vector {
   const { x: qx, y: qy, z: qz, w: qw } = q;
@@ -38,6 +47,8 @@ export class BoatSim implements VehicleSim {
   readonly colliders: Collider[] = [];
   readonly controls: VehicleControls = emptyControls();
   readonly telemetry: VehicleTelemetry = createTelemetry();
+  /** A boat floats: only how much of it is in the water and its splashes are reported. */
+  readonly water: WaterContact = createWaterContact();
   engineOn = false;
   enginePower = 1;
   /** Fraction of buoyancy samples in the water (0 = beached / airborne). */
@@ -53,7 +64,7 @@ export class BoatSim implements VehicleSim {
   constructor(
     private readonly physics: PhysicsWorld,
     readonly def: VehicleDef,
-    private readonly water: WaterQuery,
+    private readonly sea: WaterQuery,
     x: number,
     y: number,
     z: number,
@@ -110,11 +121,13 @@ export class BoatSim implements VehicleSim {
     const av = body.angvel();
     rotate(rot, 0, 0, 1, this.fwd);
     rotate(rot, 1, 0, 0, this.left);
-    const waterLevel = this.water.waterLevel;
-    const inWater = this.water.isWater(t.x, t.z);
+    const waterLevel = this.sea.waterLevel;
+    const inWater = this.sea.isWater(t.x, t.z);
 
     // Buoyancy: a damped spring per sample point.
     let wet = 0;
+    let immersed = 0;
+    const hullHeight = d.height * 0.55;
     for (const [fz, fx] of SAMPLES) {
       rotate(rot, (fx * d.width) / 2, 0.05, (fz * d.length) / 2, this.point);
       const px = this.point.x + t.x;
@@ -123,6 +136,7 @@ export class BoatSim implements VehicleSim {
       const depth = waterLevel - py;
       if (depth <= 0 || !inWater) continue;
       wet++;
+      immersed += Math.min(depth, hullHeight);
       // Vertical velocity of the sample point: v + ω × r
       const vy = lv.y + (av.z * this.point.x - av.x * this.point.z);
       const force = spec.buoyancy * Math.min(depth, MAX_DEPTH) - spec.buoyancyDamping * vy;
@@ -134,7 +148,14 @@ export class BoatSim implements VehicleSim {
       this.point.z = pz;
       body.applyImpulseAtPoint(this.impulse, this.point, true);
     }
+    const wasDry = this.submerged === 0;
     this.submerged = wet / SAMPLES.length;
+    // Share of the hull height under the surface (a boat afloat sits at about its draft).
+    this.water.submerged = immersed / (SAMPLES.length * hullHeight);
+    if (wasDry && wet > 0 && -lv.y > SPLASH_SPEED) {
+      this.water.entries++;
+      this.water.entrySpeed = Math.hypot(lv.x, lv.y, lv.z);
+    }
 
     // Horizontal heading and speeds.
     const hl = Math.hypot(this.fwd.x, this.fwd.z) || 1;

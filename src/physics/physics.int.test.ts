@@ -4,7 +4,15 @@ import { entityIndex } from '../ecs/entity';
 import { Scheduler } from '../ecs/scheduler';
 import { createTransformSnapshotSystem, teleport, Transform } from '../ecs/transform';
 import { World } from '../ecs/world';
-import { filterOf, Group, groupsInteract, interactionGroups, membershipOf } from './collision-groups';
+import {
+  filterOf,
+  Group,
+  GROUPS_CAMERA_QUERY,
+  GROUPS_SEABED,
+  groupsInteract,
+  interactionGroups,
+  membershipOf,
+} from './collision-groups';
 import { createRayHit, PhysicsWorld } from './physics-world';
 import { loadRapier, type Rapier } from './rapier';
 import { createPhysicsStepSystem, createRigidBodySyncSystem, RigidBodyRef } from './rigid-body-sync';
@@ -33,6 +41,18 @@ describe('collision groups', () => {
 });
 
 describe('PhysicsWorld (Rapier in Node)', () => {
+  it('ground rays filtered on WORLD pass through the harbour bed; the camera stops on it', () => {
+    // The bed lies under the whole map: taken for ground, it would drop a teleport under an island
+    // whose chunks have not streamed in yet.
+    const physics = new PhysicsWorld(rapier);
+    physics.createFixedBox({ halfExtents: [50, 1, 50], position: [0, -11, 0], groups: GROUPS_SEABED });
+    physics.step();
+    const hit = createRayHit();
+    expect(physics.castRay(0, 20, 0, 0, -1, 0, 100, hit, interactionGroups(0xffff, Group.WORLD))).toBe(false);
+    expect(physics.castRay(0, 20, 0, 0, -1, 0, 100, hit, GROUPS_CAMERA_QUERY)).toBe(true);
+    expect(hit.y).toBeCloseTo(-10, 3);
+  });
+
   it('a dropped box comes to rest on the ground', () => {
     const physics = new PhysicsWorld(rapier);
     physics.createFixedBox({ halfExtents: [50, 0.5, 50], position: [0, -0.5, 0] });

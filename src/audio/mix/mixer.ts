@@ -1,6 +1,9 @@
 import { AUDIO_BUSES, type AudioBusName } from '../buses';
 import { REVERB_SPACES, renderImpulseResponse, type ReverbSpace } from './impulse-response';
 
+/** Under water: low-pass corner (Hz) and level of the world and radio. */
+export const MUFFLE = { frequency: 480, gain: 0.7 } as const;
+
 /** Buses that go quiet while the game is paused. */
 const WORLD_BUSES: ReadonlySet<AudioBusName> = new Set(['sfx', 'vehicles', 'voice', 'ambience']);
 
@@ -15,8 +18,10 @@ export interface ReverbWeights {
  * reverbs crossfaded by the listener's surroundings, groups (world, radio + music, ui) for
  * pausing, then a master compressor, a brick-wall-ish limiter and the master volume.
  *
- *   voice ─dry─▶ input[bus] ─▶ group ─▶ preMaster ─▶ compressor ─▶ limiter ─▶ master ─▶ out
+ *   voice ─dry─▶ input[bus] ─▶ group ─▶ (muffle) ─▶ preMaster ─▶ compressor ─▶ limiter ─▶ master ─▶ out
  *   voice ─wet─▶ send[bus] ─▶ reverb (street | tunnel | interior) ─▶ world group
+ *
+ * The world and radio groups pass a low-pass "muffle" that closes while the listener is under water.
  */
 export class Mixer {
   readonly input: Record<AudioBusName, GainNode>;
@@ -27,6 +32,9 @@ export class Mixer {
   private readonly radio: GainNode;
   private readonly ui: GainNode;
   private readonly preMaster: GainNode;
+  private readonly muffle: BiquadFilterNode;
+  private readonly muffleGain: GainNode;
+  private underwater = false;
   private readonly master: GainNode;
   private readonly reverbIn: GainNode;
   private readonly reverbMix: Record<ReverbSpace, GainNode>;
@@ -63,7 +71,12 @@ export class Mixer {
       release: 0.08,
     });
     this.master = gain();
-    for (const g of [this.world, this.radio, this.ui]) g.connect(this.preMaster);
+    this.muffle = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: this.openFrequency, Q: 0.5 });
+    this.muffleGain = gain();
+    this.muffle.connect(this.muffleGain).connect(this.preMaster);
+    this.world.connect(this.muffle);
+    this.radio.connect(this.muffle);
+    this.ui.connect(this.preMaster);
     this.preMaster
       .connect(this.compressor)
       .connect(this.limiter)
@@ -162,6 +175,23 @@ export class Mixer {
     const t = this.ctx.currentTime;
     this.world.gain.setTargetAtTime(paused ? 0 : 1, t, 0.08);
     this.radio.gain.setTargetAtTime(paused ? 0.45 : 1, t, 0.08);
+  }
+
+  private get openFrequency(): number {
+    return this.ctx.sampleRate * 0.49;
+  }
+
+  /** Under water: the world and the radio come through dull and quieter (UI sounds stay clear). */
+  setUnderwater(on: boolean): void {
+    if (on === this.underwater) return;
+    this.underwater = on;
+    const t = this.ctx.currentTime;
+    this.muffle.frequency.setTargetAtTime(on ? MUFFLE.frequency : this.openFrequency, t, on ? 0.04 : 0.12);
+    this.muffleGain.gain.setTargetAtTime(on ? MUFFLE.gain : 1, t, 0.06);
+  }
+
+  get isUnderwater(): boolean {
+    return this.underwater;
   }
 
   /** Crossfades the reverbs (weights need not sum to 1; below 0.02 a space is switched off). */

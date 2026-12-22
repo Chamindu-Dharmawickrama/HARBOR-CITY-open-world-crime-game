@@ -12,6 +12,7 @@ import { Animator, emptyAnimatorInput, type AimStyle, type CarryStyle } from '..
 import type { ClipLibrary } from '../anim/clip';
 import { NEUTRAL_STYLE, type MotionStyle } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
+import { slumpSeated } from '../anim/seated-slump';
 import type { CharacterView, GroundQuery } from '../rig/character-view';
 import {
   CameraClip,
@@ -148,6 +149,7 @@ export class PlayerPresentation implements RenderSystem {
       input.aiming = false;
       input.lookYaw = 0;
       this.animator.update(input, dt, this.pose);
+      if (player.dead) slumpSeated(this.pose);
       this.view.applyPose(this.pose);
       return;
     }

@@ -43,12 +43,32 @@ export interface WaterQuery {
   isWater(x: number, z: number): boolean;
 }
 
+/** How a vehicle sits in the water (cars and bikes flood and sink; boats float). */
+export interface WaterContact {
+  /** Share of the hull below the surface, 0..1. */
+  submerged: number;
+  /** Share of the air inside that water has replaced, 0..1. */
+  flooded: number;
+  /** Seconds the top of the cabin has been under water (0 while any of it is above). */
+  cabinUnder: number;
+  /** Water reached the engine: it stops and will not start again. */
+  drowned: boolean;
+  /** Counts each time the vehicle hits the water from the air, and how fast (m/s) it last did. */
+  entries: number;
+  entrySpeed: number;
+}
+
+export function createWaterContact(): WaterContact {
+  return { submerged: 0, flooded: 0, cabinUnder: 0, drowned: false, entries: 0, entrySpeed: 0 };
+}
+
 /** Common surface of every drivable simulation (cars, bikes, boats). */
 export interface VehicleSim {
   readonly body: RigidBody;
   readonly def: VehicleDef;
   readonly controls: VehicleControls;
   readonly telemetry: VehicleTelemetry;
+  readonly water: WaterContact;
   /** The engine runs (hotwired / driven). */
   engineOn: boolean;
   /** Multiplies drive power (damage lowers it). */

@@ -110,7 +110,8 @@ export class VehicleManager {
     private readonly world: World,
     private readonly scene: THREE.Scene,
     private readonly materials: VehicleMaterials,
-    private readonly water: WaterQuery,
+    /** Open water: boats float on it, cars and bikes flood and sink in it. */
+    readonly water: WaterQuery,
   ) {
     this.transforms = world.soa(Transform);
   }
@@ -127,7 +128,7 @@ export class VehicleManager {
     const sim: VehicleSim =
       def.kind === 'boat'
         ? new BoatSim(this.physics, def, this.water, x, y, z, yaw)
-        : new RaycastVehicle(this.physics, def, x, y, z, yaw);
+        : new RaycastVehicle(this.physics, def, x, y, z, yaw, this.water);
     sim.engineOn = options.engineOn ?? false;
     if (!sim.engineOn) parkedControls(sim.controls);
     const view = new VehicleView(buildVehicleModel(def), def, this.materials, colour, this.nextId);
@@ -250,11 +251,21 @@ export class VehicleManager {
               v.sim.controls.handbrake = false;
             }
           }
+          const water = v.sim.water;
+          if (water.drowned) {
+            // Flooded electrics: no siren, no flashers.
+            v.siren = false;
+            v.hazard = false;
+            v.indicator = 0;
+          }
+          if (v.sim instanceof RaycastVehicle) v.sim.glassBroken = v.view.glass !== 'intact';
           // Parked and settled: let Rapier sleep the body (it wakes on contact), so idle
           // vehicles cost nothing per tick. Checked before this tick's suspension impulses,
-          // which momentarily add ~g·dt of vertical speed.
+          // which momentarily add ~g·dt of vertical speed. Not while it floats and fills with
+          // water (asleep, it would hang in the water forever).
           const body = v.sim.body;
-          if (v.driver === 'none' && !v.onFire && !body.isSleeping()) {
+          const afloat = water.submerged > 0 && water.flooded < 0.99 && v.def.kind !== 'boat';
+          if (v.driver === 'none' && !v.onFire && !afloat && !body.isSleeping()) {
             const lv = body.linvel();
             const av = body.angvel();
             const still =

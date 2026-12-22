@@ -24,6 +24,7 @@ import {
 import type { ClipLibrary } from '../anim/clip';
 import { motionStyleFor } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
+import { slumpSeated } from '../anim/seated-slump';
 import {
   CharacterMotor,
   emptyCommand,
@@ -35,7 +36,7 @@ import { Ragdoll } from '../ragdoll/ragdoll';
 import type { CharacterAppearance } from '../rig/appearance';
 import { buildCharacter, buildNearDetail, disposeCharacter } from '../rig/character-mesh';
 import { CharacterView } from '../rig/character-view';
-import { BONE_INDEX, type BoneName } from '../rig/skeleton-def';
+import type { BoneName } from '../rig/skeleton-def';
 
 /**
  * idle / walk (moved by the crowd AI) / seated (in a vehicle) / stumble → flee (own motor, after
@@ -199,7 +200,7 @@ export class NpcCharacter {
 
   constructor(
     physics: PhysicsWorld,
-    env: MotorEnvironment,
+    private readonly env: MotorEnvironment,
     world: World,
     clips: ClipLibrary,
     readonly appearance: CharacterAppearance,
@@ -382,6 +383,7 @@ export class NpcCharacter {
     this.pendingKnock = null;
     this.motor.collider.setEnabled(false);
     this.ragdoll = new Ragdoll(physics, this.view, this.appearance.body.height, vx, vy, vz);
+    this.ragdoll.water = this.env;
     this.state = 'ragdoll';
     this.knockdowns++;
   }
@@ -597,13 +599,7 @@ export class NpcCharacter {
 
   /** Slumps the seated pose (killed at the wheel). */
   slump(): void {
-    const p = this.pose;
-    p.addEuler(BONE_INDEX.spine, 22, 0, 0);
-    p.addEuler(BONE_INDEX.chest, 16, 0, 0);
-    p.addEuler(BONE_INDEX.neck, 24, 0, 0);
-    p.addEuler(BONE_INDEX.head, 18, 18, 0);
-    p.addEuler(BONE_INDEX.upperArmL, 30, 0, 10);
-    p.addEuler(BONE_INDEX.upperArmR, 30, 0, -10);
+    slumpSeated(this.pose);
   }
 }
 

@@ -13,19 +13,36 @@ export interface WaterHole {
   halfWidth: number;
 }
 
+/** The surface seen from below: the sky inside Snell's window, the deep water mirrored outside it. */
+export interface WaterUnderside {
+  readonly uUnderSky: { value: THREE.Color };
+  readonly uUnderDeep: { value: THREE.Color };
+}
+
+export function createWaterUnderside(): WaterUnderside {
+  return {
+    uUnderSky: { value: new THREE.Color(0.5, 0.7, 0.8) },
+    uUnderDeep: { value: new THREE.Color(0.02, 0.1, 0.11) },
+  };
+}
+
 /**
  * Opaque harbour water: animated multi-octave normals, sky reflections from the environment
- * map, and holes where tunnel trenches descend below sea level.
+ * map, and holes where tunnel trenches descend below sea level. Two-sided: from below, the sky
+ * shows through a shimmering window overhead (light bends into a 97° cone at the surface) and
+ * outside it the surface mirrors the dark water (total internal reflection).
  */
 export function createWaterMaterial(
   shared: SharedMaterialUniforms,
   holes: readonly WaterHole[],
+  under: WaterUnderside = createWaterUnderside(),
 ): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     name: 'water',
     color: 0x1b3846,
     roughness: 0.12,
     metalness: 0.0,
+    side: THREE.DoubleSide,
   });
   const holeA = Array.from({ length: MAX_WATER_HOLES }, (_, i) => {
     const h = holes[i];
@@ -39,6 +56,8 @@ export function createWaterMaterial(
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uTime'] = shared.uTime;
+    shader.uniforms['uUnderSky'] = under.uUnderSky;
+    shader.uniforms['uUnderDeep'] = under.uUnderDeep;
     shader.uniforms['uHoleA'] = { value: holeA };
     shader.uniforms['uHoleB'] = { value: holeB };
     shader.vertexShader = shader.vertexShader
@@ -52,6 +71,8 @@ export function createWaterMaterial(
         '#include <common>',
         `#include <common>
 uniform float uTime;
+uniform vec3 uUnderSky;
+uniform vec3 uUnderDeep;
 uniform vec4 uHoleA[${MAX_WATER_HOLES}];
 uniform vec2 uHoleB[${MAX_WATER_HOLES}];
 varying vec3 vWWorld;
@@ -87,9 +108,27 @@ for (int i = 0; i < ${MAX_WATER_HOLES}; i++) {
   vec3 worldN = normalize(vec3(-slope.x, 1.0, -slope.y));
   normal = normalize((viewMatrix * vec4(worldN, 0.0)).xyz);
 }`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `#include <opaque_fragment>
+if (!gl_FrontFacing) {
+  // From below. The view ray's steepness (tilted by the waves) decides: inside the critical angle
+  // (cos 48.6° = 0.66) the refracted sky, outside it the mirrored deep.
+  vec2 hcS = hc_waveSlope(vWWorld.xz, uTime);
+  vec3 hcV = normalize(vWWorld - cameraPosition);
+  float hcUp = hcV.y - (hcS.x * hcV.x + hcS.y * hcV.z) * 0.45;
+  float hcWin = smoothstep(0.6, 0.72, hcUp);
+  float hcShimmer = hc_fbm(vWWorld.xz * 0.55 + vec2(uTime * 0.35, -uTime * 0.25));
+  vec3 hcSky = uUnderSky * (0.6 + 0.8 * hcShimmer);
+  vec3 hcCol = mix(uUnderDeep, hcSky, hcWin);
+  // Bright rim where the window ends (light grazing along the surface).
+  hcCol += uUnderSky * 0.5 * hcWin * (1.0 - hcWin);
+  gl_FragColor = vec4(hcCol, 1.0);
+}`,
       );
   };
-  material.customProgramCacheKey = () => 'hc-water-v1';
+  material.customProgramCacheKey = () => 'hc-water-v2';
   return material;
 }
 

@@ -68,6 +68,7 @@ const DEATH_LINES: Record<string, string> = {
   beaten: 'Lost the fist fight.',
   fire: 'Burned out.',
   hit: 'Should have looked both ways.',
+  drowned: 'Should have come up for air.',
 };
 
 /**

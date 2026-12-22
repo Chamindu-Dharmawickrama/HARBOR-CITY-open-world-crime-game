@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   BloomEffect,
+  type Effect,
   EffectComposer,
   EffectPass,
   RenderPass,
@@ -12,6 +13,7 @@ import {
 import { N8AOPostPass } from 'n8ao';
 import type { QualitySettings } from '../quality';
 import { GradeEffect, type GradeLook } from './grade-effect';
+import { UnderwaterEffect } from './underwater-effect';
 import { WetReflectionsEffect } from './wet-reflections-effect';
 
 /** Look of the post effects that the time of day and weather change. */
@@ -22,6 +24,9 @@ export interface PostLook {
   /** Wetness of the ground for reflections 0..1 and puddle cover 0..1. */
   wetness: number;
   puddles: number;
+  /** Camera under water 0..1 (image wobble, scattered-light vignette) and its animation clock (s). */
+  underwater?: number;
+  time?: number;
 }
 
 export const POST = {
@@ -41,8 +46,8 @@ export const GRADE: GradeLook = {
 
 /**
  * Rendering after the scene: HDR (half float) → ambient occlusion (N8AO, half or full resolution)
- * → wet-ground reflections (High) → bloom from bright emissives → AgX tone mapping → colour
- * grade (same pass) → SMAA. The
+ * → wet-ground reflections (High) → underwater view, bloom from bright emissives, AgX tone mapping
+ * and colour grade (one pass) → SMAA. The
  * renderer itself no longer tone maps; `renderer.toneMappingExposure` still sets the exposure.
  */
 export class PostPipeline {
@@ -51,6 +56,9 @@ export class PostPipeline {
   private wet: WetReflectionsEffect | null = null;
   private wetPass: EffectPass | null = null;
   private bloom: BloomEffect | null = null;
+  private underwater: UnderwaterEffect | null = null;
+  private underwaterStrength = 0;
+  private underwaterTime = 0;
   private tonePass: EffectPass | null = null;
   private smaaPass: EffectPass | null = null;
   private quality: QualitySettings;
@@ -93,6 +101,9 @@ export class PostPipeline {
       this.bloom.intensity = look.bloomIntensity;
     }
     if (this.wet) this.wet.set(look.wetness, look.puddles);
+    this.underwaterStrength = look.underwater ?? 0;
+    this.underwaterTime = look.time ?? 0;
+    this.underwater?.set(this.underwaterStrength, this.underwaterTime);
   }
 
   render(dt: number): void {
@@ -141,7 +152,10 @@ export class PostPipeline {
       this.wetPass = new EffectPass(this.camera, this.wet);
       this.composer.addPass(this.wetPass);
     }
-    const effects = [];
+    // First: it moves the UVs every later effect of the pass samples with.
+    this.underwater = new UnderwaterEffect();
+    this.underwater.set(this.underwaterStrength, this.underwaterTime);
+    const effects: Effect[] = [this.underwater];
     if (q.bloom) {
       this.bloom = new BloomEffect({
         luminanceThreshold: 1,

@@ -6,11 +6,25 @@ import type { Pose } from '../anim/pose';
 import type { CharacterView } from '../rig/character-view';
 import { BONE_INDEX, BONE_PARENT, BONES, type BoneName } from '../rig/skeleton-def';
 
-/** Ragdoll parts collide with the world, street furniture, vehicles and debris — not with each other. */
+/** Ragdoll parts collide with the world, street furniture, vehicles, debris and the harbour bed — not with each other. */
 export const RAGDOLL_GROUPS = interactionGroups(
   Group.RAGDOLL,
-  Group.WORLD | Group.PROP | Group.VEHICLE | Group.DEBRIS,
+  Group.WORLD | Group.PROP | Group.VEHICLE | Group.DEBRIS | Group.SEABED,
 );
+
+/** Where the open water is (the motor's environment fits). */
+export interface RagdollWater {
+  readonly waterLevel: number;
+  isWater(x: number, z: number): boolean;
+}
+
+/**
+ * A body in the water: `lift` × its weight is buoyancy (a drowned body barely sinks), `drag` the
+ * velocity decay rate (1/s).
+ */
+export const RAGDOLL_WATER = { lift: 0.93, drag: 2.6 } as const;
+
+const impulse = { x: 0, y: 0, z: 0 };
 
 interface PartSpec {
   /** Bone whose joint is the body origin (its rotation is the body's). */
@@ -185,6 +199,11 @@ export class Ragdoll {
   private earlyCap: number;
   /** Local rotations of the bones without a part, as they were at the start. */
   private readonly frozen = new Float32Array(BONES.length * 4);
+  /**
+   * Open water, if the body may end up in it: parts below the surface are nearly buoyant and
+   * dragged, so a body drifts down slowly instead of dropping through the water.
+   */
+  water: RagdollWater | null = null;
 
   constructor(
     private readonly physics: PhysicsWorld,
@@ -330,12 +349,15 @@ export class Ragdoll {
     return best;
   }
 
-  /** Tracks how long the ragdoll has been at rest, and caps the parts' speed. */
+  /** Tracks how long the ragdoll has been at rest, caps the parts' speed, applies the water. */
   step(dt: number): void {
     this.age += dt;
     const cap = this.age < EARLY_TIME ? Math.min(MAX_SPEED, this.earlyCap) : MAX_SPEED;
     let moving = false;
+    const water = this.water;
+    const inWater = water !== null && this.inWater(water);
     for (const b of this.bodies) {
+      if (inWater && water && !b.isSleeping()) this.wade(b, water.waterLevel, dt);
       const v = b.linvel();
       const w = b.angvel();
       const v2 = v.x * v.x + v.y * v.y + v.z * v.z;
@@ -346,6 +368,24 @@ export class Ragdoll {
       if (v2 > 0.04 || w.x * w.x + w.y * w.y + w.z * w.z > 0.5) moving = true;
     }
     this.stillTime = moving ? 0 : this.stillTime + dt;
+  }
+
+  private inWater(water: RagdollWater): boolean {
+    const t = this.bodies[0].translation();
+    return t.y < water.waterLevel + 1 && water.isWater(t.x, t.z);
+  }
+
+  /** Near-neutral buoyancy and water drag on a part below the surface. */
+  private wade(b: RigidBody, level: number, dt: number): void {
+    const t = b.translation();
+    if (t.y >= level) return;
+    const m = b.mass();
+    const v = b.linvel();
+    const keep = 1 / (1 + RAGDOLL_WATER.drag * dt);
+    impulse.x = m * v.x * (keep - 1);
+    impulse.y = m * (v.y * (keep - 1) + RAGDOLL_WATER.lift * 9.81 * dt);
+    impulse.z = m * v.z * (keep - 1);
+    b.applyImpulse(impulse, true);
   }
 
   get settled(): boolean {
