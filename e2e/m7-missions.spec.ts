@@ -175,8 +175,8 @@ test.describe('M7 — missions', () => {
     m = await mission(page, (x) => x.flow === 'failed');
     expect(m.failReason).toBe('You were FLATLINED.');
     expect(m.banner).toContain('MISSION FAILED');
-    // After the hospital respawn the prompt offers the retry.
-    m = await mission(page, (x) => x.flow === 'retry', 90);
+    // After the hospital respawn the prompt offers the retry (it shows a tick after the state changes).
+    m = await mission(page, (x) => x.flow === 'retry' && x.prompt !== '', 90);
     expect(m.prompt).toContain('Retry from checkpoint');
     await key(page, 'KeyF', true);
     await waitTicks(page, 3);
@@ -198,9 +198,12 @@ test.describe('M7 — missions', () => {
     await waitTicks(page, 120);
     const ride = m.actors.find((a) => a.id === 'ride');
     const cars = await probe<VehiclesProbe>(page, 'vehicles');
-    const brakker = cars.list.find(
-      (v) => v.model === 'brakker' && ride !== undefined && Math.hypot(v.x - ride.x, v.z - ride.z) < 3,
-    );
+    // The one standing on the actor's spot: traffic may drive another Brakker past, 2 m away.
+    const offSpot = (v: { x: number; z: number }): number =>
+      ride ? Math.hypot(v.x - ride.x, v.z - ride.z) : Infinity;
+    const brakker = cars.list
+      .filter((v) => v.model === 'brakker' && offSpot(v) < 3)
+      .sort((a, b) => offSpot(a) - offSpot(b))[0];
     expect(brakker, JSON.stringify(cars.list.slice(0, 5))).toBeDefined();
     if (brakker) {
       expect(brakker.occupied).toBe(true);

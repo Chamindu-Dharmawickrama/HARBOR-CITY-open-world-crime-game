@@ -321,11 +321,10 @@ test.describe('M6 — heat and police', () => {
     const before = await probe<PoliceProbe>(page, 'police');
     await command(page, 'heat 1');
     // Officers close in under arrest orders; the player does not move.
-    await waitProbe<{ text: string }>(page, 'status', (s) => s.text === 'CUFFED', 150);
-    await screenshot(page, 'M6', 'cuffed');
-    let p = await probe<PoliceProbe>(page, 'police');
-    expect(p.cuffed).toBe(true);
+    let p = await police(page, (p) => p.cuffed, 150);
     expect(p.level).toBe(0);
+    expect((await probe<{ text: string }>(page, 'status')).text).toBe('CUFFED');
+    await screenshot(page, 'M6', 'cuffed');
     // Released at a station: fined, weapons confiscated.
     p = await police(page, (p) => !p.cuffed, 20);
     await settle(page);
