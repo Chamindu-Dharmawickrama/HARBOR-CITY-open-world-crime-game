@@ -1,5 +1,5 @@
 import type { EventBus, GameEvents } from '../core/events';
-import { Dialogue } from './dialogue';
+import { Dialogue, type VoiceSeconds } from './dialogue';
 import type { ActionDef, ActorDef, Condition, FailRule, MissionDef, StepDef } from './mission-def';
 import type { ActorStatus, MissionPlayer, MissionWorld } from './mission-world';
 
@@ -91,7 +91,7 @@ export class MissionRunner {
   raceTime = 0;
   /** Extra money paid by bonus actions this attempt. */
   bonuses = 0;
-  readonly dialogue = new Dialogue();
+  readonly dialogue: Dialogue;
   readonly objective: ObjectiveView = {
     text: '',
     target: null,
@@ -124,12 +124,16 @@ export class MissionRunner {
   private readonly destination = { x: 0, y: 0, z: 0, radius: 0 };
   private player: MissionPlayer | null = null;
 
+  /** `voiceSeconds`: length of a line's rendered voice (subtitles stay up until it is heard out). */
   constructor(
     private readonly world: MissionWorld,
     private readonly bus: EventBus<GameEvents>,
+    options: { readonly voiceSeconds?: VoiceSeconds } = {},
   ) {
+    this.dialogue = new Dialogue(options.voiceSeconds);
     this.dialogue.onLine = (line, seconds) =>
       bus.emit('dialogue:line', { speaker: line.speaker, text: line.text, seconds });
+    this.dialogue.onStop = (line) => bus.emit('dialogue:stopped', { speaker: line.speaker });
   }
 
   get step(): StepDef | null {

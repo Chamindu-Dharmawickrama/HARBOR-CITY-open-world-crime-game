@@ -7,6 +7,9 @@ coverage/
 *.log
 .vite/
 .DS_Store
+# Voice renderer: per-clip cache and the listening page (npm run voices)
+tools/voice-render/.cache/
+tools/voice-render/review/
 
 # AI agent instructions / prompts — kept local, never uploaded
 CLAUDE.md

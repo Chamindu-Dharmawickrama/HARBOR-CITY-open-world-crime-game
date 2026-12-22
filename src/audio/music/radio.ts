@@ -2,6 +2,7 @@ import type { Mixer } from '../mix/mixer';
 import { babbleLine, type VoiceProfile } from '../voice/babble';
 import { BabbleVoice } from '../voice/babble-voice';
 import type { DrumKitKind, DrumVoice } from './drum-kits';
+import { partsSeconds, type RadioSpeech, type SongName, type SpeechPart } from './radio-speech';
 import { generateSong } from './song-generator';
 import { StationDeck, type StationSound } from './station-deck';
 import {
@@ -61,8 +62,10 @@ const PENDING = 8;
  * The car radio: three generated stations whose programmes run on the game clock. Tuning in
  * finds the segment at the current clock time and joins it mid-way (a burst of static covers the
  * switch). Songs and jingles play on the station's deck into the music bus; DJ links, idents
- * and ads are babble voices through a "microphone" band-pass with subtitles, into the radio bus
- * (so the player can set the music and the talk apart).
+ * and ads are rendered speech clips (`RadioSpeech`; a DJ link is its text clips with the song
+ * title and artist clips between them) through a "microphone" band-pass with subtitles, into the
+ * radio bus (so the player can set the music and the talk apart). Tuning in mid-line plays the
+ * rest of the line. A line without clips falls back to the babble voice.
  */
 export class Radio {
   station = -1;
@@ -78,10 +81,18 @@ export class Radio {
   private readonly ducker: GainNode;
   private readonly musicOutput: GainNode;
   private readonly musicDucker: GainNode;
-  private duckLevel = 1;
+  private duckMusic = 1;
+  private duckTalk = 1;
   private readonly voiceBus: GainNode;
   private readonly dj: BabbleVoice;
   private readonly announcer: BabbleVoice;
+  /** Speech clips scheduled for the current talk segment; the serial cancels pending decodes. */
+  private readonly talkSources: AudioBufferSourceNode[] = [];
+  private talkSerial = 0;
+  private talkEnd = 0;
+  /** Talk lines spoken with rendered clips / with the babble fallback (probe). */
+  voicedLines = 0;
+  babbleLines = 0;
   private readonly segment: ScheduledSegment = createSegment();
   private readonly scratch: ScheduledSegment = createSegment();
   private segStart = 0;
@@ -102,6 +113,7 @@ export class Radio {
     private readonly kit: (kind: DrumKitKind) => Readonly<Record<DrumVoice, AudioBuffer>>,
     private readonly waves: Readonly<Record<'epiano' | 'organ' | 'reed', PeriodicWave>>,
     glottal: PeriodicWave,
+    private readonly speech: RadioSpeech | null = null,
   ) {
     this.output = new GainNode(ctx, { gain: 0 });
     this.ducker = new GainNode(ctx, { gain: 1 });
@@ -133,7 +145,7 @@ export class Radio {
   }
 
   get speaking(): boolean {
-    return this.dj.speaking || this.announcer.speaking;
+    return this.dj.speaking || this.announcer.speaking || this.ctx.currentTime < this.talkEnd;
   }
 
   /** Probe view of the song on air. */
@@ -157,13 +169,20 @@ export class Radio {
     return n;
   }
 
-  /** Lowers the radio under dialogue (1 = full level). */
-  duck(level: number): void {
-    if (Math.abs(level - this.duckLevel) < 0.01) return;
-    this.duckLevel = level;
+  /**
+   * Lowers the music and the talk under story dialogue (1 = full level): quickly down, slowly
+   * back up.
+   */
+  duck(music: number, talk: number): void {
     const t = this.ctx.currentTime;
-    this.ducker.gain.setTargetAtTime(level, t, 0.2);
-    this.musicDucker.gain.setTargetAtTime(level, t, 0.2);
+    if (Math.abs(music - this.duckMusic) >= 0.01) {
+      this.musicDucker.gain.setTargetAtTime(music, t, music < this.duckMusic ? 0.04 : 0.3);
+      this.duckMusic = music;
+    }
+    if (Math.abs(talk - this.duckTalk) >= 0.01) {
+      this.ducker.gain.setTargetAtTime(talk, t, talk < this.duckTalk ? 0.04 : 0.3);
+      this.duckTalk = talk;
+    }
   }
 
   /** Radio on (in a vehicle) or off; turning on rejoins the programme at `clock`. */
@@ -171,6 +190,7 @@ export class Radio {
     if (on === this.on) return;
     this.on = on;
     const t = this.ctx.currentTime;
+    if (on) this.fetchTalk(this.station);
     if (on && this.station >= 0) this.join(clock, true);
     else this.silence(t);
     this.output.gain.setTargetAtTime(on ? 1 : 0, t, on ? 0.15 : 0.25);
@@ -183,7 +203,15 @@ export class Radio {
     if (next === this.station) return;
     this.silence(this.ctx.currentTime);
     this.station = next;
+    if (this.on) this.fetchTalk(next);
     if (this.on && next >= 0) this.join(clock, true);
+  }
+
+  /** Starts fetching a station's speech packs (once each). */
+  private fetchTalk(station: number): void {
+    const speech = this.speech;
+    if (!speech || station < 0) return;
+    for (const pack of speech.packs(station)) speech.library.fetchPack(pack).catch(() => undefined);
   }
 
   /** The next station in the dial order, with "off" after the last. */
@@ -228,6 +256,16 @@ export class Radio {
     deck?.stop(at + 0.03);
     this.dj.stop(at);
     this.announcer.stop(at);
+    this.talkSerial++;
+    for (const source of this.talkSources) {
+      try {
+        source.stop(at);
+      } catch {
+        // Already stopped.
+      }
+    }
+    this.talkSources.length = 0;
+    this.talkEnd = Math.min(this.talkEnd, at);
     this.pendingCount = 0;
   }
 
@@ -265,19 +303,17 @@ export class Radio {
     this.enter(offset);
   }
 
-  private nextSongName(): string {
+  /** The next song in the rotation after the current segment (null: none in a full turn). */
+  private nextSong(): SongName | null {
     const program = this.stations[this.station].program;
     const s = this.scratch;
     let start = this.segment.startSeconds + this.segment.durationSeconds;
     for (let slot = this.segment.slot + 1; slot < this.segment.slot + 1 + program.rotation.length; slot++) {
       describeSlot(program, slot, start, s);
-      if (s.kind === 'song') {
-        const name = this.stations[this.station].songName(s.seed);
-        return `"${name.title}" by ${name.artist}`;
-      }
+      if (s.kind === 'song') return this.stations[this.station].songName(s.seed);
       start += s.durationSeconds;
     }
-    return 'more music';
+    return null;
   }
 
   /** Starts the current segment `offset` seconds in. */
@@ -299,15 +335,21 @@ export class Radio {
       }
       case 'dj': {
         const template = setup.djLines[s.item] ?? '';
+        const next = this.nextSong();
         const prev = this.nowPlaying.title
-          ? `"${this.nowPlaying.title}" by ${this.nowPlaying.artist}`
-          : 'that one';
+          ? { title: this.nowPlaying.title, artist: this.nowPlaying.artist }
+          : null;
         const text = fillTemplate(template, {
-          next: this.nextSongName(),
-          prev,
+          next: next ? `"${next.title}" by ${next.artist}` : 'more music',
+          prev: prev ? `"${prev.title}" by ${prev.artist}` : 'that one',
           station: setup.name,
           dj: setup.djName,
         });
+        const parts = this.speech?.djLink(this.station, s.item, next, prev) ?? null;
+        if (parts) {
+          this.talk(parts, setup.djName, text, this.segStart + 0.3);
+          break;
+        }
         const at = Math.max(now + 0.05, this.segStart + 0.3);
         if (this.segEnd - at > 1) this.say(this.dj, setup.djName, text, at, this.segEnd - at - 0.2);
         break;
@@ -317,7 +359,15 @@ export class Radio {
         if (!ad) break;
         if (offset < AD_JINGLE_SECONDS) this.jingle(Math.max(now + 0.05, this.segStart), setup);
         let at = AD_JINGLE_SECONDS;
-        for (const line of ad.lines) {
+        for (let i = 0; i < ad.lines.length; i++) {
+          const line = ad.lines[i];
+          const parts = this.speech?.adLine(this.station, s.item, i) ?? null;
+          if (parts && this.speech) {
+            const seconds = partsSeconds(parts, this.speech.library);
+            this.talk(parts, ad.product, line, this.segStart + at);
+            at += seconds + AD_LINE_GAP;
+            continue;
+          }
           const seconds = speechSeconds(line);
           const lineAt = Math.max(now + 0.05, this.segStart + at);
           if (at + seconds > offset && this.segEnd - lineAt > 0.6)
@@ -331,13 +381,16 @@ export class Radio {
           const at = Math.max(now + 0.05, this.segStart);
           this.jingle(at, setup);
           const text = fillTemplate(setup.ident, { station: setup.name, dj: setup.djName });
-          this.say(this.dj, setup.djName, text, at + 0.6, s.durationSeconds - 0.8);
+          const parts = this.speech?.ident(this.station) ?? null;
+          if (parts) this.talk(parts, setup.djName, text, this.segStart + 0.6);
+          else this.say(this.dj, setup.djName, text, at + 0.6, s.durationSeconds - 0.8);
         }
         break;
       }
     }
   }
 
+  /** The babble fallback for a line without rendered clips. */
   private say(voice: BabbleVoice, speaker: string, text: string, at: number, seconds: number): void {
     voice.speak(
       babbleLine(
@@ -349,13 +402,67 @@ export class Radio {
       at,
     );
     this.linesSpoken++;
-    if (this.pendingCount < PENDING) {
-      const p = this.pending[this.pendingCount++];
-      p.at = at;
-      p.speaker = speaker;
-      p.text = text;
-      p.seconds = seconds;
+    this.babbleLines++;
+    this.subtitle(speaker, text, at, seconds);
+  }
+
+  /**
+   * Speaks rendered clips in order from context time `at`, with a subtitle. A line that started
+   * before now (tuned in late) plays from where the programme is; clips still being decoded are
+   * scheduled when they are ready (a station switch in between cancels them).
+   */
+  private talk(parts: readonly SpeechPart[], speaker: string, text: string, at: number): void {
+    const speech = this.speech;
+    if (!speech) return;
+    const now = this.ctx.currentTime;
+    const seconds = partsSeconds(parts, speech.library);
+    if (at + seconds <= now + 0.1) return;
+    this.linesSpoken++;
+    this.voicedLines++;
+    this.talkEnd = Math.max(this.talkEnd, at + seconds);
+    const shown = Math.max(at, now);
+    this.subtitle(speaker, text, shown, at + seconds - shown);
+    const ready = parts.map((p) => speech.library.ready(p.key));
+    if (ready.every((b) => b !== null)) {
+      this.scheduleTalk(parts, ready, at);
+      return;
     }
+    const serial = this.talkSerial;
+    void Promise.all(parts.map((p) => speech.library.load(p.key))).then((loaded) => {
+      if (serial !== this.talkSerial || !loaded.every((b) => b !== null)) return;
+      this.scheduleTalk(parts, loaded, at);
+    });
+  }
+
+  private scheduleTalk(parts: readonly SpeechPart[], buffers: readonly AudioBuffer[], at: number): void {
+    const earliest = this.ctx.currentTime + 0.02;
+    let t = at;
+    for (let i = 0; i < parts.length; i++) {
+      t += parts[i].gap;
+      const buffer = buffers[i];
+      const end = t + buffer.duration;
+      if (end > earliest) {
+        const source = new AudioBufferSourceNode(this.ctx, { buffer });
+        source.connect(this.voiceBus);
+        source.start(Math.max(t, earliest), Math.max(0, earliest - t));
+        source.onended = () => {
+          const k = this.talkSources.indexOf(source);
+          if (k >= 0) this.talkSources.splice(k, 1);
+          source.disconnect();
+        };
+        this.talkSources.push(source);
+      }
+      t = end;
+    }
+  }
+
+  private subtitle(speaker: string, text: string, at: number, seconds: number): void {
+    if (this.pendingCount >= PENDING) return;
+    const p = this.pending[this.pendingCount++];
+    p.at = at;
+    p.speaker = speaker;
+    p.text = text;
+    p.seconds = seconds;
   }
 
   /** A short station sting: an arpeggio of the home chord on the lead and a chord stab. */

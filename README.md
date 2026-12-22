@@ -289,9 +289,9 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   same from the console.
 
 ### Sound and radio
-- Every sound is generated in code with the Web Audio API: there are no audio files. About 185 sounds are synthesised
-  while the city loads, and the engines and the radio music are synthesised live. Sound starts with your first click
-  or key press.
+- Every sound effect and all the music is generated in code with the Web Audio API. About 185 sounds are
+  synthesised while the city loads, and the engines and the radio music are synthesised live. The only audio files
+  are the spoken lines (below). Sound starts with your first click or key press.
 - Engines are synthesised from each car's revs, throttle and load (an AudioWorklet synth: firing pulses from the
   cylinder count, exhaust resonance, intake noise), so you hear the revs climb and drop through the gears. The five
   nearest cars get their own engine voice and the rest of the traffic blends into a distant rumble. Tyres squeal when
@@ -312,9 +312,16 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   gutters, and thunder that rolls in after the lightning.
 - Three radio stations play generated music in any car: **NEON 88.3** (synthwave), **DRIFTWOOD 94.1** (lo-fi
   jazz-hop) and **DEEP HARBOR 102.7** (dub). Each song is composed from a seed (key, scale, tempo, chord progression,
-  drums, bass line and melody). Between songs the DJs talk and invented ads play, with subtitles. Stations keep going
-  while you are tuned away, so switching back picks up mid-song.
-- Story characters speak in their own babble voice under the subtitles, and the radio turns down while they talk.
+  drums, bass line and melody). Between songs the DJs talk and invented ads play, with subtitles. Each DJ has their
+  own voice and names the song that just played and the one coming up. Stations keep going while you are tuned away,
+  so switching back picks up mid-song.
+- Story characters speak their lines in clear English, each with their own voice. Every mission line, DJ link,
+  station ident and ad is spoken (about 22 minutes of speech in 627 clips, 5 MB). The clips are rendered offline
+  with the open Kokoro-82M speech model (`npm run voices`, below) and stored as Opus files. A pronunciation list fixes
+  the city's names, every clip is levelled to the same loudness, and a speech recogniser compares each clip with its
+  words and lists the ones to listen to again. The subtitles stay up until the line has been spoken. While someone
+  talks, the radio, traffic and ambience drop under the voice. A character who is far away (on the phone) sounds like
+  a telephone, and voices in a car have the cabin's short echo.
 - Sound cues for heat badges, mission passed and failed, money, the menus and getting CUFFED or FLATLINED.
 - Volume and mute for master, music, effects, vehicles, voices, radio talk, ambience and menus in **Esc → Settings →
   Audio**, applied as you drag and saved in the browser. **Music** is the background music (the radio's songs and
@@ -510,7 +517,7 @@ The physics playground (`?scene=playground`) uses the fly camera. Left click thr
 | Language | TypeScript 6.0 (strict) |
 | Build and dev server | Vite 8 |
 | Rendering | Three.js 0.187, WebGL2; pmndrs postprocessing 6.39 and N8AO 2.1 (ambient occlusion) |
-| Audio | Web Audio API with an AudioWorklet engine synth; every sound and all the music generated in code |
+| Audio | Web Audio API with an AudioWorklet engine synth; every sound effect and all the music generated in code; spoken lines pre-rendered with Kokoro-82M (Apache-2.0) as Ogg Opus |
 | Physics | Rapier 0.21 (`@dimforge/rapier3d-compat`, WASM, loaded as its own chunk) |
 | Tests | Vitest 5 (unit and physics integration, Rapier running in Node), Playwright 1.65 (end-to-end) |
 | Code quality | ESLint 10 with typescript-eslint, Prettier, dependency-cruiser |
@@ -519,6 +526,15 @@ The physics playground (`?scene=playground`) uses the fly camera. Left click thr
 The only runtime dependencies are Three.js, Rapier, postprocessing and N8AO. Everything else (ECS, vehicle physics, traffic model,
 animation, city generator) is written for this project.
 
+The voices are made offline by `npm run voices` (`scripts/voices.mjs`), which installs its own tools into
+`tools/voice-render` on first use: kokoro-js and Transformers.js (the Kokoro-82M model, Apache-2.0, ~330 MB download),
+phonemizer (eSpeak NG phonemes), ffmpeg-static (Opus encoding) and Whisper base.en for `--check`. None of these ship
+with the game: the game plays only the rendered clips in `src/assets/voice`. The casting (which voice speaks for
+whom) is in `src/content/voice-cast.ts` and the pronunciation list in `src/content/speech-lexicon.ts`. Changing a
+line, a voice or a pronunciation re-renders only the clips it touches, and a test fails if a clip is missing or stale.
+`npm run voices -- --say="Some text" --speaker=marla` renders one test clip; `tools/voice-render/review/index.html`
+lists every clip to listen to, with what the recogniser heard.
+
 ## Architecture
 
 ```
@@ -526,7 +542,7 @@ src/
 ├── core/        game loop, events, seeded RNG, input, time of day, maths and pools
 ├── ecs/         entity-component-system (generational ids, typed-array stores, cached queries)
 ├── physics/     Rapier world wrapper, collision groups
-├── audio/       mixer, voice limiter, spatial maths, sound synthesis, engine worklet, babble voices, radio music
+├── audio/       mixer, voice limiter, spatial maths, sound synthesis, engine worklet, speech playback, radio music
 ├── rendering/   renderer, post-processing, sky, weather and light effects, quality presets, materials, cameras
 ├── save/        versioned settings storage, save games (IndexedDB), save migrations
 ├── world/       city generation (pure and deterministic), mesh building, chunk streaming
@@ -724,14 +740,15 @@ finished game was verified against is the Definition of Done in [PLAN.md §9](PL
 | M6 | Heat (wanted level) and police | ✅ Done | Witnesses, six heat badges, pursuits with PIT and boxing, roadblocks, spike strips, searchlight helicopter, evasion, Fresh Coat, CUFFED / FLATLINED |
 | M7 | Mission framework, missions 1–3 | ✅ Done | Missions as data with a validator, start markers, objectives, subtitles, waypoints, checkpoints and retry; Fresh Off the Ferry, Tailgate, Precious Cargo |
 | M8 | Day/night, weather, lighting, post-processing | ✅ Done | Sun and moon, five blended weathers, rain and wet roads, cascaded shadows, SSAO, bloom, AgX, SMAA, lit windows, lamp light, headlight beams |
-| M9 | Audio and radio | ✅ Done | Everything synthesised in code: engines, sirens with Doppler, gunshots with distance and echo, ambience by district, hour and weather, babble voices, three radio stations of generated music |
+| M9 | Audio and radio | ✅ Done | Everything synthesised in code: engines, sirens with Doppler, gunshots with distance and echo, ambience by district, hour and weather, babble voices (now spoken lines, see below), three radio stations of generated music |
 | M10 | HUD, menus, map, economy, save/load | ✅ Done | Minimap with GPS and the police search circle, full map with waypoints, title and pause menus with settings and gamepad navigation, weapon wheel, Ironside Arms and Threadline, safehouses with garages, pickups and drops, IndexedDB saves with versioned migrations |
 | M11 | Missions 4–10 and side activities | ✅ Done | Missions 4–10 (stealth, getaway, boat chase, sniper roof, rooftop fight, ambush, finale), sneak takedowns, Fare Game, Rush Delivery, Night Watch, three street races against AI, Mayhem, Export Board, 50 Stashes that unlock weapons |
 | M12 | Optimisation, polish, final playtest | ✅ Done | Profile-driven optimisation (street level: a sixth to a third less main-thread time, a quarter fewer draw calls), no more shader or drawing-pipeline stalls in play, story-complete ending, scripted playthrough of the story in the engine, Definition-of-Done checklist |
 | + | People: bodies and motion (after M12) | ✅ Done | Anatomical bodies with sculpted heads and layered clothes, walking and running synthesised from foot paths, a personal motion style for everyone, idle weight shifts and arm habits, no more shaking while standing or walking, character lab |
+| + | Spoken dialogue (after M12) | ✅ Done | Story characters, DJs and ads speak real English lines: 627 clips rendered offline with Kokoro-82M, a pronunciation list, loudness levelling and a speech-recognition check; subtitles timed to the voice, ducking, phone and in-car sound |
 | + | Cars and city look (after M12) | ✅ Done | Cars modelled in detail (lofted bodies, wrap-around lamps, full cabins, steering front wheels, clear-coat paint) with a light distant model; facades with recessed windows and rooms behind them, brick, panels, siding and weathering; worn roads with cracks, patches and manholes; new trees and street furniture; bounce light and a colour grade |
 
-**Tests:** 830 unit and physics integration tests and 69 Playwright end-to-end tests. Every story mission and every
+**Tests:** 898 unit and physics integration tests and 69 Playwright end-to-end tests. Every story mission and every
 side activity is played through headless on each test run, including a retry from every checkpoint. A scripted
 playthrough in the real engine passed nine of the ten missions with no console errors; the tenth, Wheelman, needs a
 real drive with the crew aboard, which the script's skips cannot give, and its headless play-through passes.
@@ -766,7 +783,7 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
   silent strangers; mission helicopters are scenery that lands and takes you away in a cut. The Export Board wants the
   factory paint, so a Fresh Coat respray can spoil a match. Stashes lie on the ground, never on roofs.
 - A mission or side job in progress is not saved: loading a game starts in free roam (the checkpoint autosaves keep everything up
-  to that point). Dialogue plays as subtitles with no cutscene camera, and the characters speak babble, not words.
+  to that point). Dialogue plays as spoken lines with subtitles and no cutscene camera.
 - Saves live in this browser only. Garages keep a car's model and colour, not its damage. The graphics preset changes
   at the next start (resolution scale and view distance change at once). The map is drawn once from the city layout,
   without live traffic.
@@ -775,8 +792,10 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
 - Mission drivers ignore traffic lights and never overtake. They brake for whatever is in front of them, so they queue
   behind traffic stopped at a light.
 - Sound: only the five nearest cars have their own engine sound (the rest are a shared rumble); sounds are muffled
-  by buildings only inside the physics range around you (about 150–210 m); the radio plays only in your own car, DJs
-  and ads speak babble with subtitles, and every page load starts the stations' rotation from the same point. Sound
+  by buildings only inside the physics range around you (about 150–210 m); the radio plays only in your own car, and
+  every page load starts the stations' rotation from the same point. Voices are synthetic: they are clear, but a
+  listener can tell, and they do not act out anger or fear. Each line is a fixed recording, so a line said twice sounds
+  the same both times. Sound
   starts with the first click or key press.
 - City generation is verified identical in Chrome and Node. Other browser engines may differ in rare details for the
   same seed.

@@ -253,6 +253,21 @@ export class MissionStage implements MissionWorld {
     return this.actors.get(id)?.npc ?? null;
   }
 
+  /**
+   * Ground distance (m) from (x, z) to the nearest actor in the world playing this story
+   * character (Infinity: none; a line from them comes over the phone).
+   */
+  characterDistance(character: string, x: number, z: number): number {
+    let best = Infinity;
+    for (const a of this.actors.values()) {
+      const d = a.def;
+      if (!a.status.present || (d.kind !== 'person' && d.kind !== 'enemy') || d.character !== character)
+        continue;
+      best = Math.min(best, Math.hypot(a.status.x - x, a.status.z - z));
+    }
+    return best;
+  }
+
   /** Actors in the world (markers). */
   forEachPresent(fn: (id: string, def: ActorDef, status: ActorStatus) => void): void {
     for (const [id, a] of this.actors) if (a.status.present) fn(id, a.def, a.status);

@@ -11,7 +11,18 @@ interface AudioProbe {
   sirens: { vehicle: number; doppler: number; mode: string }[];
   passby: { running: boolean; approachMax: number; recedeMin: number; samples: number } | null;
   radio: { on: boolean; station: string; segment: string; notes: number; lines: number; hud: string };
-  dialogue: { lines: number; syllables: number; speaking: boolean; speaker: string };
+  dialogue: {
+    lines: number;
+    voiced: number;
+    unvoiced: number;
+    source: string;
+    syllables: number;
+    speaking: boolean;
+    speaker: string;
+    ducked: boolean;
+    fetchedKB: number;
+    errors: string[];
+  };
   ambience: { traffic: number; district: string | null };
   reverb: { street: number; tunnel: number; interior: number } | null;
   /** Gain each bus applies now, and its post-volume RMS once `audio meter` is on. */
@@ -315,15 +326,28 @@ test.describe('M9 — audio and radio', () => {
     expect(settings.audio.muted['music']).toBe(false);
   });
 
-  test('a mission dialogue line is spoken by the character’s babble voice', async ({ page }) => {
+  test('a mission dialogue line is spoken by the character’s rendered voice', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
     await settle(page);
     await clickToStart(page);
+    await command(page, 'audio meter');
     await command(page, 'mission start fresh-off-the-ferry');
     await settle(page);
     await command(page, 'mission skip');
-    const a = await audio(page, (x) => x.dialogue.lines > 0 && x.dialogue.syllables > 3, 60_000);
+    // The clip comes from the mission's voice pack and sounds on the voice bus, with the rest of
+    // the mix ducked under it; no line falls back to babble.
+    const a = await audio(
+      page,
+      (x) => x.dialogue.voiced > 0 && x.dialogue.speaking && x.levels['voice'] > 0.001,
+      60_000,
+    );
     expect(a.dialogue.speaker).toBe('dez');
+    expect(a.dialogue.source).toBe('file');
+    expect(a.dialogue.unvoiced).toBe(0);
+    expect(a.dialogue.syllables).toBe(0);
+    expect(a.dialogue.ducked).toBe(true);
+    expect(a.dialogue.fetchedKB).toBeGreaterThan(0);
+    expect(a.dialogue.errors).toEqual([]);
     expect(a.errors).toEqual([]);
     expect(errors).toEqual([]);
   });

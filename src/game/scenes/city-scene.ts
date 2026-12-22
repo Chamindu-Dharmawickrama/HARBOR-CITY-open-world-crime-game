@@ -321,6 +321,8 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   let combatHandle: CombatHandle | null = null;
   let menus: MenuHandle | null = null;
   let saveHandle: SaveHandle | null = null;
+  /** The mission stage, for the dialogue voice (who is in the scene to talk in person). */
+  let missionStage: MissionHandle['stage'] | null = null;
   // Saves (IndexedDB) for normal play; benchmarks keep no state.
   const saves = playerHandle && !params.bench ? await SaveService.open(engine) : null;
   if (playerHandle && driving) {
@@ -376,6 +378,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
         population,
         police,
       );
+    missionStage = missions?.stage ?? null;
     // Shops, safehouses, pickups, stats; the map; saves; menus.
     let economy: EconomyHandle | null = null;
     if (saves)
@@ -467,6 +470,11 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     driving,
     combat: combatHandle,
     isWater: waterQuery.isWater,
+    speakerDistance: (speaker) => {
+      if (!missionStage) return Infinity;
+      const me = missionStage.player();
+      return missionStage.characterDistance(speaker, me.x, me.z);
+    },
   });
 
   gfx.addWarmUp(() => props.warmUp(camera.position));

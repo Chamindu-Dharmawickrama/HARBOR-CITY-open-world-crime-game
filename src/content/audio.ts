@@ -31,6 +31,11 @@ export const AUDIO_TUNING = {
   footstepSpeeds: { min: 0.35, run: 3.2, sprint: 6 },
   /** Share of NPCs in hard-soled shoes (leather, heels); the player wears trainers. */
   hardSoles: 0.4,
+  /**
+   * Story dialogue: clip gain on the voice bus; a speaker farther than `phoneDistance` (m), or
+   * not in the scene, is heard over the phone; the radio's music and talk while someone speaks.
+   */
+  dialogue: { gain: 1, phoneDistance: 30, radioMusic: 0.25, radioTalk: 0 },
 } as const;
 
 /** Default mix per settings channel (0..1). */
@@ -113,7 +118,10 @@ export const GUNSHOTS: Readonly<Record<string, GunshotRecipe>> = {
   sniper: { crack: 1, body: 720, punch: 0.9, tail: 0.9, brightness: 5600, mech: 0.7 },
 };
 
-/** Babble voice tweaks for the story cast (anyone else gets a voice derived from their id). */
+/**
+ * Babble voice tweaks for the story cast (anyone else gets a voice derived from their id). Only
+ * heard for a line that has no rendered clip yet (see `content/voice-cast.ts`).
+ */
 export const CHARACTER_VOICES: Readonly<Record<string, Partial<VoiceProfile>>> = {
   cass: { pitch: 150, formant: 1.05, rate: 5.2, breath: 0.12, range: 4.5 },
   dez: { pitch: 96, formant: 0.93, rate: 4.6, breath: 0.18, range: 3.5 },

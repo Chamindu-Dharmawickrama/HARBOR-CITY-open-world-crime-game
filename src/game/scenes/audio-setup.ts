@@ -4,9 +4,11 @@ import { ambienceMix, createAmbienceMix } from '../../audio/ambience/ambience-mi
 import { AUDIO_BUSES, isAudioBus } from '../../audio/buses';
 import { distanceWet } from '../../audio/spatial/attenuation';
 import { babbleLine, voiceProfile, type VoiceProfile } from '../../audio/voice/babble';
+import { voiceKey } from '../../audio/voice/voice-key';
 import { LoopVoice } from '../../audio/voices/loop-voice';
 import { playRequest } from '../../audio/voices/voice-pool';
 import { AUDIO_TUNING, CHARACTER_VOICES, ENGINE_SOUNDS, GUNSHOTS, HORNS } from '../../content/audio';
+import { STORY_CHARACTERS } from '../../content/missions/catalog';
 import { DENSITY } from '../../content/population';
 import { RADIO_STATIONS } from '../../content/radio';
 import { VEHICLES } from '../../content/vehicles';
@@ -27,6 +29,10 @@ import { ListenerSpace } from '../audio/listener-space';
 import { speedWind, VehicleSounds } from '../audio/vehicle-sounds';
 import type { Engine } from '../engine';
 import { buildStations } from '../radio-stations';
+import { createRadioSpeech } from '../voice/radio-speech';
+import { clipSeconds, voiceCatalog } from '../voice/voice-assets';
+import { fullVoiceScript } from '../voice/voice-content';
+import { missionPack } from '../voice/voice-script';
 import type { CombatHandle } from './combat-setup';
 import type { EnvironmentHandle } from './environment-setup';
 import type { PlayerHandle } from './player-setup';
@@ -45,6 +51,7 @@ const CHANNEL_LABELS: Readonly<Record<AudioChannel, string>> = {
 
 /** Renders the sound library (during loading); the context starts on the first click. */
 export function createAudioEngine(engine: Engine): AudioEngine {
+  const speech = voiceCatalog();
   return new AudioEngine({
     seed: engine.params.seed,
     voices: AUDIO_TUNING.voices,
@@ -52,7 +59,9 @@ export function createAudioEngine(engine: Engine): AudioEngine {
     sirenVoices: AUDIO_TUNING.sirenVoices,
     hrtfDistance: AUDIO_TUNING.hrtfDistance,
     gunshots: GUNSHOTS,
-    stations: buildStations(RADIO_STATIONS),
+    stations: buildStations(RADIO_STATIONS, (speaker, text) => clipSeconds(speech, speaker, text)),
+    speech,
+    radioSpeech: (library) => createRadioSpeech(RADIO_STATIONS, library),
   });
 }
 
@@ -107,6 +116,8 @@ export interface AudioSceneDeps {
   readonly driving: PlayerVehicleController | null;
   readonly combat: CombatHandle | null;
   readonly isWater: (x: number, z: number) => boolean;
+  /** Distance (m) from the player to a story character in the scene (Infinity: not there). */
+  readonly speakerDistance: ((speaker: string) => number) | null;
 }
 
 interface PassBy {
@@ -136,7 +147,8 @@ const cameraForward = new THREE.Vector3();
 /**
  * Wires the audio engine into the city: listener on the camera, engines and sirens from the
  * vehicles, ambience from the listener's surroundings, the car radio, every gameplay event that
- * makes a sound, the babble voices of the story cast, pause and settings, dev commands and probe.
+ * makes a sound, the story cast's rendered voices (phone, cabin, ducking), pause and settings, dev
+ * commands and probe.
  */
 export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneDeps): void {
   const { gfx, bus, scheduler, commands, probes, params, physics, input, clock, timeOfDay } = engine;
@@ -220,6 +232,14 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
     };
     parts.radio.onNowPlaying = (station, title, artist) =>
       radioHud.showStation(station, `"${title}" by ${artist}`);
+    // The story's voice packs (~2 MB, compressed) come down one after another in the background, so a
+    // mission's first line plays without waiting for the network. Benchmarks have no missions.
+    const library = parts.library;
+    if (library && !params.bench)
+      void (async () => {
+        for (const pack of library.catalog.packs.keys())
+          if (pack.startsWith('mission-')) await library.fetchPack(pack).catch(() => undefined);
+      })();
   };
   audio.onStarted = configure;
   const unlock = (): void => {
@@ -241,6 +261,8 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
   bus.on('game:pauseChanged', ({ paused: p }) => {
     paused = p;
     audio.parts?.mixer.setPaused(p);
+    if (p) audio.parts?.speech.pause();
+    else audio.parts?.speech.resume();
   });
 
   // ---- one-shot helpers ------------------------------------------------------------------------------
@@ -478,7 +500,23 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
   bus.on('menu:opened', () => ui('select'));
   bus.on('menu:closed', () => ui('back'));
 
-  // ---- dialogue: a babble voice per story character -------------------------------------------------
+  // ---- dialogue: the story cast's rendered voices ----------------------------------------------------
+  // A line plays its clip (decoded on demand from its mission's pack): over the phone when the
+  // speaker is not near the player, with cabin reflections when the player sits in a vehicle, with a
+  // touch of street reverb outdoors. A line without a clip falls back to the babble voice (counted
+  // as unvoiced: `npm run voices` renders it).
+  const TALK = AUDIO_TUNING.dialogue;
+  const playerSpeakers = new Set(STORY_CHARACTERS.filter((c) => c.look === null).map((c) => c.id));
+  const talk = {
+    serial: 0,
+    voiced: 0,
+    babble: 0,
+    unvoiced: 0,
+    source: '' as 'file' | 'babble' | '',
+    lastSpeaker: '',
+    delayMs: 0,
+  };
+  const warnedUnvoiced = new Set<string>();
   const voiceOf = (speaker: string): VoiceProfile => {
     let v = voices.get(speaker);
     if (!v) {
@@ -487,15 +525,76 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
     }
     return v;
   };
-  bus.on('dialogue:line', (e) => {
+  const babbleFallback = (speaker: string, text: string, seconds: number): void => {
     const parts = audio.parts;
-    if (!parts || !audio.running) return;
+    if (!parts) return;
+    talk.babble++;
+    talk.source = 'babble';
     parts.dialogue.speak(
-      babbleLine(e.text, voiceOf(e.speaker), Math.max(0.6, e.seconds - 0.3)),
-      e.speaker,
+      babbleLine(text, voiceOf(speaker), Math.max(0.6, seconds - 0.3)),
+      speaker,
       parts.ctx.currentTime + 0.05,
       0.9,
     );
+  };
+  /** Speaks a line; `phone` null: over the phone when the speaker is not near the player. */
+  const playLine = (speaker: string, text: string, seconds: number, phone: boolean | null): void => {
+    const parts = audio.parts;
+    if (!parts || !audio.running) return;
+    const serial = ++talk.serial;
+    talk.lastSpeaker = speaker;
+    parts.speech.stop();
+    parts.dialogue.stop();
+    const key = voiceKey(speaker, text);
+    const library = parts.library;
+    if (!library?.has(key)) {
+      talk.unvoiced++;
+      if (!warnedUnvoiced.has(key)) {
+        warnedUnvoiced.add(key);
+        console.warn(`[voice] no rendered clip for ${speaker}: "${text}" (npm run voices)`);
+      }
+      babbleFallback(speaker, text, seconds);
+      return;
+    }
+    const requested = parts.ctx.currentTime;
+    const speak = (buffer: AudioBuffer): void => {
+      if (serial !== talk.serial) return;
+      const remote =
+        phone ??
+        (!playerSpeakers.has(speaker) && (deps.speakerDistance?.(speaker) ?? 0) > TALK.phoneDistance);
+      const inside = driving?.driving === true;
+      talk.delayMs = Math.round((parts.ctx.currentTime - requested) * 1000);
+      talk.voiced++;
+      talk.source = 'file';
+      parts.speech.speak(buffer, speaker, {
+        at: parts.ctx.currentTime + 0.03,
+        gain: TALK.gain,
+        phone: remote,
+        cabin: inside ? (remote ? 0.5 : 1) : 0,
+        reverb: inside || remote ? 0 : 0.08,
+      });
+      if (paused) parts.speech.pause();
+    };
+    const ready = library.ready(key);
+    if (ready) speak(ready);
+    else
+      void library.load(key).then((buffer) => {
+        if (buffer) speak(buffer);
+        else if (serial === talk.serial) babbleFallback(speaker, text, seconds);
+      });
+  };
+  bus.on('dialogue:line', (e) => playLine(e.speaker, e.text, e.seconds, null));
+  bus.on('dialogue:stopped', () => {
+    talk.serial++;
+    audio.parts?.speech.stop();
+    audio.parts?.dialogue.stop();
+  });
+  // A mission's lines are decoded when it starts (its pack is usually fetched already).
+  bus.on('mission:started', ({ mission, job }) => {
+    const library = audio.parts?.library;
+    if (!library || job) return;
+    const pack = missionPack(mission);
+    for (const [key, clip] of library.catalog.clips) if (clip.pack === pack) void library.load(key);
   });
 
   // ---- radio ---------------------------------------------------------------------------------------
@@ -610,7 +709,9 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
         if (want && radioStation >= 0) radioHud.showStation(parts.radio.stationName, '');
         if (!want) radioHud.hideAll();
       }
-      parts.radio.duck(parts.dialogue.speaking ? 0.35 : 1);
+      const talking = parts.speech.speaking || parts.dialogue.speaking;
+      parts.radio.duck(talking ? TALK.radioMusic : 1, talking ? TALK.radioTalk : 1);
+      parts.mixer.setDialogueDuck(talking);
       audio.update(dt);
       radioHud.update(dt);
 
@@ -773,6 +874,26 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
     },
   });
   commands.register({
+    name: 'voice',
+    usage: 'voice [<speaker> [n] [phone]]',
+    help: "Rendered dialogue: status, or play a speaker's nth line (story ids, dj:<station>, announcer:<station>)",
+    run: (args) => {
+      const speaker = args[0];
+      if (speaker === undefined) return JSON.stringify(probeState().dialogue);
+      const script = fullVoiceScript();
+      const lines = script.filter((l) => l.speaker === speaker);
+      if (lines.length === 0)
+        throw new CommandError(
+          `No lines for "${speaker}". Speakers: ${[...new Set(script.map((l) => l.speaker))].join(', ')}`,
+        );
+      if (!audio.running) throw new CommandError(`Audio is ${audio.state} (click the game first).`);
+      const n = Math.round(numberArg(args, 1, 'n', 0));
+      const line = lines[((n % lines.length) + lines.length) % lines.length];
+      playLine(line.speaker, line.text, 6, args[2] === 'phone');
+      return `${line.speaker} ${n % lines.length}/${lines.length}: ${line.text}`;
+    },
+  });
+  commands.register({
     name: 'passby',
     usage: 'passby [speed m/s]',
     help: 'A police car with its siren on drives past 10 m in front of the camera (Doppler test)',
@@ -883,15 +1004,30 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
         segment: parts?.radio.segmentKind ?? 'off',
         song: parts?.radio.songInfo() ?? null,
         lines: parts?.radio.linesSpoken ?? 0,
+        voiced: parts?.radio.voicedLines ?? 0,
+        babble: parts?.radio.babbleLines ?? 0,
         notes: parts?.radio.scheduledNotes() ?? 0,
         hud: radioHud.lastStation,
         lastLine: radioHud.lastLine,
       },
       dialogue: {
-        lines: parts?.dialogue.lines ?? 0,
+        lines: talk.voiced + talk.babble,
+        voiced: talk.voiced,
+        unvoiced: talk.unvoiced,
+        source: talk.source,
+        speaking: parts ? parts.speech.speaking || parts.dialogue.speaking : false,
+        speaker: talk.lastSpeaker,
+        phone: parts?.speech.phone ?? false,
+        speechSeconds: Number((parts?.speech.seconds ?? 0).toFixed(2)),
         syllables: parts?.dialogue.syllables ?? 0,
-        speaking: parts?.dialogue.speaking ?? false,
-        speaker: parts?.dialogue.lastSpeaker ?? '',
+        delayMs: talk.delayMs,
+        ducked: parts?.mixer.dialogueDucked ?? false,
+        clips: parts?.library?.catalog.clips.size ?? 0,
+        packs: parts?.library?.packsRequested ?? 0,
+        fetchedKB: Math.round((parts?.library?.fetchedBytes ?? 0) / 1024),
+        decodes: parts?.library?.decodes ?? 0,
+        cached: parts?.library?.cachedClips ?? 0,
+        errors: parts?.library?.errors ?? [],
       },
       ambience: {
         traffic: Number(mix.traffic.toFixed(3)),

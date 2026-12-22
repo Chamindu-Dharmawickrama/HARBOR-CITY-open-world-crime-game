@@ -106,8 +106,10 @@ export interface GameEvents {
   'mission:retried': { mission: string; step: string };
   /** The player walked away from a failed mission. */
   'mission:abandoned': { mission: string };
-  /** A subtitle line started (speaker is a character id; the M9 babble voice listens). */
+  /** A subtitle line started (speaker is a character id; the dialogue voice speaks it). */
   'dialogue:line': { speaker: string; text: string; seconds: number };
+  /** The line on screen was cut short (mission failed, retried or reset): its voice stops. */
+  'dialogue:stopped': { speaker: string };
   /** The weather started turning into another kind (`seconds` of transition). */
   'weather:changed': { from: string; to: string; seconds: number };
   /** Lightning struck at (x, z), `distance` m from the listener. */

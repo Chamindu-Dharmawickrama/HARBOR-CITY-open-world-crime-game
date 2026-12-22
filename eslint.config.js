@@ -14,13 +14,16 @@ export default defineConfig(
   {
     ignores: [
       'dist/**',
-      'node_modules/**',
+      '**/node_modules/**',
       'test-results/**',
       'playwright-report/**',
       'bench-results/**',
       'coverage/**',
       // Editor-tool runtime files (gitignored by the tool itself), not project source.
       '.github/modernize/**',
+      // The voice renderer's clip cache and review page (generated).
+      'tools/voice-render/.cache/**',
+      'tools/voice-render/review/**',
     ],
   },
   js.configs.recommended,
@@ -96,6 +99,11 @@ export default defineConfig(
     // Automation scripts run in Node but pass callbacks to page.evaluate() that run in the browser.
     files: ['e2e/**/*.ts', 'scripts/**/*.mjs'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
+    // Offline asset tools (`npm run voices`): Node only.
+    files: ['tools/**/*.mjs'],
+    languageOptions: { globals: globals.node },
   },
   {
     files: ['**/*.{js,mjs,cjs}'],

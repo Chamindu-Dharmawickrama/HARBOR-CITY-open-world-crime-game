@@ -7,19 +7,30 @@ export const DIALOGUE = {
   perChar: 0.055,
   min: 2,
   max: 7,
+  /** A voiced line stays up this long after its clip ends (s). */
+  voiceTail: 0.35,
   /** Gap between two lines (s). */
   gap: 0.25,
 } as const;
 
-/** Seconds a subtitle stays up: reading time from its length unless the line sets its own. */
-export function lineDuration(line: LineDef): number {
+/** Length of a line's rendered voice (s), or undefined when it has none. */
+export type VoiceSeconds = (line: LineDef) => number | undefined;
+
+/**
+ * Seconds a subtitle stays up: the line's own setting, else long enough to read it and to hear
+ * all of its voice (a voice is never cut to fit the reading time).
+ */
+export function lineDuration(line: LineDef, voiceSeconds?: VoiceSeconds): number {
   if (line.seconds !== undefined) return Math.max(0.5, line.seconds);
-  return clamp(DIALOGUE.base + DIALOGUE.perChar * line.text.length, DIALOGUE.min, DIALOGUE.max);
+  const reading = clamp(DIALOGUE.base + DIALOGUE.perChar * line.text.length, DIALOGUE.min, DIALOGUE.max);
+  const voice = voiceSeconds?.(line);
+  return voice === undefined ? reading : Math.max(reading, voice + DIALOGUE.voiceTail);
 }
 
 /**
  * A queue of subtitle lines played one after another on the simulation clock. `current` is the
- * line on screen (null in the gaps and when idle); `onLine` hears each line as it starts.
+ * line on screen (null in the gaps and when idle); `onLine` hears each line as it starts and
+ * `onStop` a line that is cut short.
  */
 export class Dialogue {
   private readonly queue: LineDef[] = [];
@@ -29,6 +40,9 @@ export class Dialogue {
   /** Lines shown so far (tests / probes). */
   shown = 0;
   onLine: ((line: LineDef, seconds: number) => void) | null = null;
+  onStop: ((line: LineDef) => void) | null = null;
+
+  constructor(private readonly voiceSeconds?: VoiceSeconds) {}
 
   /** The line on screen, or null. */
   get current(): LineDef | null {
@@ -56,16 +70,20 @@ export class Dialogue {
 
   /** Ends the current line early (the next one follows after the usual gap). */
   skip(): void {
-    if (!this.line) return;
+    const line = this.line;
+    if (!line) return;
     this.line = null;
     this.gap = DIALOGUE.gap;
+    this.onStop?.(line);
   }
 
   clear(): void {
+    const line = this.line;
     this.queue.length = 0;
     this.line = null;
     this.timer = 0;
     this.gap = 0;
+    if (line) this.onStop?.(line);
   }
 
   step(dt: number): void {
@@ -87,7 +105,7 @@ export class Dialogue {
     const line = this.queue.shift();
     if (!line) return;
     this.line = line;
-    this.timer = lineDuration(line);
+    this.timer = lineDuration(line, this.voiceSeconds);
     this.shown++;
     this.onLine?.(line, this.timer);
   }

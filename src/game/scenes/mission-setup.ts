@@ -22,6 +22,7 @@ import type { CityModel } from '../../world/gen/city-layout';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
 import type { ActorDef } from '../../missions/mission-def';
 import type { Engine } from '../engine';
+import { lineVoiceSeconds, voiceCatalog } from '../voice/voice-assets';
 import type { CombatHandle } from './combat-setup';
 import type { EnemyHandle } from './enemy-setup';
 import type { PlayerHandle } from './player-setup';
@@ -203,7 +204,8 @@ export function setupMissions(
     scene: gfx.scene,
   });
   stage.setPlaces(places.values());
-  const runner = new MissionRunner(stage, bus);
+  // Subtitles stay up until a line's rendered voice has been heard out.
+  const runner = new MissionRunner(stage, bus, { voiceSeconds: lineVoiceSeconds(voiceCatalog()) });
   const board = new MissionBoard(MISSIONS, (id) => places.get(id), broken);
 
   let flow: Flow = 'free';

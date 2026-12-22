@@ -261,7 +261,9 @@ T4  police  missions  economy  ui
   deliver, kill, escort, follow, chase, survive, collect, evade, timed variants), triggers (area, timer, entity state,
   dialogue end, heat level), spawns, dialogue, checkpoints, fail conditions, rewards. Runner = step state machine with
   checkpoint restart. A content validator checks every referenced id.
-- **Dialogue:** subtitles with speaker names and length-based timing; formant-synth babble voice per character (M9).
+- **Dialogue:** subtitles with speaker names; spoken lines pre-rendered offline (Kokoro-82M → Ogg Opus, one voice per
+  character, `npm run voices`); a subtitle stays up for its reading time or its voice, whichever is longer. Formant
+  babble (M9) is the fallback for a line without a clip.
 - **Story:** Cass Moreno arrives on the ferry with nothing; works for Marla Voss (docks smuggler), then Teo Krane
   (downtown club owner and fixer). Ruth Halloran (crooked HCPD captain) and the Tidebreakers gang get in the way. Krane
   betrays Cass; it ends with an assault on Krane Tower.
@@ -317,7 +319,15 @@ T4  police  missions  economy  ui
   nightlife, rain, thunder.
 - **Radio:** **NEON 88.3** (synthwave), **DRIFTWOOD 94.1** (lo-fi jazz-hop), **DEEP HARBOR 102.7** (dub). Seeded song
   generator (key, scale, tempo, chord grammar, drum patterns, bass lines, motif-based melodies) on a lookahead
-  scheduler; DJ lines and invented ads as subtitles with babble voices; station position derived from the clock.
+  scheduler; DJ links, idents and invented ads spoken by pre-rendered voices with subtitles (a DJ link is its text
+  clips with the song title and "by <artist>" clips spliced in); station position derived from the clock.
+- **Speech:** the voice script (every mission line + the stations' talk) is rendered by `scripts/voices.mjs`: eSpeak NG
+  phonemes with a pronunciation lexicon (`content/speech-lexicon.ts`) → Kokoro-82M (voice casting in
+  `content/voice-cast.ts`, blends allowed) → silence trim, BS.1770 loudness to −20 LUFS, −1.5 dBFS peak ceiling →
+  Opus 32 kbps, concatenated into packs (one per mission, two per station; each clip a whole Ogg stream decoded on
+  demand). `--check` transcribes every clip with Whisper and flags a letter error rate over 12 %. In game: an LRU of
+  decoded clips, a dialogue chain (high-pass, presence lift, gentle compression), the telephone band for distant
+  speakers, a cabin early-reflection send in vehicles, and ducking of radio, ambience and vehicles while a line plays.
 
 ### UI and UX
 - **HUD (DOM, updated only on change):** health, armour, weapon/ammo, money, heat badges, clock, mission text,
@@ -445,7 +455,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Accept: screenshots for 4 times of day × 3 weather states; bench per preset, Medium within budget on the 780M.
 
 **M9 — Audio engine + radio**
-- Build: all of §3 Audio; babble voices on dialogue.
+- Build: all of §3 Audio; babble voices on dialogue (replaced by rendered speech after M12; babble is the fallback).
 - Accept: voice limiter holds; siren Doppler audible on a pass-by; music generator tests; Playwright confirms the
   AudioContext is running with no errors.
 
@@ -516,7 +526,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - The police bench (heat 5) still has 1–2 frames over 50 ms in its first seconds, as every unit spawns at once.
 - A new game starts with $500; fines and bills never take money below $0. Money comes from missions, pickups and what people drop.
 - A loaded game starts in free roam: a mission in progress is not saved (its checkpoint autosaves keep the position, the money and the story up to it).
-- Missions have no cutscene camera: dialogue plays as subtitles while you keep control, voiced by per-character formant babble (not words).
+- Missions have no cutscene camera: dialogue plays as subtitles while you keep control, spoken by pre-rendered synthetic voices. The voices are clear but recognisably synthetic and read every line in the same neutral-to-warm delivery (no shouting, fear or whispering); a line is one fixed clip, so repeats sound identical. A line added to a mission without running `npm run voices` falls back to babble (with a console warning) and fails the voice coverage test.
 - Mission places are resolved per city seed and checked on the default seed; on another seed a mission whose places cannot be found is not offered (the console reports which).
 - AI drivers in missions ignore traffic lights and never overtake: they brake for whatever is ahead, so they queue behind traffic waiting at a red light, and standing in front of an escorted vehicle stops it.
 - Mission vehicles and people near the edge of the physics ring (about 150 m away on Low, 210 m on Medium) pause until you come closer, and they appear only inside it; a car you chase or escort keeps driving as long as you keep up.
@@ -532,7 +542,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Wet-road reflections (High) are screen-space: what is off screen is not reflected, and reflections fade at the screen edges.
 - Ambient occlusion (Medium, High) is not masked behind transparent surfaces: glass, rain, smoke and headlight beams in front of a crease can look slightly darker.
 - Vehicle shadows come from the whole body with its windows, also when the glass is shattered.
-- Audio is synthesised at load, not streamed: about 185 sounds (~33 MB of buffers) are rendered before the city appears, which adds about a second to loading. Variety comes from up to four rendered variants per sound; footsteps have three per shoe type (trainers, hard soles) for each surface and gait, and also vary in pitch and level.
+- Sound effects are synthesised at load, not streamed: about 185 sounds (~33 MB of buffers) are rendered before the city appears, which adds about a second to loading. Speech is the exception: 5 MB of Opus packs, a mission's pack fetched after load and a station's when it is tuned in, clips decoded on first use (about 150 s of decoded speech kept). Variety comes from up to four rendered variants per sound; footsteps have three per shoe type (trainers, hard soles) for each surface and gait, and also vary in pitch and level.
 - Sound starts on the first click or key press (browser autoplay rules); until then the game is silent.
 - Only the nearest 5 running vehicles have their own engine voice; every other car feeds one non-directional traffic bed whose level follows their count and distance. Engines have no Doppler; sirens do (three siren voices, nearest first).
 - Occlusion is a single ray: one per gunshot or blast when it plays, and one per frame round-robin over the engine and siren voices. Rays test static world colliders, which exist only inside the physics ring (about 150 m on Low, 210 m on Medium); farther sounds get distance low-pass and delay but are never occluded. Sounds are occluded by buildings and terrain only, not by vehicles or props.
@@ -541,8 +551,8 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Collision sounds come in four materials (metal in three sizes, glass, concrete, flesh); there is no wood or plastic.
 - The radio plays only inside vehicles, the player's car; parked and traffic cars have no radio, and there are no radios in the world.
 - The radio clock is the simulation clock since the page loaded: within a session re-tuning picks the station up mid-song, but every load starts the rotation from the same point, and the station does not follow the time of day.
-- Radio music is synthesised live from oscillators, noise drums and a vinyl-crackle loop (no samples); songs are about 1.5–4 minutes. DJ lines and ads are babble with subtitles, not speech. Each station has a fixed pool of DJ lines and ads, so they repeat within an hour.
-- Dialogue, DJ and ad voices are non-positional (2D) on the voice bus; the radio ducks under mission dialogue.
+- Radio music is synthesised live from oscillators, noise drums and a vinyl-crackle loop (no samples); songs are about 1.5–4 minutes. DJ links, idents and ads are spoken by rendered voices; the song names in a link are separate clips joined with short pauses, so they sound read from a list rather than said in one breath. Each station has a fixed pool of DJ lines and ads, so they repeat within an hour.
+- Dialogue, DJ and ad voices are non-positional (2D) on the voice bus; a story character farther than 30 m (or not in the scene) is heard as a phone call. The radio, ambience and vehicles duck under mission dialogue.
 - The engine synth uses an AudioWorklet; a browser without one (or a worklet load failure) keeps every other sound and drops engines to the traffic bed.
 - On a software WebGL fallback (SwiftShader, no GPU) the Low preset draws about 5 frames a second at 720×405 and the simulation slows to about 0.4× real time (at most five fixed steps per frame); the end-to-end tests run this way.
 

@@ -7,6 +7,12 @@ export const MUFFLE = { frequency: 480, gain: 0.7 } as const;
 /** Buses that go quiet while the game is paused. */
 const WORLD_BUSES: ReadonlySet<AudioBusName> = new Set(['sfx', 'vehicles', 'voice', 'ambience']);
 
+/** Beds lowered while story dialogue plays (gain; ~−3.5 dB), so words sit on top of the city. */
+export const DIALOGUE_DUCK: Readonly<Partial<Record<AudioBusName, number>>> = {
+  ambience: 0.67,
+  vehicles: 0.7,
+};
+
 export interface ReverbWeights {
   street: number;
   tunnel: number;
@@ -44,6 +50,8 @@ export class Mixer {
   private masterVolume = 1;
   private masterMuted = false;
   private paused = false;
+  private readonly duckGains: Partial<Record<AudioBusName, GainNode>> = {};
+  private ducked = false;
   private meters: Record<AudioBusName, AnalyserNode> | null = null;
   private meterData: Float32Array<ArrayBuffer> | null = null;
 
@@ -107,7 +115,11 @@ export class Mixer {
           ? this.radio
           : this.ui;
       input[bus] = gain();
-      input[bus].connect(group);
+      if (DIALOGUE_DUCK[bus] !== undefined) {
+        const duck = gain();
+        input[bus].connect(duck).connect(group);
+        this.duckGains[bus] = duck;
+      } else input[bus].connect(group);
       send[bus] = gain();
       if (WORLD_BUSES.has(bus)) send[bus].connect(this.reverbIn);
       this.volumes.set(bus, 1);
@@ -175,6 +187,21 @@ export class Mixer {
     const t = this.ctx.currentTime;
     this.world.gain.setTargetAtTime(paused ? 0 : 1, t, 0.08);
     this.radio.gain.setTargetAtTime(paused ? 0.45 : 1, t, 0.08);
+  }
+
+  /** Story dialogue started or ended: the beds dip quickly and come back slowly. */
+  setDialogueDuck(on: boolean): void {
+    if (on === this.ducked) return;
+    this.ducked = on;
+    const t = this.ctx.currentTime;
+    for (const bus of AUDIO_BUSES) {
+      const g = this.duckGains[bus];
+      if (g) g.gain.setTargetAtTime(on ? (DIALOGUE_DUCK[bus] ?? 1) : 1, t, on ? 0.05 : 0.35);
+    }
+  }
+
+  get dialogueDucked(): boolean {
+    return this.ducked;
   }
 
   private get openFrequency(): number {

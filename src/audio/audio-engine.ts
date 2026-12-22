@@ -4,6 +4,7 @@ import { Mixer } from './mix/mixer';
 import type { DrumKitKind, DrumVoice } from './music/drum-kits';
 import { DRUM_VOICES } from './music/drum-kits';
 import { Radio, type RadioStationSetup } from './music/radio';
+import type { RadioSpeech } from './music/radio-speech';
 import { createInstrumentWaves } from './music/station-deck';
 import { SoundBank } from './sound-bank';
 import { renderSoundLibrary } from './sound-library';
@@ -11,6 +12,8 @@ import engineWorkletUrl from './synth/engine-processor.ts?worker&url';
 import type { UiSound } from './synth/ui-sounds';
 import type { GunshotRecipe } from './synth/weapon-sounds';
 import { BabbleVoice, createGlottalWave } from './voice/babble-voice';
+import { SpeechLibrary, type SpeechCatalog } from './voice/speech-library';
+import { SpeechVoice } from './voice/speech-voice';
 import { EngineVoiceBank } from './voices/engine-voices';
 import { SirenVoiceBank } from './voices/siren-voices';
 import { playRequest, VoicePool, type PlayRequest } from './voices/voice-pool';
@@ -27,6 +30,10 @@ export interface AudioEngineConfig {
   /** Gunshot recipe per weapon id. */
   readonly gunshots: Readonly<Record<string, GunshotRecipe>>;
   readonly stations: readonly RadioStationSetup[];
+  /** Rendered speech clips (null: every line is babble). */
+  readonly speech: SpeechCatalog | null;
+  /** The radio's speech for its talk, from the clip library (null: babble DJs). */
+  readonly radioSpeech: ((library: SpeechLibrary) => RadioSpeech) | null;
 }
 
 export type AudioState = 'locked' | 'starting' | AudioContextState | 'failed';
@@ -39,8 +46,11 @@ export interface AudioParts {
   readonly sirens: SirenVoiceBank;
   readonly ambience: AmbiencePlayer;
   readonly radio: Radio;
-  /** Story dialogue (2D, voice bus). */
+  /** Story dialogue: rendered clips (2D, voice bus) and the babble fallback for unrendered lines. */
+  readonly speech: SpeechVoice;
   readonly dialogue: BabbleVoice;
+  /** The rendered clips (null without a catalog). */
+  readonly library: SpeechLibrary | null;
 }
 
 /**
@@ -188,6 +198,7 @@ export class AudioEngine {
     const ambience = new AmbiencePlayer(mixer, ctx, this.bank, pool, new Rng(this.config.seed ^ 0xa3b1));
     const glottal = createGlottalWave(ctx);
     const noise = this.bank.get('noise');
+    const library = this.config.speech ? new SpeechLibrary(ctx, this.config.speech) : null;
     const radio = new Radio(
       ctx,
       mixer,
@@ -196,13 +207,15 @@ export class AudioEngine {
       (kind) => this.kit(kind),
       createInstrumentWaves(ctx),
       glottal,
+      library && this.config.radioSpeech ? this.config.radioSpeech(library) : null,
     );
     const dialogue = new BabbleVoice(ctx, mixer.input.voice, noise, glottal, 0.12);
+    const speech = new SpeechVoice(ctx, mixer.input.voice, mixer.send.voice);
     sirens.start();
     ambience.start();
     radio.start();
     dialogue.start();
-    return { ctx, mixer, pool, sirens, ambience, radio, dialogue };
+    return { ctx, mixer, pool, sirens, ambience, radio, speech, dialogue, library };
   }
 
   private kit(kind: DrumKitKind): Readonly<Record<DrumVoice, AudioBuffer>> {

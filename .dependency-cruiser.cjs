@@ -62,6 +62,13 @@ module.exports = {
       to: { path: '^src/content/' },
     },
     {
+      name: 'assets-consumers',
+      comment: 'Shipped files (src/assets: rendered voices) are loaded by the composition root only.',
+      severity: 'error',
+      from: { path: '^src/', pathNot: ['^src/(assets|game)/', '\\.test\\.ts$'] },
+      to: { path: '^src/assets/' },
+    },
+    {
       name: 'main-is-entry',
       comment: 'Nothing imports the entry point.',
       severity: 'error',
@@ -70,10 +77,10 @@ module.exports = {
     },
     {
       name: 'no-test-tooling-in-src',
-      comment: 'Game code must not import e2e or scripts.',
+      comment: 'Game code must not import e2e, scripts or the offline tools.',
       severity: 'error',
       from: { path: '^src/' },
-      to: { path: '^(e2e|scripts)/' },
+      to: { path: '^(e2e|scripts|tools)/' },
     },
     {
       name: 'not-to-unresolvable',
