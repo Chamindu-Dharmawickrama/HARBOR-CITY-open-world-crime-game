@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, drawnNow, probe, runCommand, screenshot, waitTicks } from './helpers';
 
 interface EndingProbe {
   shown: number;
@@ -74,6 +74,7 @@ test.describe('M12 polish', () => {
     const errors = await bootGame(page, BOOT);
     await settle(page);
     await waitTicks(page, 60);
+    await drawnNow(page);
     const graph = await probe<SceneGraphProbe>(page, 'sceneGraph');
     expect(graph.byType['SkinnedMesh'] ?? 0).toBeGreaterThan(0);
     // Every rig's root bone is hidden: the render and shadow passes skip the whole bone subtree.

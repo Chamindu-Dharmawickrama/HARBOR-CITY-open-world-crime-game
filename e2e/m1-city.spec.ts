@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { CITY } from '../src/content/city';
 import { generateCity, layoutHash } from '../src/world/gen/city-layout';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, drawnNow, probe, runCommand, screenshot, waitTicks } from './helpers';
 
 interface CityProbe {
   hash: string;
@@ -58,6 +58,7 @@ test.describe('M1 — streamed city', () => {
       const streaming = await probe<StreamingProbe>(page, 'streaming');
       expect(streaming.failed).toBe(0);
       expect(streaming.meshes).toBeGreaterThan(10);
+      await drawnNow(page);
       const stats = await probe<StatsProbe>(page, 'stats');
       expect(stats.drawCalls).toBeGreaterThan(5);
       expect(stats.triangles).toBeGreaterThan(5000);

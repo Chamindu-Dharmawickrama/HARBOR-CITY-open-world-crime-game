@@ -11,6 +11,8 @@ async function openTitle(page: Page): Promise<void> {
 }
 
 test('the first click opens full screen; the Screen setting switches and is remembered', async ({ page }) => {
+  // Normal play draws every frame, which is slow on a software renderer (the test API paces draws).
+  test.setTimeout(300_000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await openTitle(page);

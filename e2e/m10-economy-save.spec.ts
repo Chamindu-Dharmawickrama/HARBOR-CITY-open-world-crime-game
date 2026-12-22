@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, probe, runCommand, screenshot, waitProbe, waitTicks } from './helpers';
 
 interface ProgressProbe {
   x: number;
@@ -77,13 +77,6 @@ async function settle(page: Page): Promise<void> {
   await waitTicks(page, 15);
 }
 
-/** Holds a key over a few ticks (fixed systems latch presses per tick). */
-async function tap(page: Page, code: string): Promise<void> {
-  await page.evaluate((c) => window.__HARBOR__?.input.keyDown(c), code);
-  await page.waitForTimeout(150);
-  await page.evaluate((c) => window.__HARBOR__?.input.keyUp(c), code);
-}
-
 /** Resolves after `count` rendered frames (the game loop runs on requestAnimationFrame). */
 async function nextFrames(page: Page, count: number): Promise<void> {
   await page.evaluate(
@@ -99,6 +92,14 @@ async function nextFrames(page: Page, count: number): Promise<void> {
       }),
     count,
   );
+}
+
+/** Holds a key over a few rendered frames (menus read input per frame, also while the game is paused). */
+async function tap(page: Page, code: string): Promise<void> {
+  await page.evaluate((c) => window.__HARBOR__?.input.keyDown(c), code);
+  await page.waitForTimeout(100);
+  await nextFrames(page, 3);
+  await page.evaluate((c) => window.__HARBOR__?.input.keyUp(c), code);
 }
 
 /**
@@ -169,10 +170,11 @@ test.describe('M10 HUD, menus, map, economy, saves', () => {
     });
     await expect(page.getByTestId('save-slots')).toContainText('Game saved.');
     await expect(page.getByTestId('save-slots')).toContainText('Meridian safehouse');
+    // The menu still pauses the game: exactly the state that was saved.
+    shopped = await probe<ProgressProbe>(page, 'progress');
     await page.getByTestId('safehouse-back').click();
     await page.getByTestId('safehouse-leave').click();
     await expect(page.getByTestId('safehouse-menu')).toBeHidden();
-    shopped = await probe<ProgressProbe>(page, 'progress');
 
     // Change everything, so the load has something to put back.
     await command(page, 'money 3');
@@ -192,6 +194,7 @@ test.describe('M10 HUD, menus, map, economy, saves', () => {
     await screenshot(page, 'M10', 'load-slots');
     await page.getByTestId('load-slot1').click();
     await expect(page.getByTestId('title-menu')).toBeHidden();
+    await waitProbe<SavesProbe>(page, 'saves', (s) => s.loads === 1 && !s.busy, 30);
     await settle(page);
 
     const loaded = await probe<ProgressProbe>(page, 'progress');
@@ -245,7 +248,10 @@ test.describe('M10 HUD, menus, map, economy, saves', () => {
     await expect(page.getByTestId('map-screen')).toBeVisible();
     const view0 = (await probe<{ view: { x: number } }>(page, 'map')).view.x;
     await page.evaluate(() => window.__HARBOR__?.input.keyDown('KeyD'));
-    await page.waitForTimeout(500);
+    await page.waitForFunction(
+      (x) => ((window.__HARBOR__?.probe('map') as { view: { x: number } } | undefined)?.view.x ?? x) > x,
+      view0,
+    );
     await page.evaluate(() => window.__HARBOR__?.input.keyUp('KeyD'));
     expect((await probe<{ view: { x: number } }>(page, 'map')).view.x).toBeGreaterThan(view0);
     await screenshot(page, 'M10', 'map');
@@ -322,7 +328,7 @@ test.describe('M10 HUD, menus, map, economy, saves', () => {
     menu = await probe<MenuProbe>(page, 'menu');
     expect(menu.wheel.timeScale).toBeCloseTo(0.25, 5);
     await page.evaluate(() => window.__HARBOR__?.input.padAxis(2, 1));
-    await page.waitForTimeout(250);
+    await nextFrames(page, 4);
     menu = await probe<MenuProbe>(page, 'menu');
     const n = menu.wheel.entries.length;
     const expected = menu.wheel.entries[Math.round(n / 4) % n];

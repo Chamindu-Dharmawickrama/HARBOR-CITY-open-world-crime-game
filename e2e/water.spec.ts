@@ -73,20 +73,35 @@ test.describe('Water — sinking cars, drowning, under the surface', () => {
     expect(floating.player.dead).toBe(false);
     await screenshot(page, 'Water', 'floating');
 
-    // The cabin goes under with the driver still inside: the breath runs out in the seat.
+    // The cabin goes under with the driver still inside: the breath runs out in the seat. Both
+    // moments are noted inside the page: the screenshot between them can take longer than the breath.
+    await page.evaluate(() => {
+      const w = window as unknown as { __drowning: { under: number; died: number } };
+      w.__drowning = { under: -1, died: -1 };
+      const watch = (): void => {
+        const player = (window.__HARBOR__?.probe('water') as WaterProbe | undefined)?.player;
+        const tick = window.__HARBOR__?.tick() ?? 0;
+        if (w.__drowning.under < 0 && player?.seatSubmerged) w.__drowning.under = tick;
+        if (player?.dead) w.__drowning.died = tick;
+        else requestAnimationFrame(watch);
+      };
+      watch();
+    });
     await page.waitForFunction(
       () => (window.__HARBOR__?.probe('water') as WaterProbe | undefined)?.player.seatSubmerged === true,
       undefined,
       { timeout: 120_000 },
     );
-    const under = await page.evaluate(() => window.__HARBOR__?.tick() ?? 0);
     await screenshot(page, 'Water', 'cabin-under');
     await page.waitForFunction(
       () => (window.__HARBOR__?.probe('water') as WaterProbe | undefined)?.player.dead === true,
       undefined,
       { timeout: 60_000 },
     );
-    const died = await page.evaluate(() => window.__HARBOR__?.tick() ?? 0);
+    const { under, died } = await page.evaluate(
+      () => (window as unknown as { __drowning: { under: number; died: number } }).__drowning,
+    );
+    expect(under).toBeGreaterThan(0);
     const dead = await probe<WaterProbe>(page, 'water');
     expect(dead.player.cause).toBe('drowned');
     expect(dead.player.seated).toBe(true);

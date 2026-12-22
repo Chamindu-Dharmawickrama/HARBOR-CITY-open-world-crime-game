@@ -100,8 +100,11 @@ test.describe('M2 — player on foot', () => {
     await settled(page);
     const { player: start } = await course(page, 'start');
     await page.evaluate(() => window.__HARBOR__?.input.keyDown('ShiftLeft'));
-    await hold(page, ['KeyW'], 60);
+    await page.evaluate(() => window.__HARBOR__?.input.keyDown('KeyW'));
+    await waitTicks(page, 60);
+    // Measured with the keys still held: the player slows down within a few steps of letting go.
     const sprinting = await probe<PlayerProbe>(page, 'player');
+    await page.evaluate(() => window.__HARBOR__?.input.keyUp('KeyW'));
     await page.evaluate(() => window.__HARBOR__?.input.keyUp('ShiftLeft'));
     expect(sprinting.speed).toBeGreaterThan(5.5);
     expect(Math.hypot(sprinting.x - start.x, sprinting.z - start.z)).toBeGreaterThan(4);

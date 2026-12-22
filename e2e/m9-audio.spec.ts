@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, probe, runCommand, screenshot, waitProbe, waitTicks } from './helpers';
 
 interface AudioProbe {
   state: string;
@@ -88,6 +88,30 @@ async function key(page: Page, code: string, down: boolean): Promise<void> {
   );
 }
 
+/**
+ * Seconds of animation played since the call: characters move by frame time, of which the game loop
+ * counts at most 0.25 s per frame, so a long frame takes more wall-clock time than that. Read together
+ * with the audio probe (one frame: no round trip between the two).
+ */
+async function animationClock(page: Page): Promise<() => Promise<{ seconds: number; audio: AudioProbe }>> {
+  const handle = await page.evaluateHandle(() => {
+    const clock = { seconds: 0 };
+    let last = performance.now();
+    const frame = (now: number): void => {
+      clock.seconds += Math.min(Math.max(0, now - last) / 1000, 0.25);
+      last = now;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    return clock;
+  });
+  return () =>
+    handle.evaluate((c) => ({
+      seconds: c.seconds,
+      audio: window.__HARBOR__?.probe('audio') as AudioProbe,
+    }));
+}
+
 test.describe('M9 — audio and radio', () => {
   test('the first click starts the AudioContext with every part running and no errors', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
@@ -173,7 +197,13 @@ test.describe('M9 — audio and radio', () => {
     await clickToStart(page);
     await command(page, 'passby 30');
     await audio(page, (a) => a.sirens.length > 0, 30_000);
-    const done = await audio(page, (a) => a.passby !== null && !a.passby.running, 90_000);
+    // 320 m at 30 m/s: 11 s of simulation.
+    const done = await waitProbe<AudioProbe>(
+      page,
+      'audio',
+      (a) => a.passby !== null && !a.passby.running,
+      30,
+    );
     const pb = done.passby;
     expect(pb).not.toBeNull();
     if (!pb) return;
@@ -232,27 +262,29 @@ test.describe('M9 — audio and radio', () => {
     const keys = async (codes: string[], down: boolean): Promise<void> => {
       for (const c of codes) await key(page, c, down);
     };
+    const clock = await animationClock(page);
     const stride = async (
       codes: string[],
       ticks: number,
     ): Promise<{ steps: number; cycles: number; rate: number; speed: number; last: string }> => {
       await keys(codes, true);
       await waitTicks(page, 40); // up to speed
-      const before = await probe<AudioProbe>(page, 'audio');
-      const t0 = await page.evaluate(() => performance.now());
+      const from = await clock();
+      const before = from.audio;
       let speed = 0;
       for (let i = 0; i < ticks / 30; i++) {
         await waitTicks(page, 30);
         speed += (await probe<PlayerProbe>(page, 'player')).speed / (ticks / 30);
       }
-      const a = await probe<AudioProbe>(page, 'audio');
-      const seconds = ((await page.evaluate(() => performance.now())) - t0) / 1000;
+      const to = await clock();
+      const a = to.audio;
+      const seconds = to.seconds - from.seconds;
       await keys(codes, false);
       const steps = a.footsteps - before.footsteps;
       return {
         steps,
         cycles: a.stepCycles - before.stepCycles,
-        rate: steps / seconds,
+        rate: (2 * (a.stepCycles - before.stepCycles)) / seconds,
         speed,
         last: a.lastStep ?? '',
       };

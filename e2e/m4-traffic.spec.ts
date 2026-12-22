@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, probe, runCommand, screenshot, waitProbe, waitTicks } from './helpers';
 
 interface TrafficProbe {
   count: number;
@@ -146,11 +146,7 @@ test.describe('M4 — traffic and pedestrians', () => {
       await waitTicks(page, 2);
       await page.evaluate(() => window.__HARBOR__?.input.keyUp('KeyF'));
       try {
-        await page.waitForFunction(
-          () => (window.__HARBOR__?.probe('vehicle') as { phase: string }).phase === 'driving',
-          undefined,
-          { timeout: 15_000 },
-        );
+        await waitProbe<{ phase: string }>(page, 'vehicle', (v) => v.phase === 'driving', 15);
         driving = true;
       } catch {
         // The car drove off before we reached the door; try another one.
@@ -159,11 +155,7 @@ test.describe('M4 — traffic and pedestrians', () => {
     expect(driving).toBe(true);
     // Reverse works in a car taken from traffic.
     await page.evaluate(() => window.__HARBOR__?.input.keyDown('KeyS'));
-    await page.waitForFunction(
-      () => ((window.__HARBOR__?.probe('vehicle') as { speedKmh: number }).speedKmh ?? 0) < -3,
-      undefined,
-      { timeout: 30_000 },
-    );
+    await waitProbe<{ speedKmh: number }>(page, 'vehicle', (v) => (v.speedKmh ?? 0) < -3, 30);
     await page.evaluate(() => window.__HARBOR__?.input.keyUp('KeyS'));
     await screenshot(page, 'M4', 'carjack-traffic');
     expect(errors).toEqual([]);
@@ -184,7 +176,8 @@ test.describe('M4 — traffic and pedestrians', () => {
     expect(eveningCars.target).toBeLessThanOrEqual(eveningCars.cap);
     // The populations follow the targets and never exceed the caps.
     await command(page, 'time 03:00 0');
-    await until<PedsProbe>(page, 'peds', (v) => v.count <= v.target + 2, 45);
+    // People in view are never removed: the crowd thins out as they walk off, which takes a while.
+    await until<PedsProbe>(page, 'peds', (v) => v.count <= v.target + 2, 150);
     for (let i = 0; i < 5; i++) {
       await waitTicks(page, 60);
       const p = await probe<PedsProbe>(page, 'peds');

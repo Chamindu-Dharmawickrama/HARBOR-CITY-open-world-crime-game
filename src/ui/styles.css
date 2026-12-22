@@ -293,6 +293,11 @@ body {
   backdrop-filter: blur(3px);
 }
 
+/* No GPU: the blur is redone on the CPU for every frame and makes the menus crawl. */
+.hc-software .hc-menu {
+  backdrop-filter: none;
+}
+
 .hc-menu[hidden] {
   display: none;
 }

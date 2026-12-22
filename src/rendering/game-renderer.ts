@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DrawPacer, isSoftwareRenderer } from './draw-pacer';
 import { installHeightFog } from './environment/height-fog';
 import { PostPipeline } from './post/post-pipeline';
 import { assignShadowDepthMaterials } from './shadow-depth';
@@ -70,6 +71,14 @@ export class GameRenderer {
   private depthSweep = 0;
   private readonly warmUps: ShaderWarmUp[] = [];
   private probeTarget: THREE.WebGLRenderTarget | null = null;
+  /** Set by `paceDraws`: only some frames are drawn. */
+  private pacer: DrawPacer | null = null;
+  private drawFence: WebGLSync | null = null;
+  /** Seconds since the last drawn frame, and how many frames were drawn. */
+  private undrawn = 0;
+  private drawn = 0;
+  /** Counters of the last drawn frame (three resets its own every frame). */
+  private readonly lastDraw = { calls: 0, triangles: 0, lines: 0 };
   readonly post: PostPipeline;
 
   constructor(
@@ -101,6 +110,11 @@ export class GameRenderer {
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, quality.drawDistance);
     this.gpuName = detectGpuName(this.renderer.getContext());
     this.post = new PostPipeline(this.renderer, this.scene, this.camera, quality);
+  }
+
+  /** WebGL runs on the CPU (no usable GPU): the page is composited there too. */
+  get software(): boolean {
+    return isSoftwareRenderer(this.gpuName);
   }
 
   get settings(): QualitySettings {
@@ -185,27 +199,82 @@ export class GameRenderer {
         culled.push(o);
       }
     });
-    this.render(0);
+    this.draw(0);
     for (const o of culled) o.frustumCulled = true;
     for (const u of undo) u();
   }
 
-  render(dt?: number): void {
-    this.depthSweep -= dt ?? 1 / 60;
+  /**
+   * Automated tests on a software renderer: draw only as many frames as leave the simulation most of
+   * the CPU (see `DrawPacer`). Everything else runs every frame. Does nothing on a real GPU.
+   */
+  paceDraws(): void {
+    if (this.software) this.pacer ??= new DrawPacer();
+  }
+
+  /** Frames drawn so far (with paced draws, fewer than the frames that ran). */
+  get framesDrawn(): number {
+    return this.drawn;
+  }
+
+  /** Paced draws: draw the next frame without the usual pause (a test wants to see it). */
+  requestDraw(): void {
+    this.pacer?.request();
+  }
+
+  /** Draws the frame (with paced draws: if it is due). */
+  render(dt = 1 / 60): void {
+    this.undrawn += dt;
+    if (this.pacer && !this.drawDue(this.pacer)) {
+      // Drawing would have brought the world matrices up to date; gameplay reads some of them.
+      this.scene.updateMatrixWorld();
+      this.camera.updateMatrixWorld();
+      return;
+    }
+    this.draw(this.undrawn);
+    this.undrawn = 0;
+  }
+
+  private drawDue(pacer: DrawPacer): boolean {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const now = performance.now();
+    if (this.drawFence && gl.getSyncParameter(this.drawFence, gl.SYNC_STATUS) === gl.SIGNALED) {
+      gl.deleteSync(this.drawFence);
+      this.drawFence = null;
+      pacer.finished(now);
+    }
+    if (!pacer.shouldDraw(now)) return false;
+    pacer.started(now);
+    return true;
+  }
+
+  private draw(dt: number): void {
+    this.depthSweep -= dt;
     if (this.depthSweep <= 0) {
       this.depthSweep = 0.5;
       assignShadowDepthMaterials(this.scene);
     }
     // Consumed by the first scene render that has shadow-casting lights (the post RenderPass).
     this.renderer.shadowMap.needsUpdate = true;
-    this.post.render(dt ?? 1 / 60);
+    this.post.render(dt);
+    this.drawn++;
+    const { calls, triangles, lines } = this.renderer.info.render;
+    this.lastDraw.calls = calls;
+    this.lastDraw.triangles = triangles;
+    this.lastDraw.lines = lines;
+    if (this.pacer) {
+      const gl = this.renderer.getContext() as WebGL2RenderingContext;
+      if (this.drawFence) gl.deleteSync(this.drawFence);
+      this.drawFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+    }
   }
 
   stats(out: RenderStats): RenderStats {
     const info = this.renderer.info;
-    out.drawCalls = info.render.calls;
-    out.triangles = info.render.triangles;
-    out.lines = info.render.lines;
+    out.drawCalls = this.lastDraw.calls;
+    out.triangles = this.lastDraw.triangles;
+    out.lines = this.lastDraw.lines;
     out.geometries = info.memory.geometries;
     out.textures = info.memory.textures;
     out.programs = info.programs?.length ?? 0;

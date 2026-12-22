@@ -18,6 +18,10 @@ export interface HarborTestApi {
   probe(name: string): unknown;
   probes(): string[];
   canvasProbe(): ColorProbe;
+  /** Frames drawn so far: on a software renderer the tests draw only some frames. */
+  framesDrawn(): number;
+  /** Draws the next frame without waiting for its turn. */
+  requestDraw(): void;
   readonly input: {
     keyDown(code: string): void;
     keyUp(code: string): void;
@@ -42,6 +46,8 @@ export interface TestApiDeps {
   probes: ProbeRegistry;
   virtualInput: VirtualInputDevice;
   canvasProbe: () => ColorProbe;
+  framesDrawn: () => number;
+  requestDraw: () => void;
 }
 
 export function installTestApi(deps: TestApiDeps): HarborTestApi {
@@ -56,6 +62,8 @@ export function installTestApi(deps: TestApiDeps): HarborTestApi {
     probe: (name) => deps.probes.read(name),
     probes: () => deps.probes.names(),
     canvasProbe: deps.canvasProbe,
+    framesDrawn: deps.framesDrawn,
+    requestDraw: deps.requestDraw,
     input: {
       keyDown: (code) => v.keyDown(code),
       keyUp: (code) => v.keyUp(code),

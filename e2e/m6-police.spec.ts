@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, probe, runCommand, screenshot, waitProbe, waitTicks } from './helpers';
 
 interface PoliceProbe {
   level: number;
@@ -101,25 +101,9 @@ async function mouse(page: Page, button: number, down: boolean): Promise<void> {
   );
 }
 
-/** Waits until the police probe satisfies `check` (serialised into the page, so it must be self-contained). */
-async function police(
-  page: Page,
-  check: (p: PoliceProbe) => boolean,
-  timeout = 60_000,
-): Promise<PoliceProbe> {
-  const expression = `(${check.toString()})(window.__HARBOR__.probe('police'))`;
-  await page.waitForFunction(expression, undefined, { timeout }).catch(async (error: unknown) => {
-    const last = await probe<PoliceProbe>(page, 'police');
-    const summary = {
-      level: last.level,
-      seen: last.seen,
-      units: last.units,
-      heli: last.heli,
-      arrest: last.arrest,
-    };
-    throw new Error(`police: ${check.toString()} not reached: ${JSON.stringify(summary)} (${String(error)})`);
-  });
-  return probe<PoliceProbe>(page, 'police');
+/** Waits (simulated seconds) until the police probe satisfies `check` (it runs in the page: self-contained). */
+function police(page: Page, check: (p: PoliceProbe) => boolean, simSeconds = 60): Promise<PoliceProbe> {
+  return waitProbe(page, 'police', check, simSeconds);
 }
 
 /** Fires the pistol into the air, 90° away from where the player faced (until a shot goes off). */
@@ -140,31 +124,87 @@ async function shootIntoTheAir(page: Page): Promise<void> {
   expect((await probe<{ stats: { shots: number } }>(page, 'combat')).stats.shots).toBeGreaterThan(before);
 }
 
-/** Keeps the vehicle creeping forward (or back) at walking pace until `done` (a probe check). */
-async function creep(
-  page: Page,
-  reverse: boolean,
-  done: () => Promise<boolean>,
-  seconds: number,
-): Promise<void> {
-  const pedal = reverse ? 'KeyS' : 'KeyW';
-  const start = Date.now();
-  let pressed = false;
-  while (Date.now() - start < seconds * 1000) {
-    if (await done()) break;
-    const v = await probe<VehicleProbe>(page, 'vehicle');
-    const fast = Math.abs(v.speedKmh) > (reverse ? 9 : 12);
-    if (fast === pressed) {
-      pressed = !fast;
-      await key(page, pedal, pressed);
-    }
-    await waitTicks(page, 4);
-  }
-  await key(page, pedal, false);
-  // Stop where it is (handbrake).
-  await key(page, 'Space', true);
-  await waitTicks(page, 40);
-  await key(page, 'Space', false);
+/**
+ * Kills witness `id` in the frame its call to the police starts and returns what kind of witness it
+ * was ('none' if nobody called within 20 simulated seconds). Started before the crime and run in the
+ * page: a call takes a few seconds, which slow round trips from the test could miss.
+ */
+function stopNextCall(page: Page, id: string): Promise<string> {
+  return page.evaluate(
+    (witness) =>
+      new Promise<string>((resolve) => {
+        const api = window.__HARBOR__;
+        if (!api) throw new Error('test API missing');
+        const end = api.tick() + 20 * 60;
+        const poll = (): void => {
+          const [call] = (api.probe('police') as PoliceProbe).witnesses.pending;
+          if (call) {
+            api.run(`hurt 400 ${witness}`);
+            resolve(call.kind);
+          } else if (api.tick() > end) resolve('none');
+          else requestAnimationFrame(poll);
+        };
+        poll();
+      }),
+    id,
+  );
+}
+
+interface Creep {
+  /** The place driven toward (stop `within` this many metres) or backed away from (until `beyond`). */
+  x: number;
+  z: number;
+  within?: number;
+  beyond?: number;
+  /** The police keep spotting the player all the way. */
+  watched: boolean;
+}
+
+/**
+ * Creeps the vehicle forward (or back) at walking pace, stops it on the handbrake and returns the
+ * police messages shown on the way. It drives in the page, frame by frame: a sighting lasts under a
+ * second and a message a few, less than a slow machine needs for one round trip from the test.
+ */
+function creep(page: Page, drive: Creep): Promise<string[]> {
+  return page.evaluate(
+    ({ x, z, within, beyond, watched }) =>
+      new Promise<string[]>((resolve) => {
+        const api = window.__HARBOR__;
+        if (!api) throw new Error('test API missing');
+        const pedal = beyond === undefined ? 'KeyW' : 'KeyS';
+        const topSpeed = beyond === undefined ? 12 : 9;
+        const end = api.tick() + 20 * 60;
+        const messages = new Set<string>();
+        let pressed = false;
+        let stopped = 0;
+        const frame = (): void => {
+          if (watched) api.run('heat 2');
+          messages.add((api.probe('police') as PoliceProbe).message);
+          const v = api.probe('vehicle') as VehicleProbe;
+          const d = Math.hypot(v.x - x, v.z - z);
+          if (stopped === 0) {
+            const there = (within !== undefined && d < within) || (beyond !== undefined && d > beyond);
+            const press = !there && api.tick() < end && Math.abs(v.speedKmh) <= topSpeed;
+            if (press !== pressed) {
+              pressed = press;
+              if (press) api.input.keyDown(pedal);
+              else api.input.keyUp(pedal);
+            }
+            if (there || api.tick() >= end) {
+              api.input.keyDown('Space');
+              stopped = api.tick() + 40;
+            }
+          } else if (api.tick() >= stopped) {
+            api.input.keyUp('Space');
+            resolve([...messages]);
+            return;
+          }
+          requestAnimationFrame(frame);
+        };
+        frame();
+      }),
+    drive,
+  );
 }
 
 test.describe('M6 — heat and police', () => {
@@ -188,20 +228,20 @@ test.describe('M6 — heat and police', () => {
     const first = (await command(page, 'dummy 1 10')).match(/\d+/)?.[0] ?? '';
     await waitTicks(page, 20);
     await waitTicks(page, 100);
+    const interrupted = stopNextCall(page, first);
     await shootIntoTheAir(page);
-    p = await police(page, (p) => p.witnesses.pending.length > 0, 10_000);
-    expect(p.witnesses.pending[0]?.kind).toBe('civilian');
-    await command(page, `hurt 400 ${first}`);
-    await police(page, (p) => p.witnesses.totals.stopped > 0, 10_000);
+    expect(await interrupted).toBe('civilian');
+    await police(page, (p) => p.witnesses.totals.stopped > 0, 10);
     await waitTicks(page, 600);
     p = await probe<PoliceProbe>(page, 'police');
     expect(p.level).toBe(0);
     // A second witness, left alone, gets through: heat.
     await command(page, 'dummy 1 10');
     await waitTicks(page, 100);
+    const calls = p.witnesses.totals.calls;
     await shootIntoTheAir(page);
-    await police(page, (p) => p.witnesses.pending.length > 0, 10_000);
-    p = await police(page, (p) => p.level >= 1, 20_000);
+    p = await police(page, (p) => p.level >= 1, 20);
+    expect(p.witnesses.totals.calls).toBeGreaterThan(calls);
     expect(p.witnesses.totals.reports).toBeGreaterThan(0);
     expect(p.seen).toBe(false);
     await screenshot(page, 'M6', 'witness-reported');
@@ -216,7 +256,7 @@ test.describe('M6 — heat and police', () => {
     await command(page, 'god on');
     await command(page, 'time 22:00 0');
     await command(page, 'heat 1');
-    let p = await police(page, (p) => p.units.cruisers >= 1 && p.units.officers >= 1, 90_000);
+    let p = await police(page, (p) => p.units.cruisers >= 1 && p.units.officers >= 1, 90);
     expect(p.response.engagement).toBe('arrest');
     await command(page, 'heat 2');
     p = await police(page, (p) => p.level === 2 && p.response.pursuit);
@@ -226,16 +266,16 @@ test.describe('M6 — heat and police', () => {
     expect(p.response.roadblocks).toBeGreaterThan(0);
     expect(p.response.spikes).toBe(true);
     await command(page, 'heat 4');
-    await police(page, (p) => p.units.swat >= 1 && p.units.helicopters >= 1, 90_000);
+    await police(page, (p) => p.units.swat >= 1 && p.units.helicopters >= 1, 90);
     // The helicopter arrives and its beam settles on the player.
-    p = await police(page, (p) => p.heli !== null && p.heli.sees && p.heli.beamToPlayer < 5, 90_000);
+    p = await police(page, (p) => p.heli !== null && p.heli.sees && p.heli.beamToPlayer < 5, 90);
     expect(p.heli?.tracking).toBe(true);
     await screenshot(page, 'M6', 'helicopter-searchlight');
     await command(page, 'heat 5');
-    p = await police(page, (p) => p.units.helicopters >= 2, 90_000);
+    p = await police(page, (p) => p.units.helicopters >= 2, 90);
     expect(p.response.sniper).toBe(true);
     await command(page, 'heat 6');
-    await police(page, (p) => p.units.armored >= 1, 90_000);
+    await police(page, (p) => p.units.armored >= 1, 90);
     await screenshot(page, 'M6', 'level-6');
     expect(errors).toEqual([]);
   });
@@ -247,11 +287,7 @@ test.describe('M6 — heat and police', () => {
     await command(page, 'peds off');
     await command(page, 'police hold on');
     await command(page, 'spawncar meridian enter');
-    await page.waitForFunction(
-      () => (window.__HARBOR__?.probe('vehicle') as { phase: string }).phase === 'driving',
-      undefined,
-      { timeout: 30_000 },
-    );
+    await waitProbe<VehicleProbe>(page, 'vehicle', (v) => v.phase === 'driving', 30);
     await waitTicks(page, 30);
     const out = await command(page, 'roadblock 55');
     expect(out).toContain('strip yes');
@@ -261,11 +297,7 @@ test.describe('M6 — heat and police', () => {
     expect(p.units.strips).toBe(1);
     await screenshot(page, 'M6', 'roadblock');
     await key(page, 'KeyW', true);
-    await page.waitForFunction(
-      () => ((window.__HARBOR__?.probe('vehicle') as { flats: number }).flats ?? 0) >= 2,
-      undefined,
-      { timeout: 40_000 },
-    );
+    await waitProbe<VehicleProbe>(page, 'vehicle', (v) => (v.flats ?? 0) >= 2, 40);
     await key(page, 'KeyW', false);
     await key(page, 'Space', true);
     await waitTicks(page, 60);
@@ -289,17 +321,13 @@ test.describe('M6 — heat and police', () => {
     const before = await probe<PoliceProbe>(page, 'police');
     await command(page, 'heat 1');
     // Officers close in under arrest orders; the player does not move.
-    await page.waitForFunction(
-      () => (window.__HARBOR__?.probe('status') as { text: string }).text === 'CUFFED',
-      undefined,
-      { timeout: 150_000 },
-    );
+    await waitProbe<{ text: string }>(page, 'status', (s) => s.text === 'CUFFED', 150);
     await screenshot(page, 'M6', 'cuffed');
     let p = await probe<PoliceProbe>(page, 'police');
     expect(p.cuffed).toBe(true);
     expect(p.level).toBe(0);
     // Released at a station: fined, weapons confiscated.
-    p = await police(page, (p) => !p.cuffed, 20_000);
+    p = await police(page, (p) => !p.cuffed, 20);
     await settle(page);
     expect(p.money).toBe(before.money - 150);
     const combat = await probe<{ owned: string[] }>(page, 'combat');
@@ -319,14 +347,7 @@ test.describe('M6 — heat and police', () => {
     await command(page, 'armor 60');
     const before = await probe<PoliceProbe>(page, 'police');
     await command(page, 'kill');
-    await page.waitForFunction(
-      () => {
-        const p = window.__HARBOR__?.probe('player') as { dead: boolean; deaths: number; placing: boolean };
-        return p.deaths === 1 && !p.dead && !p.placing;
-      },
-      undefined,
-      { timeout: 30_000 },
-    );
+    await waitProbe<PlayerProbe>(page, 'player', (p) => p.deaths === 1 && !p.dead && !p.placing, 30);
     await settle(page);
     const me = await probe<PlayerProbe>(page, 'player');
     expect(me.health).toBe(100);
@@ -355,10 +376,10 @@ test.describe('M6 — heat and police', () => {
     expect(away).toBeDefined();
     await command(page, `tpplayer ${away?.x.toFixed(1)} ${away?.z.toFixed(1)}`);
     await settle(page);
-    let p = await police(page, (p) => p.evading || p.level < 2, 10_000);
+    let p = await police(page, (p) => p.evading || p.level < 2, 10);
     expect(p.seen).toBe(false);
-    await police(page, (p) => p.level === 1, 30_000);
-    p = await police(page, (p) => p.level === 0, 30_000);
+    await police(page, (p) => p.level === 1, 30);
+    p = await police(page, (p) => p.level === 0, 30);
     expect(p.heat).toBe(0);
     expect(errors).toEqual([]);
   });
@@ -383,52 +404,28 @@ test.describe('M6 — heat and police', () => {
     await command(page, `tpplayer ${sx.toFixed(1)} ${sz.toFixed(1)}`);
     await settle(page);
     await command(page, 'spawncar meridian enter');
-    await page.waitForFunction(
-      () => (window.__HARBOR__?.probe('vehicle') as { phase: string }).phase === 'driving',
-      undefined,
-      { timeout: 30_000 },
-    );
+    await waitProbe<VehicleProbe>(page, 'vehicle', (v) => v.phase === 'driving', 30);
     await command(page, 'freshcoat 9');
     await waitTicks(page, 60);
     const colour = (await probe<VehicleProbe>(page, 'vehicle')).colour;
     const start = await probe<PoliceProbe>(page, 'police');
     const money = start.money;
     const resprays = start.resprays;
-    const inBay = async (): Promise<boolean> => {
-      const v = await probe<VehicleProbe>(page, 'vehicle');
-      return Math.hypot(v.x - bay.x, v.z - bay.z) < 4.5;
-    };
+    const atBay = { x: bay.x, z: bay.z };
     // Seen: the police keep spotting the player all the way in.
-    await command(page, 'heat 2');
-    await creep(
-      page,
-      false,
-      async () => {
-        await command(page, 'heat 2');
-        return inBay();
-      },
-      20,
-    );
-    let p = await police(page, (p) => p.message.includes('saw you'), 5_000);
+    const messages = await creep(page, { ...atBay, within: 4.5, watched: true });
+    expect(messages.join(' | ')).toContain('saw you');
+    let p = await probe<PoliceProbe>(page, 'police');
     expect(p.level).toBe(2);
     expect(p.resprays).toBe(resprays);
     // Back out (still watched), lie low a moment (nobody sees the player), and pull in again.
-    await creep(
-      page,
-      true,
-      async () => {
-        await command(page, 'heat 2');
-        const v = await probe<VehicleProbe>(page, 'vehicle');
-        return Math.hypot(v.x - bay.x, v.z - bay.z) > 9;
-      },
-      20,
-    );
+    await creep(page, { ...atBay, beyond: 9, watched: true });
     expect((await probe<PoliceProbe>(page, 'police')).resprays).toBe(resprays);
     await waitTicks(page, 90);
     p = await probe<PoliceProbe>(page, 'police');
     expect(p.seen).toBe(false);
-    await creep(page, false, inBay, 20);
-    p = await police(page, (p) => p.resprays > 0, 10_000);
+    await creep(page, { ...atBay, within: 4.5, watched: false });
+    p = await police(page, (p) => p.resprays > 0, 10);
     expect(p.resprays).toBe(resprays + 1);
     expect(p.level).toBe(0);
     expect(p.money).toBe(money - 200);

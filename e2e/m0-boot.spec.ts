@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, drawnNow, probe, runCommand, screenshot, waitTicks } from './helpers';
 
 interface PlaygroundProbe {
   boxes: number;
@@ -31,6 +31,7 @@ test.describe('M0 — engine boot', () => {
     await waitTicks(page, 45);
     const color = await page.evaluate(() => window.__HARBOR__?.canvasProbe());
     expect(color?.luminanceVariance ?? 0).toBeGreaterThan(0.001);
+    await drawnNow(page);
     const stats = await probe<StatsProbe>(page, 'stats');
     expect(stats.drawCalls).toBeGreaterThan(0);
     expect(stats.entities).toBeGreaterThan(0);

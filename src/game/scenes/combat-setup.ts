@@ -31,6 +31,9 @@ export interface CombatHandle {
   spawnDummy(distance: number, sideways: number): NpcTarget;
 }
 
+/** How long `aimat` keeps the crosshair on its target (simulated seconds). */
+const AIM_HOLD_SECONDS = 1;
+
 /** Exploding vehicles: damage radius and centre damage for the people around them. */
 const VEHICLE_BLAST = { radius: 10, damage: 150 } as const;
 
@@ -154,17 +157,23 @@ export function setupCombat(
     fixedUpdate: (ctx) => impacts.fixedUpdate(ctx.dt),
   });
 
-  // Aim assist for the test commands: hold the view on a point for a few frames.
-  let aimHold: { point: THREE.Vector3; frames: number } | null = null;
+  // Aim assist for the test commands: hold the view on a body part for a moment. It follows the
+  // target: a person standing still sways by more than a head's margin at pistol range.
+  let aimHold: { target: CombatTarget; hitbox: number; point: THREE.Vector3; until: number } | null = null;
   scheduler.addRender({
     name: 'playerWeapons',
     phase: 'animation',
     renderUpdate: (ctx) => {
       playerCombat.renderUpdate(ctx);
       if (aimHold) {
+        const t = aimHold.target;
+        if (t.alive && !t.down) {
+          t.hitboxes.update();
+          t.hitboxes.centre(aimHold.hitbox, aimHold.point);
+        }
         handle.camera.lookTarget = aimHold.point;
         handle.camera.lookTargetRate = 60;
-        if (--aimHold.frames <= 0) {
+        if (ctx.time >= aimHold.until) {
           aimHold = null;
           handle.camera.lookTarget = null;
           handle.camera.lookTargetRate = 14;
@@ -394,7 +403,7 @@ export function setupCombat(
       t.hitboxes.update();
       const point = new THREE.Vector3();
       t.hitboxes.centre(hitbox, point);
-      aimHold = { point, frames: 40 };
+      aimHold = { target: t, hitbox, point, until: engine.clock.time + AIM_HOLD_SECONDS };
       return `Aiming at ${part} of #${t.id}.`;
     },
   });

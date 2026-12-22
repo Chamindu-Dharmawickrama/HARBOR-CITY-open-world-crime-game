@@ -112,9 +112,24 @@ test.describe('M8 time of day, weather and lighting', () => {
     // Rain soaks the streets gradually.
     expect(mid.wetness).toBeGreaterThan(0);
     expect(mid.wetness).toBeLessThan(1);
-    expect((await runCommand(page, 'weather strike')).ok).toBe(true);
-    const flash = await probe<EnvironmentProbe>(page, 'environment');
-    expect(flash.flash).toBeGreaterThan(0);
+    // A flash is over in a moment: watch for it inside the page, frame by frame, from the strike on.
+    const flash = await page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const api = window.__HARBOR__;
+          if (!api) throw new Error('test API missing');
+          api.run('weather strike');
+          const end = api.tick() + 60;
+          let brightest = 0;
+          const watch = (): void => {
+            brightest = Math.max(brightest, (api.probe('environment') as EnvironmentProbe).flash);
+            if (brightest > 0 || api.tick() >= end) resolve(brightest);
+            else requestAnimationFrame(watch);
+          };
+          watch();
+        }),
+    );
+    expect(flash).toBeGreaterThan(0);
     await screenshot(page, 'M8', 'storm-transition');
     expect(errors).toEqual([]);
   });

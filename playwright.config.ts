@@ -4,7 +4,7 @@ const isCI = Boolean(process.env['CI']);
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 120_000,
+  timeout: 180_000,
   expect: { timeout: 20_000 },
   // Every test boots its own page, so tests are independent: with one worker they still run in
   // file order, and CI shards (`--shard=i/n`) split by test rather than by whole file.

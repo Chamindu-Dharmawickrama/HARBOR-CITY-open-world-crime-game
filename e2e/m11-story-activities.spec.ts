@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, probe, runCommand, screenshot, waitProbe, waitTicks } from './helpers';
 
 interface PlayerProbe {
   x: number;
@@ -70,18 +70,6 @@ async function tap(page: Page, code: string): Promise<void> {
   await waitTicks(page, 2);
 }
 
-/** Waits until a probe satisfies `check` (serialised into the page: self-contained). */
-async function until<T>(page: Page, name: string, check: (v: T) => boolean, timeout = 60_000): Promise<T> {
-  const expression = `(${check.toString()})(window.__HARBOR__.probe(${JSON.stringify(name)}))`;
-  await page.waitForFunction(expression, undefined, { timeout }).catch(async (error: unknown) => {
-    const v = await probe<T>(page, name);
-    throw new Error(
-      `${name}: ${check.toString()} not reached: ${JSON.stringify(v).slice(0, 900)} (${String(error)})`,
-    );
-  });
-  return probe<T>(page, name);
-}
-
 /** Skips mission steps until the given step is current. */
 async function skipTo(page: Page, step: string): Promise<void> {
   for (let i = 0; i < 12; i++) {
@@ -122,27 +110,27 @@ test.describe('M11 — story missions 4–10 and side activities', () => {
     const errors = await bootGame(page, BOOT);
     await settle(page);
     await command(page, 'mission start clean-shot');
-    await until<MissionProbe>(page, 'mission', (m) => m.step === 'brief');
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.step === 'brief');
     await skipTo(page, 'stairs');
     await command(page, 'mission tp sniperDoor');
     await settle(page);
     // The use prompt shows at the stair door; the interact key takes the stairs.
-    await until<MissionProbe>(page, 'mission', (m) => m.prompt.includes('Take the stairs to the roof'));
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.prompt.includes('Take the stairs to the roof'));
     await tap(page, 'KeyF');
-    const up = await until<MissionProbe>(page, 'mission', (m) => m.step === 'shot');
+    const up = await waitProbe<MissionProbe>(page, 'mission', (m) => m.step === 'shot');
     expect(up.objective).toContain('Fenn');
     await settle(page);
     const roof = await probe<PlayerProbe>(page, 'player');
     expect(roof.y).toBeGreaterThan(18);
     // Fenn and his detail stand on the hotel steps across the street.
-    await until<MissionProbe>(page, 'mission', (m) => m.actors.filter((a) => a.present).length >= 3, 90_000);
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.actors.filter((a) => a.present).length >= 3, 90);
     await command(page, 'weapon sniper');
     await waitTicks(page, 20);
     await screenshot(page, 'M11', 'clean-shot-roof');
 
     // Giving up on the roof: back down at the stair door, not stranded.
     await command(page, 'mission fail');
-    await until<MissionProbe>(page, 'mission', (m) => m.state === 'failed');
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.state === 'failed');
     await command(page, 'mission quit');
     await settle(page);
     const down = await probe<PlayerProbe>(page, 'player');
@@ -154,7 +142,7 @@ test.describe('M11 — story missions 4–10 and side activities', () => {
     const errors = await bootGame(page, BOOT);
     await settle(page);
     await command(page, 'mission start wheelman');
-    await until<MissionProbe>(page, 'mission', (m) => m.step === 'meet');
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.step === 'meet');
     // The wait outside the bank fails a driver who is not there: stand at the kerb first.
     await skipTo(page, 'bank');
     await command(page, 'mission tp bankCurb');
@@ -162,12 +150,12 @@ test.describe('M11 — story missions 4–10 and side activities', () => {
     await skipTo(page, 'pickup');
     // The checkpoint puts Cass in the getaway car at the kerb with the crew at the door.
     await command(page, 'mission fail');
-    await until<MissionProbe>(page, 'mission', (m) => m.flow === 'retry', 30_000);
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.flow === 'retry', 30);
     await tap(page, 'KeyF');
-    await until<MissionProbe>(page, 'mission', (m) => m.step === 'pickup' && m.retries === 1);
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.step === 'pickup' && m.retries === 1);
     await command(page, 'police hold on');
     // Both board for real (walk to a door, sit): the step completes on its own.
-    await until<MissionProbe>(page, 'mission', (m) => m.step === 'lose', 120_000);
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.step === 'lose', 120);
     await waitTicks(page, 10);
     await screenshot(page, 'M11', 'wheelman-crew-aboard');
     await command(page, 'mission quit');
@@ -182,21 +170,29 @@ test.describe('M11 — story missions 4–10 and side activities', () => {
 
     // Fare Game: in a cab the prompt offers the job; the job key starts it.
     await command(page, 'spawncar cab enter');
-    await until<ActivitiesProbe>(page, 'activities', (a) => a.prompt.includes('Fare Game'));
+    await waitProbe<ActivitiesProbe>(page, 'activities', (a) => a.prompt.includes('Fare Game'));
     const before = (await probe<{ money: number }>(page, 'economy')).money;
     await tap(page, 'KeyJ');
-    await until<ActivitiesProbe>(page, 'activities', (a) => a.session?.kind === 'taxi' && a.job === 'taxi-1');
-    await until<MissionProbe>(page, 'mission', (m) => m.step === 'pickup' && m.objective.includes('Pick up'));
+    await waitProbe<ActivitiesProbe>(
+      page,
+      'activities',
+      (a) => a.session?.kind === 'taxi' && a.job === 'taxi-1',
+    );
+    await waitProbe<MissionProbe>(
+      page,
+      'mission',
+      (m) => m.step === 'pickup' && m.objective.includes('Pick up'),
+    );
     await screenshot(page, 'M11', 'taxi-pickup');
     // At the kerb in a fresh cab (a skip would leave the cab streets away and the fare behind):
     // the pick-up completes, and the fare walks to the cab and gets in.
     await command(page, 'mission tp fareStop');
     await settle(page);
     await command(page, 'spawncar cab enter');
-    await until<MissionProbe>(page, 'mission', (m) => m.step === 'drop', 120_000);
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.step === 'drop', 120);
     // The ride itself is skipped; the fare pays, gets out, and the next fare follows.
     await command(page, 'mission skip');
-    const shift = await until<ActivitiesProbe>(
+    const shift = await waitProbe<ActivitiesProbe>(
       page,
       'activities',
       (a) => a.session?.count === 1 && a.job === 'taxi-2',
@@ -205,8 +201,8 @@ test.describe('M11 — story missions 4–10 and side activities', () => {
     expect((await probe<{ money: number }>(page, 'economy')).money).toBeGreaterThan(before);
     // The job key again ends the shift.
     await tap(page, 'KeyJ');
-    await until<ActivitiesProbe>(page, 'activities', (a) => a.session === null && a.job === null);
-    await until<MissionProbe>(page, 'mission', (m) => m.banner.includes('SHIFT OVER'), 20_000);
+    await waitProbe<ActivitiesProbe>(page, 'activities', (a) => a.session === null && a.job === null);
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.banner.includes('SHIFT OVER'), 20);
     expect((await probe<ActivitiesProbe>(page, 'activities')).records['taxi']?.['bestStreak']).toBe(1);
 
     // A street race at its start marker: racers on the grid, then the race itself.
@@ -215,10 +211,10 @@ test.describe('M11 — story missions 4–10 and side activities', () => {
     await command(page, `activity tp ${races[0].id}`);
     await settle(page);
     await command(page, 'spawncar vireo enter');
-    await until<ActivitiesProbe>(page, 'activities', (a) => a.prompt.includes('Race:'));
+    await waitProbe<ActivitiesProbe>(page, 'activities', (a) => a.prompt.includes('Race:'));
     await tap(page, 'KeyJ');
     // Lined up already (the spawned car stands at the start), or a skip lines up.
-    const lined = await until<MissionProbe>(
+    const lined = await waitProbe<MissionProbe>(
       page,
       'mission',
       (m) => m.id !== null && m.id.startsWith('race-'),
@@ -227,12 +223,12 @@ test.describe('M11 — story missions 4–10 and side activities', () => {
       await waitTicks(page, 60);
       if ((await probe<MissionProbe>(page, 'mission')).step === 'grid') await command(page, 'mission skip');
     }
-    await until<MissionProbe>(page, 'mission', (m) => m.step === 'race', 60_000);
-    const racers = await until<MissionProbe>(
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.step === 'race', 60);
+    const racers = await waitProbe<MissionProbe>(
       page,
       'mission',
       (m) => m.actors.filter((a) => a.id.startsWith('racer') && a.present).length === 3,
-      60_000,
+      60,
     );
     const start = racers.actors.find((a) => a.id === 'racer0');
     await waitTicks(page, 240);
@@ -242,8 +238,8 @@ test.describe('M11 — story missions 4–10 and side activities', () => {
     );
     await screenshot(page, 'M11', 'race-start');
     await command(page, 'mission skip');
-    await until<MissionProbe>(page, 'mission', (m) => m.banner.includes('PLACE'), 20_000);
-    await until<ActivitiesProbe>(page, 'activities', (a) => a.session === null);
+    await waitProbe<MissionProbe>(page, 'mission', (m) => m.banner.includes('PLACE'), 20);
+    await waitProbe<ActivitiesProbe>(page, 'activities', (a) => a.session === null);
 
     // A Stash: walk onto it; it pays and stays found across a save and a load.
     await command(page, 'stash tp 0');
@@ -258,7 +254,7 @@ test.describe('M11 — story missions 4–10 and side activities', () => {
     await command(page, 'stash find 1');
     expect((await probe<ActivitiesProbe>(page, 'activities')).stashes.found).toBe(2);
     await command(page, 'load slot1');
-    await until<ActivitiesProbe>(page, 'activities', (a) => a.stashes.found === 1, 30_000);
+    await waitProbe<ActivitiesProbe>(page, 'activities', (a) => a.stashes.found === 1, 30);
     const loaded = await probe<ActivitiesProbe>(page, 'activities');
     expect(loaded.records['taxi']?.['bestStreak']).toBe(1);
     expect(errors).toEqual([]);

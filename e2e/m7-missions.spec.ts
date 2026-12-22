@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, probe, runCommand, screenshot, waitProbe, waitTicks } from './helpers';
 
 interface PlayerProbe {
   x: number;
@@ -78,20 +78,9 @@ async function key(page: Page, code: string, down: boolean): Promise<void> {
   );
 }
 
-/** Waits until the mission probe satisfies `check` (serialised into the page: self-contained). */
-async function mission(
-  page: Page,
-  check: (m: MissionProbe) => boolean,
-  timeout = 60_000,
-): Promise<MissionProbe> {
-  const expression = `(${check.toString()})(window.__HARBOR__.probe('mission'))`;
-  await page.waitForFunction(expression, undefined, { timeout }).catch(async (error: unknown) => {
-    const m = await probe<MissionProbe>(page, 'mission');
-    throw new Error(
-      `mission: ${check.toString()} not reached: ${JSON.stringify({ ...m, actors: m.actors.length })} (${String(error)})`,
-    );
-  });
-  return probe<MissionProbe>(page, 'mission');
+/** Waits (simulated seconds) until the mission probe satisfies `check` (it runs in the page: self-contained). */
+function mission(page: Page, check: (m: MissionProbe) => boolean, simSeconds = 60): Promise<MissionProbe> {
+  return waitProbe(page, 'mission', check, simSeconds);
 }
 
 /**
@@ -187,7 +176,7 @@ test.describe('M7 — missions', () => {
     expect(m.failReason).toBe('You were FLATLINED.');
     expect(m.banner).toContain('MISSION FAILED');
     // After the hospital respawn the prompt offers the retry.
-    m = await mission(page, (x) => x.flow === 'retry', 90_000);
+    m = await mission(page, (x) => x.flow === 'retry', 90);
     expect(m.prompt).toContain('Retry from checkpoint');
     await key(page, 'KeyF', true);
     await waitTicks(page, 3);

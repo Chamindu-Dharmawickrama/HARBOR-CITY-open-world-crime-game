@@ -119,6 +119,10 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     qualityFor(params.presetExplicit || benchMode ? params.preset : settings.current.graphics.preset),
     params.gpu,
   );
+  // Without a GPU, page effects such as the blur behind menus cost more than the game itself.
+  root.classList.toggle('hc-software', gfx.software);
+  // Automated tests draw on the CPU: keep that from slowing the simulation down (no effect on a GPU).
+  if (params.test && !benchMode) gfx.paceDraws();
   const physics = new PhysicsWorld(rapier);
   const world = new World(1 << 16);
   const keyboardMouse = new KeyboardMouseDevice(canvas);
@@ -386,6 +390,8 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
       probes,
       virtualInput,
       canvasProbe: () => gfx.probe(),
+      framesDrawn: () => gfx.framesDrawn,
+      requestDraw: () => gfx.requestDraw(),
     });
   }
 
