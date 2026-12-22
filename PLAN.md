@@ -367,7 +367,9 @@ T4  police  missions  economy  ui
   preset, SwiftShader-safe flags.
 - **Lint:** ESLint (typescript-eslint type-checked) + Prettier; dependency-cruiser layers + no cycles; `Math.random`
   banned; `TODO`/`FIXME` are lint errors.
-- **CI:** `npm run ci` = typecheck → lint → test → build → e2e; `.github/workflows/ci.yml` mirrors it.
+- **CI:** `npm run ci` = typecheck → lint → test → build → e2e; `.github/workflows/ci.yml` runs the same steps as a
+  `checks` job (typecheck, lint, test) and an `e2e` matrix of 10 Playwright shards (build + `--shard=i/10`; ~65–75 min on one
+  SwiftShader worker of a GitHub runner did not fit a 30 min job). On CI Playwright has a 25 min `globalTimeout` and stops after 10 failures.
 
 ## 6. Risks and mitigations
 

@@ -6,9 +6,15 @@ export default defineConfig({
   testDir: './e2e',
   timeout: 120_000,
   expect: { timeout: 20_000 },
-  fullyParallel: false,
+  // Every test boots its own page, so tests are independent: with one worker they still run in
+  // file order, and CI shards (`--shard=i/n`) split by test rather than by whole file.
+  fullyParallel: true,
   workers: 1,
   retries: isCI ? 1 : 0,
+  // On CI a shard must finish with a report before the job's step limit (30 min); a broken build
+  // stops after a handful of failures instead of retrying every test.
+  globalTimeout: isCI ? 25 * 60_000 : 0,
+  maxFailures: isCI ? 10 : 0,
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   outputDir: 'test-results/artifacts',
   use: {

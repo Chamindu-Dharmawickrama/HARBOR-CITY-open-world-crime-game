@@ -587,7 +587,9 @@ criteria for each milestone and the Definition of Done the finished game was che
 | `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|street\|traffic\|combat\|police\|playground --vsync --time=HH:MM --weather=<kind>`; benchmarks run in clear weather unless `--weather` is given). It reports frame times, main-thread time per system, draw calls, triangles, heap growth, the tab's memory, the most awake physics bodies, hitches with their costliest systems, and any shader compiled while recording. `--profile[=seconds]` also samples the main thread with the DevTools profiler (unminified build; `.cpuprofile` saved); `--dist=<dir>` benchmarks an already built copy (for comparing two builds back to back) |
 
 The end-to-end tests play the game through a virtual input device, the same input path a player uses, with no
-shortcuts. GitHub Actions runs `npm run ci` on every push to `main` and on every pull request.
+shortcuts. GitHub Actions runs the same gate on every push to `main` and on every pull request: typecheck, lint and unit
+tests in one job, and the production build plus the end-to-end suite in ten parallel Playwright shards (the suite
+takes over an hour on a single software-rendered runner).
 
 ## Performance
 
