@@ -11,6 +11,7 @@ import { emptyHit, type CombatTarget, type HitOutcome } from '../../combat/targe
 import { VehicleImpacts } from '../../combat/vehicle-impacts';
 import type { WeaponDef } from '../../combat/weapons/weapon-def';
 import { PLAYER_APPEARANCE } from '../../characters/rig/appearance';
+import { BONE_INDEX } from '../../characters/rig/skeleton-def';
 import { weaponById, WEAPONS } from '../../content/weapons';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import { CombatHud, type CombatHudState } from '../../ui/hud/combat-hud';
@@ -502,6 +503,7 @@ export function setupCombat(
       targets: world.targets.size,
     };
   });
+  const hipsWorld = new THREE.Vector3();
   probes.register('targets', () => {
     const p = player.motor.position;
     return world.targets.list
@@ -523,6 +525,9 @@ export function setupCombat(
           state: npc ? npc.state : player.downState,
           ragdoll: npc ? npc.ragdoll !== null : player.ragdoll !== null,
           finite: Number.isFinite(q.x + q.y + q.z),
+          // Still drawn, and where the body is (a body must not vanish or sink through the ground).
+          inScene: t.view.root.parent !== null && t.view.root.visible,
+          hipsY: t.view.rig.bones[BONE_INDEX.hips].getWorldPosition(hipsWorld).y,
         };
       })
       .sort((a, b) => a.d - b.d)

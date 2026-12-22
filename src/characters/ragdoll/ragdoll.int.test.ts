@@ -74,6 +74,72 @@ describe('ragdoll', () => {
     expect(physics.bodyCount).toBe(0);
   });
 
+  it('takes over the posed skeleton seamlessly, bones without parts included', () => {
+    const { physics, view, height } = setup();
+    // A slumped, turned pose: chest, clavicles, head, hands and feet have no part of their own.
+    const pose = new Pose();
+    pose.addEuler(BONE_INDEX.spine, 18, 10, 0);
+    pose.addEuler(BONE_INDEX.chest, 24, -12, 6);
+    pose.addEuler(BONE_INDEX.clavicleL, 0, 15, 12);
+    pose.addEuler(BONE_INDEX.clavicleR, 0, -10, -14);
+    pose.addEuler(BONE_INDEX.neck, 20, 0, 0);
+    pose.addEuler(BONE_INDEX.head, 15, 25, 0);
+    pose.addEuler(BONE_INDEX.upperArmL, -40, 0, 20);
+    pose.addEuler(BONE_INDEX.lowerArmL, -50, 0, 0);
+    pose.addEuler(BONE_INDEX.handL, 30, 0, 20);
+    pose.addEuler(BONE_INDEX.upperLegR, -35, 0, 0);
+    pose.addEuler(BONE_INDEX.lowerLegR, 60, 0, 0);
+    pose.addEuler(BONE_INDEX.footR, -25, 0, 0);
+    pose.hips[1] = -0.15;
+    view.setTransform(1, 0.5, -2, 0.7);
+    view.applyPose(pose);
+    view.root.updateMatrixWorld(true);
+    const before = view.rig.bones.map((b) => b.getWorldPosition(new THREE.Vector3()));
+    const ragdoll = new Ragdoll(physics, view, height, 0, 0, 0);
+    // A few steps with joints acting: a seamless start leaves nothing for them to correct.
+    for (let i = 0; i < 3; i++) {
+      physics.step();
+      ragdoll.step(1 / 60);
+    }
+    const out = new Pose();
+    ragdoll.writePose(out, 1, 0.5, -2, 0.7);
+    view.setTransform(1, 0.5, -2, 0.7);
+    view.applyPose(out);
+    view.root.updateMatrixWorld(true);
+    let worst = 0;
+    const at = new THREE.Vector3();
+    view.rig.bones.forEach((b, i) => {
+      // Three steps of falling under gravity: ~1.6 cm.
+      const d = b.getWorldPosition(at).distanceTo(before[i]);
+      worst = Math.max(worst, d);
+    });
+    expect(worst).toBeLessThan(0.04);
+    ragdoll.dispose();
+  });
+
+  it('started half inside a solid (a car beside them), it is eased out, not shot away', () => {
+    const { physics, view, height } = setup();
+    // A block through the right side of the body, like a parked car the arm overlaps.
+    physics.createFixedBox({ halfExtents: [0.4, 0.8, 0.6], position: [-0.35, 0.8, 0] });
+    physics.world.step();
+    view.setTransform(0, 0, 0, 0);
+    view.applyPose(new Pose());
+    const ragdoll = new Ragdoll(physics, view, height, 0, 0.4, 0.8);
+    let fastest = 0;
+    for (let t = 0; t < 1; t += 1 / 60) {
+      ragdoll.step(1 / 60);
+      physics.step();
+      for (const b of ragdoll.bodies) {
+        const v = b.linvel();
+        if (ragdoll.age > 2 / 60) fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z));
+      }
+    }
+    const p = ragdoll.pelvis({ x: 0, y: 0, z: 0 });
+    expect(Math.hypot(p.x, p.z)).toBeLessThan(2);
+    expect(fastest).toBeLessThan(12);
+    ragdoll.dispose();
+  });
+
   it('a car-speed hit throws the body and it comes to rest', () => {
     const { physics, view, height } = setup();
     const ragdoll = new Ragdoll(physics, view, height, 11, 3, 0);

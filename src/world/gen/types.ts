@@ -336,9 +336,16 @@ export interface SidewalkNode {
   x: number;
   y: number;
   z: number;
+  /** Ring neighbours first (next, previous), then crosswalk links. */
   links: number[];
   /** Crossing links that require a walk signal at this junction (or -1). */
   crossingJunction: number;
+  /**
+   * Corners of the sidewalk centre line passed on the way to the next ring node (`links[0]`), in
+   * walking order. Ring nodes are 12 m apart along the sidewalk, so a block corner usually lies
+   * between two of them: walking the straight link would cut across the corner lot.
+   */
+  corners: Vec2[];
 }
 
 export interface CityLayout {

@@ -1,6 +1,7 @@
 import type { NpcCharacter, NpcManager } from '../../characters/npc/npc-character';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
 import type { EventBus, GameEvents } from '../../core/events';
+import { approach, clamp, smoothstep, wrapAngle } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { SpatialHash2D } from '../../core/spatial-hash';
 import type { FixedContext, FixedSystem } from '../../ecs/scheduler';
@@ -11,7 +12,7 @@ import type { VehicleInstance, VehicleManager } from '../../vehicles/vehicle-man
 import type { Crosswalk, DistrictId } from '../../world/gen/types';
 import { Walk, type WalkState } from '../traffic/signals';
 import type { TrafficView } from '../traffic/traffic-manager';
-import type { PoiKind, SidewalkNav } from './sidewalk-nav';
+import { emptyLinkPoint, type PoiKind, type SidewalkNav } from './sidewalk-nav';
 
 export type ArchetypeId = 'commuter' | 'shopper' | 'jogger' | 'dockWorker' | 'nightCrowd';
 
@@ -73,7 +74,9 @@ export class Pedestrian {
   /** Lateral offset from the sidewalk centre line (+ = right of travel), and where it eases to. */
   side = 0;
   sideTarget = 0;
+  /** Archetype walking speed (m/s), and the speed actually walked (accelerations are limited). */
   speed: number;
+  curSpeed = 0;
   state: PedState = 'route';
   timer = 0;
   /** Crosswalk being crossed (−1) and whether it was started on a walk signal. */
@@ -85,7 +88,30 @@ export class Pedestrian {
   leader: Pedestrian | null = null;
   readonly threat = { x: 0, z: 0 };
   readonly evadeDir = { x: 0, z: 0 };
-  groundY = 0;
+  /** Height of the sidewalk line under them, and the probed ground relative to it (smoothed). */
+  navY = 0;
+  groundOffset = 0;
+  groundTarget = 0;
+  /**
+   * Direction the lateral offset is measured from: it turns with the path over a short radius, so a
+   * bend in the path never throws the body sideways. Unset until the first link.
+   */
+  offX = 0;
+  offZ = 1;
+  offSet = false;
+  /** Share of the lateral offset used (narrower on crosswalks). */
+  sideScale = 1;
+  /** How far the body lags behind the path point it follows (> REJOIN_GAP: the path waits). */
+  railGap = 0;
+  rejoining = false;
+  /** Where the body was heading for on the last tick (its place on the path). */
+  goalX = 0;
+  goalZ = 0;
+  /** The current link was checked on stepping onto it (kerbs). */
+  entered = false;
+  /** Bumped on every new route; a companion compares it with the route it copied. */
+  routeId = 0;
+  leaderRoute = -1;
   slot: number;
   private readonly rayPhase: number;
 
@@ -127,6 +153,50 @@ const MAX_SIDE = 0.9;
 const PATHS_PER_TICK = 3;
 const PANIC_RADIUS = 55;
 const KNOCK_SPEED = 3.5;
+/** Walking accelerations (m/s²): setting off, slowing for someone ahead, braking to a stop. */
+const ACCEL = 1.6;
+const DECEL = 3.2;
+const BRAKE = 1.5;
+/** Running away from danger. */
+const FLEE_ACCEL = 5;
+/** A startled stop (cowering, turning back). */
+const STARTLE_DECEL = 6;
+/** The body's velocity never changes faster than this (m/s²); a jump out of a car's way, EVADE_ACCEL. */
+const BODY_ACCEL = 15;
+const EVADE_ACCEL = 25;
+/** Within this of a link's end people look ahead for a stop (end of the route, a kerb to wait at). */
+const BRAKE_LOOKAHEAD = 2.5;
+/** Sidestep speed toward a new lateral offset (m/s). */
+const SIDE_SPEED = 0.45;
+/** The lateral offset turns with the path over this radius (m). */
+const OFFSET_TURN_RADIUS = 1.6;
+/**
+ * The body heads for a point this far ahead on the path (s × speed, LEAD_MIN..MAX m): corners are
+ * walked round in a curve instead of turned on the spot. Its pace is the path's, scaled by
+ * (distance to that point ÷ lead), at most PURSUIT_MAX (making up a lag).
+ */
+const LEAD_TIME = 0.6;
+const LEAD_MIN = 0.3;
+const LEAD_MAX = 1.6;
+const PURSUIT_MAX = 1.25;
+/** Slower than this (m/s), someone facing more than ~60° away from the way to go turns first. */
+const TURN_SPEED = 0.5;
+const TURN_FIRST = 0.5;
+/** Lagging more than this (m) behind the point they follow, the path waits for them (until REJOIN_DONE). */
+const REJOIN_GAP = 0.6;
+const REJOIN_DONE = 0.25;
+/** Feet follow the probed ground at this rate (1/s): kerbs are stepped down, not dropped. */
+const GROUND_RATE = 12;
+/** Ground hits higher than this above the sidewalk line are inside or on top of something. */
+const GROUND_ABOVE = 0.6;
+/** Kerb drop in the middle of a crosswalk (m) where no ground collider tells better. */
+const KERB = 0.15;
+/** A companion walks this far behind its leader along the path (m) and lets go beyond PAIR_BREAK. */
+const PAIR_GAP = 0.3;
+const PAIR_BREAK = 8;
+
+const POINT = emptyLinkPoint();
+const LEAD = emptyLinkPoint();
 
 /**
  * Sidewalk crowds: a density-driven number of pedestrians around the camera with routines per
@@ -134,6 +204,11 @@ const KNOCK_SPEED = 3.5;
  * places, keeping right and stepping around each other (spatial hash), walking in pairs, crossing
  * on WALK signals or when the road is clear, panicking and fleeing from gunshots and explosions,
  * jumping out of the way of speeding cars, and ragdolling when a vehicle hits them.
+ *
+ * Motion is continuous: speeds change with limited acceleration (and brake for kerbs and
+ * destinations), the lateral offset turns smoothly through bends, a new route starts where the
+ * person stands, the body never jumps to its path point (it walks back to it), heights follow the
+ * probed ground smoothly, and the walk animation gets the speed actually moved.
  */
 export class Crowd {
   readonly peds: Pedestrian[] = [];
@@ -288,16 +363,19 @@ export class Crowd {
     p.timer -= dt;
     switch (p.state) {
       case 'route':
+        p.curSpeed = 0;
         if (this.pathBudget > 0) this.route(p);
         this.place(p, 0, dt);
         return;
       case 'dwell':
+        p.curSpeed = 0;
         if (p.timer <= 0) p.state = 'route';
         this.place(p, 0, dt);
         return;
       case 'cower':
+        // A startled stop on the spot, turned toward the danger.
         if (p.timer <= 0) this.startFleeing(p);
-        this.place(p, 0, dt);
+        else this.coast(p, dt, p.threat.x - p.pos.x, p.threat.z - p.pos.z);
         return;
       case 'wait':
         this.waitAtKerb(p, dt);
@@ -316,6 +394,7 @@ export class Crowd {
 
   /** Picks a destination for the archetype and finds a route there (A*, budgeted per tick). */
   private route(p: Pedestrian): void {
+    if (p.leader && this.followLeader(p)) return;
     const nav = this.deps.nav;
     const start = this.currentNode(p);
     if (start < 0) {
@@ -349,24 +428,63 @@ export class Crowd {
       goal = this.nodes[p.rng.int(0, Math.max(1, this.nodes.length))] ?? -1;
     }
     this.pathBudget--;
-    if (goal < 0 || !nav.findPath(start, goal, p.path, 5000) || p.path.length < 2) {
+    if (goal < 0 || !this.newRoute(p, start, goal, 5000)) {
       p.state = 'dwell';
       p.timer = p.rng.range(1, 3);
       return;
     }
-    p.index = 0;
-    p.along = 0;
     p.state = 'walk';
-    p.crossing = -1;
+  }
+
+  /**
+   * A companion sets off with its leader along the leader's route (its own copy of it). Returns
+   * false once they have drifted apart (the pairing ends and it goes its own way).
+   */
+  private followLeader(p: Pedestrian): boolean {
+    const l = p.leader as Pedestrian;
+    if (
+      l.npc.knockedDown ||
+      !l.npc.driven ||
+      (l.pos.x - p.pos.x) ** 2 + (l.pos.z - p.pos.z) ** 2 > PAIR_BREAK ** 2
+    ) {
+      p.leader = null;
+      return false;
+    }
+    if (l.state === 'walk' && l.path.length >= 2 && l.index < l.path.length - 1) {
+      p.path.length = 0;
+      for (const node of l.path) p.path.push(node);
+      p.index = l.index;
+      p.along = l.along;
+      p.crossing = l.crossing;
+      p.entered = true;
+      p.routeId++;
+      p.leaderRoute = l.routeId;
+      p.state = 'walk';
+    } else {
+      // Wait for them to set off.
+      p.state = 'dwell';
+      p.timer = 0.3;
+    }
+    return true;
   }
 
   private startFleeing(p: Pedestrian): void {
     const nav = this.deps.nav;
-    const start = this.currentNode(p);
     p.state = 'flee';
     p.timer = p.rng.range(10, 15);
-    p.crossing = -1;
-    if (start < 0) return;
+    // Partway along a link: start from whichever end is away from the danger (turning round if so).
+    let start: number;
+    if (p.path.length >= 2 && p.index < p.path.length - 1) {
+      const a = p.path[p.index];
+      const b = p.path[p.index + 1];
+      const da = (nav.x[a] - p.threat.x) ** 2 + (nav.z[a] - p.threat.z) ** 2;
+      const db = (nav.x[b] - p.threat.x) ** 2 + (nav.z[b] - p.threat.z) ** 2;
+      start = da > db ? a : b;
+    } else start = nav.nearest(p.pos.x, p.pos.z, 30);
+    if (start < 0) {
+      p.crossing = -1;
+      return;
+    }
     // Run to the reachable spot farthest from the threat among a handful of candidates.
     nav.nodesNear(nav.x[start], nav.z[start], 90, this.nodes);
     let best = -1;
@@ -379,26 +497,58 @@ export class Crowd {
         best = c;
       }
     }
-    if (best >= 0 && nav.findPath(start, best, p.path, 3000) && p.path.length >= 2) {
-      p.index = 0;
-      p.along = 0;
-    } else {
+    if (best < 0 || !this.newRoute(p, start, best, 3000)) {
       // Nowhere to go along the sidewalks: dodge straight away from the threat.
       const dx = p.pos.x - p.threat.x;
       const dz = p.pos.z - p.threat.z;
       const len = Math.hypot(dx, dz) || 1;
       p.evadeDir.x = dx / len;
       p.evadeDir.z = dz / len;
+      p.path.length = 0;
       p.state = 'evade';
       p.timer = 1.2;
     }
+  }
+
+  /**
+   * Replaces the route with one from `start` to `goal`. Someone partway along a link that ends at
+   * `start` stays where they are on it — heading on to `start`, or turning round when the route goes
+   * back the other way — instead of jumping to the node.
+   */
+  private newRoute(p: Pedestrian, start: number, goal: number, maxExpand: number): boolean {
+    const nav = this.deps.nav;
+    const onLink = p.path.length >= 2 && p.index < p.path.length - 1 && p.along > 0;
+    const a = onLink ? p.path[p.index] : -1;
+    const b = onLink ? p.path[p.index + 1] : -1;
+    const len = onLink ? nav.linkLength(a, b) : 0;
+    const along = p.along;
+    const crossing = p.crossing;
+    p.index = 0;
+    p.along = 0;
+    p.crossing = -1;
+    p.entered = false;
+    p.routeId++;
+    if (!nav.findPath(start, goal, p.path, maxExpand) || p.path.length < 2) {
+      p.path.length = 0;
+      return false;
+    }
+    if (onLink && (start === a || start === b)) {
+      const other = start === a ? b : a;
+      if (p.path[1] !== other) p.path.unshift(other);
+      p.along = p.path[0] === a ? along : len - along;
+      p.crossing = crossing;
+      p.entered = true;
+      // Going back the way they came: stop and turn round (not walk backwards).
+      if (p.path[0] !== a) p.curSpeed = 0;
+    }
+    return true;
   }
 
   private currentNode(p: Pedestrian): number {
     if (p.path.length >= 2 && p.index < p.path.length - 1) {
       const a = p.path[p.index];
       const b = p.path[p.index + 1];
-      const len = this.deps.nav.distance(a, b);
+      const len = this.deps.nav.linkLength(a, b);
       return p.along > len / 2 ? b : a;
     }
     if (p.path.length > 0 && p.index < p.path.length) return p.path[Math.min(p.index, p.path.length - 1)];
@@ -413,41 +563,127 @@ export class Crowd {
     }
     if (p.state === 'flee' && p.timer <= 0) p.state = 'walk';
     const fleeing = p.state === 'flee';
-    const a = p.path[p.index];
-    const b = p.path[p.index + 1];
-    const len = Math.max(0.01, nav.distance(a, b));
     // About to step onto a crosswalk: check the signal or the traffic.
-    if (p.along === 0 && p.crossing < 0) {
-      const cw = nav.crossing(a, b);
-      if (cw >= 0 && !fleeing && !this.mayCross(nav.crosswalks[cw], a, b)) {
-        p.state = 'wait';
-        p.crossing = -1;
-        p.timer = 0;
-        this.place(p, 0, dt);
-        return;
-      }
-      if (cw >= 0) this.beginCrossing(p, cw, fleeing);
+    if (!p.entered) {
+      p.entered = true;
+      if (!this.enterLink(p, fleeing, dt)) return;
     }
-    let speed = fleeing ? Math.max(p.speed * 2.2, 5.6) : p.speed;
-    if (p.leader && !fleeing) {
-      // Keep pace with the companion: a step behind, beside them.
-      speed = Math.min(p.leader.speed * 1.25, Math.max(0, speed));
+    let a = p.path[p.index];
+    let b = p.path[p.index + 1];
+    let len = nav.linkLength(a, b);
+    nav.linkPoint(a, b, p.along, POINT);
+    let want = fleeing ? Math.max(p.speed * 2.2, 5.6) : p.speed;
+    if (p.leader && !fleeing) want = this.pace(p, want);
+    want *= this.avoidance(p, player, POINT.dx, POINT.dz);
+    if (!fleeing) want = Math.min(want, this.stopSpeed(p, b, len));
+    if (p.railGap > REJOIN_GAP) p.rejoining = true;
+    else if (p.railGap < REJOIN_DONE) p.rejoining = false;
+    // The way the body is about to go: toward the point it follows.
+    this.aim(p, p.curSpeed);
+    let hx = p.goalX - p.pos.x;
+    let hz = p.goalZ - p.pos.z;
+    const hl = Math.hypot(hx, hz);
+    if (hl > 0.05) {
+      hx /= hl;
+      hz /= hl;
+    } else {
+      hx = POINT.dx;
+      hz = POINT.dz;
     }
-    speed *= this.avoidance(p, player, a, b);
-    p.along += speed * dt;
-    if (p.along >= len) {
+    if (p.curSpeed < TURN_SPEED && Math.sin(p.yaw) * hx + Math.cos(p.yaw) * hz < TURN_FIRST) {
+      // Setting off (or turned back) facing away from the way to go: stop and turn toward it first.
+      p.curSpeed = 0;
+      this.brake(p, dt, hx, hz);
+      return;
+    }
+    const accel = want > p.curSpeed ? (fleeing ? FLEE_ACCEL : ACCEL) : DECEL;
+    p.curSpeed = approach(p.curSpeed, want, accel * dt);
+    if (p.rejoining) {
+      // Well off the path (a new route from a node, after a dodge, getting up): the path waits.
+      this.place(p, p.curSpeed, dt);
+      return;
+    }
+    p.along += p.curSpeed * dt;
+    while (p.along >= len) {
       p.along -= len;
       p.index++;
       p.crossing = -1;
       if (p.index >= p.path.length - 1) {
         p.along = 0;
-        this.place(p, speed, dt);
+        this.place(p, p.curSpeed, dt);
         this.arrive(p);
         return;
       }
-      p.along = 0; // stop at each node: the next link may be a crosswalk to check
+      if (!this.enterLink(p, fleeing, dt)) return;
+      a = p.path[p.index];
+      b = p.path[p.index + 1];
+      len = nav.linkLength(a, b);
     }
-    this.place(p, speed, dt);
+    this.place(p, p.curSpeed, dt);
+  }
+
+  /** Steps onto the current link: a crosswalk it may not use yet makes it wait at the kerb. */
+  private enterLink(p: Pedestrian, fleeing: boolean, dt: number): boolean {
+    const nav = this.deps.nav;
+    const a = p.path[p.index];
+    const b = p.path[p.index + 1];
+    const cw = nav.crossing(a, b);
+    if (cw < 0) return true;
+    if (!fleeing && !this.mayCross(nav.crosswalks[cw], a, b)) {
+      p.state = 'wait';
+      p.crossing = -1;
+      p.timer = 0;
+      p.along = 0;
+      p.curSpeed = 0;
+      this.place(p, 0, dt, nav.x[b] - nav.x[a], nav.z[b] - nav.z[a]);
+      return false;
+    }
+    this.beginCrossing(p, cw, fleeing);
+    return true;
+  }
+
+  /**
+   * Speed that still stops in time where the route ends or at a kerb it may not cross yet
+   * (Infinity when there is no stop ahead on this link).
+   */
+  private stopSpeed(p: Pedestrian, b: number, len: number): number {
+    const rem = len - p.along;
+    if (rem > BRAKE_LOOKAHEAD) return Infinity;
+    if (p.index + 2 < p.path.length) {
+      const nav = this.deps.nav;
+      const c = p.path[p.index + 2];
+      const cw = nav.crossing(b, c);
+      if (cw < 0 || this.mayCross(nav.crosswalks[cw], b, c)) return Infinity;
+    }
+    return Math.max(0.12, Math.sqrt(2 * BRAKE * Math.max(0, rem - 0.03)));
+  }
+
+  /** A companion keeps a step behind its leader, beside them (and lets go once they are apart). */
+  private pace(p: Pedestrian, want: number): number {
+    const l = p.leader as Pedestrian;
+    if (l.npc.knockedDown || (l.pos.x - p.pos.x) ** 2 + (l.pos.z - p.pos.z) ** 2 > PAIR_BREAK ** 2) {
+      p.leader = null;
+      return want;
+    }
+    if (l.routeId !== p.leaderRoute) return want;
+    const ahead = this.progressGap(p, l);
+    return clamp(l.curSpeed + (ahead - PAIR_GAP) * 1.2, 0, Math.max(want, l.speed) * 1.3);
+  }
+
+  /** How far the leader is ahead along the route they share (m; negative = behind). */
+  private progressGap(p: Pedestrian, l: Pedestrian): number {
+    if (l.index === p.index) return l.along - p.along;
+    const back = l.index < p.index;
+    const from = back ? l : p;
+    const to = back ? p : l;
+    let gap = this.linkLen(p, from.index) - from.along;
+    for (let i = from.index + 1; i < to.index && i < from.index + 4; i++) gap += this.linkLen(p, i);
+    gap += to.along;
+    return back ? -gap : gap;
+  }
+
+  private linkLen(p: Pedestrian, i: number): number {
+    return i < p.path.length - 1 ? this.deps.nav.linkLength(p.path[i], p.path[i + 1]) : 0;
   }
 
   private arrive(p: Pedestrian): void {
@@ -513,6 +749,7 @@ export class Crowd {
       p.state = 'route';
       return;
     }
+    p.curSpeed = 0;
     // Stand back from the kerb, facing the road.
     this.place(p, 0, dt, nav.x[b] - nav.x[a], nav.z[b] - nav.z[a]);
     if (p.timer > 0) return;
@@ -525,13 +762,7 @@ export class Crowd {
   }
 
   /** Lateral stepping and slowing for people (and the player) ahead; returns a speed factor. */
-  private avoidance(p: Pedestrian, player: CrowdPlayer | null, a: number, b: number): number {
-    const nav = this.deps.nav;
-    const dx = nav.x[b] - nav.x[a];
-    const dz = nav.z[b] - nav.z[a];
-    const len = Math.hypot(dx, dz) || 1;
-    const fx = dx / len;
-    const fz = dz / len;
+  private avoidance(p: Pedestrian, player: CrowdPlayer | null, fx: number, fz: number): number {
     let factor = 1;
     let push = 0;
     const consider = (ox: number, oz: number, ovx: number, ovz: number): void => {
@@ -549,7 +780,8 @@ export class Crowd {
     for (const slot of this.found) {
       if (slot === p.slot) continue;
       const o = this.bySlot[slot];
-      if (!o || o === p.leader) continue;
+      // Companions walk beside each other.
+      if (!o || o === p.leader || o.leader === p) continue;
       consider(o.pos.x, o.pos.z, o.vx, o.vz);
     }
     if (player?.onFoot) {
@@ -558,65 +790,178 @@ export class Crowd {
       // Bumped by a sprinting player: a startled flinch.
       if (d2 < 0.6 && player.speed > 4.5) p.npc.animator.flinch(0.6);
     }
-    if (p.leader) p.sideTarget = Math.max(-MAX_SIDE, Math.min(MAX_SIDE, p.leader.side + 0.75));
-    else if (push !== 0) p.sideTarget = Math.max(-MAX_SIDE, Math.min(MAX_SIDE, p.side + push));
+    if (p.leader) p.sideTarget = clamp(p.leader.side + 0.75, -MAX_SIDE, MAX_SIDE);
+    else if (push !== 0) p.sideTarget = clamp(p.side + push, -MAX_SIDE, MAX_SIDE);
     return factor;
   }
 
-  /** Sets the pedestrian's pose from its path position (or holds it there). */
+  /** Comes to a quick stop along the current link (no further than its end), facing (faceX, faceZ). */
+  private coast(p: Pedestrian, dt: number, faceX: number, faceZ: number): void {
+    p.curSpeed = approach(p.curSpeed, 0, STARTLE_DECEL * dt);
+    if (p.path.length >= 2 && p.index < p.path.length - 1 && !p.rejoining) {
+      const len = this.deps.nav.linkLength(p.path[p.index], p.path[p.index + 1]);
+      p.along = Math.min(len, p.along + p.curSpeed * dt);
+    }
+    this.place(p, p.curSpeed, dt, faceX, faceZ);
+  }
+
+  /**
+   * Moves the pedestrian along its path: the body heads for the path point a little ahead of its
+   * place (`along` plus the lateral offset) at `speed` — exactly along the path on a straight, in a
+   * curve round corners, a little faster while it lags — so it never jumps. Its height is the
+   * sidewalk line plus the smoothly followed ground probe. Facing follows the motion (or turns to
+   * face (faceX, faceZ)); the animation gets the speed moved.
+   */
   private place(p: Pedestrian, speed: number, dt: number, faceX?: number, faceZ?: number): void {
     const nav = this.deps.nav;
-    let x = p.pos.x;
-    let z = p.pos.z;
-    let yaw = p.yaw;
+    // Where the body heads this tick, and how far it lags behind the point it follows.
+    let tx = p.pos.x;
+    let tz = p.pos.z;
+    let gap = 0;
     if (p.path.length >= 2 && p.index < p.path.length - 1) {
       const a = p.path[p.index];
       const b = p.path[p.index + 1];
-      const dx = nav.x[b] - nav.x[a];
-      const dz = nav.z[b] - nav.z[a];
-      const len = Math.hypot(dx, dz) || 1;
-      const t = Math.min(1, p.along / len);
-      const step = Math.min(1, dt * 2.5);
-      p.side += (p.sideTarget - p.side) * step;
+      const len = nav.linkLength(a, b);
+      nav.linkPoint(a, b, p.along, POINT);
+      if (!p.offSet) {
+        p.offX = POINT.dx;
+        p.offZ = POINT.dz;
+        p.offSet = true;
+      } else turnOffset(p, POINT.dx, POINT.dz, (speed * dt) / OFFSET_TURN_RADIUS);
+      p.side += clamp(p.sideTarget - p.side, -SIDE_SPEED * dt, SIDE_SPEED * dt);
       const crossing = p.crossing >= 0;
-      const side = crossing ? p.side * 0.5 : p.side;
-      x = nav.x[a] + dx * t - (dz / len) * side;
-      z = nav.z[a] + dz * t + (dx / len) * side;
-      if (speed > 0.05) yaw = Math.atan2(dx, dz);
-      p.groundY = nav.y[a] + (nav.y[b] - nav.y[a]) * t - (crossing && t > 0.25 && t < 0.75 ? 0.15 : 0);
+      p.sideScale += ((crossing ? 0.5 : 1) - p.sideScale) * Math.min(1, dt * 1.5);
+      // Pure pursuit of the point `lead` ahead (the place itself at the very end of the route).
+      const lead = this.aim(p, speed);
+      const rx = p.goalX - p.pos.x;
+      const rz = p.goalZ - p.pos.z;
+      const rl = Math.hypot(rx, rz);
+      gap = Math.max(0, rl - lead);
+      const pace = lead > 0.02 ? clamp(rl / lead, 0, PURSUIT_MAX) : PURSUIT_MAX;
+      const stride = Math.min(rl, speed * dt * pace);
+      if (rl > 1e-6) {
+        tx = p.pos.x + (rx / rl) * stride;
+        tz = p.pos.z + (rz / rl) * stride;
+      }
+      const t = len > 0 ? p.along / len : 0;
+      const dip = crossing ? KERB * smoothstep(0.1, 0.3, t) * (1 - smoothstep(0.7, 0.9, t)) : 0;
+      this.setNavY(p, POINT.y - dip);
     }
-    if (faceX !== undefined && faceZ !== undefined) yaw = Math.atan2(faceX, faceZ);
-    let y = p.groundY;
-    if (p.probeThisTick(this.tick)) {
-      if (this.deps.physics.castRay(x, y + 1.2, z, 0, -1, 0, 2.6, this.hit, GROUND)) p.groundY = this.hit.y;
-      y = p.groundY;
+    p.railGap = gap;
+    this.moveBody(p, tx, tz, dt, faceX, faceZ);
+  }
+
+  /**
+   * The point the body follows at path speed `speed` (into goalX/goalZ): `lead` metres ahead of its
+   * place, with the lateral offset (the place itself at the very end of the route). Leaves the
+   * place's path point in POINT and returns the lead.
+   */
+  private aim(p: Pedestrian, speed: number): number {
+    if (p.path.length < 2 || p.index >= p.path.length - 1) {
+      p.goalX = p.pos.x;
+      p.goalZ = p.pos.z;
+      return 0;
     }
+    this.deps.nav.linkPoint(p.path[p.index], p.path[p.index + 1], p.along, POINT);
+    const side = p.side * p.sideScale;
+    const lead = this.leadPoint(p, clamp(speed * LEAD_TIME, LEAD_MIN, LEAD_MAX));
+    const at = lead > 0.02 ? LEAD : POINT;
+    p.goalX = at.x - p.offZ * side;
+    p.goalZ = at.z + p.offX * side;
+    return lead;
+  }
+
+  /** Slows the body's own motion to a stop (startled: briskly), turning toward (faceX, faceZ). */
+  private brake(p: Pedestrian, dt: number, faceX: number, faceZ: number): void {
+    const v = Math.hypot(p.vx, p.vz);
+    const k = v > 1e-6 ? Math.max(0, v - STARTLE_DECEL * dt) / v : 0;
+    this.moveBody(p, p.pos.x + p.vx * k * dt, p.pos.z + p.vz * k * dt, dt, faceX, faceZ);
+  }
+
+  /**
+   * The path point `lead` metres ahead of the pedestrian's place (into LEAD), on later links when
+   * need be. Returns the lead found: less near the end of the route.
+   */
+  private leadPoint(p: Pedestrian, lead: number): number {
+    const nav = this.deps.nav;
+    let s = p.along + lead;
+    for (let i = p.index; i < p.path.length - 1; i++) {
+      const a = p.path[i];
+      const b = p.path[i + 1];
+      const len = nav.linkLength(a, b);
+      if (s <= len || i + 2 >= p.path.length || i >= p.index + 2) {
+        const at = Math.min(s, len);
+        nav.linkPoint(a, b, at, LEAD);
+        return lead - (s - at);
+      }
+      s -= len;
+    }
+    return 0;
+  }
+
+  /** Sets the sidewalk height under the pedestrian; a jump (new route, adopted) keeps the body height. */
+  private setNavY(p: Pedestrian, y: number): void {
+    const jump = y - p.navY;
+    if (Math.abs(jump) > 0.05) {
+      p.groundOffset -= jump;
+      p.groundTarget -= jump;
+    }
+    p.navY = y;
+  }
+
+  /**
+   * Moves the body toward (tx, tz) — its velocity changes by at most `accel` m/s² whatever asked for
+   * the move, so it never snaps — then sets the ground height, facing and the NPC itself.
+   */
+  private moveBody(
+    p: Pedestrian,
+    tx: number,
+    tz: number,
+    dt: number,
+    faceX?: number,
+    faceZ?: number,
+    accel = BODY_ACCEL,
+  ): void {
+    let x = tx;
+    let z = tz;
+    if (dt > 0) {
+      const dvx = (tx - p.pos.x) / dt - p.vx;
+      const dvz = (tz - p.pos.z) / dt - p.vz;
+      const dv = Math.hypot(dvx, dvz);
+      const max = accel * dt;
+      if (dv > max) {
+        x = p.pos.x + (p.vx + (dvx * max) / dv) * dt;
+        z = p.pos.z + (p.vz + (dvz * max) / dv) * dt;
+      }
+    }
+    if (
+      p.probeThisTick(this.tick) &&
+      this.deps.physics.castRay(x, p.navY + 1.2, z, 0, -1, 0, 2.6, this.hit, GROUND) &&
+      this.hit.y < p.navY + GROUND_ABOVE
+    )
+      p.groundTarget = this.hit.y - p.navY;
+    p.groundOffset += (p.groundTarget - p.groundOffset) * Math.min(1, dt * GROUND_RATE);
+    const y = p.navY + p.groundOffset;
     p.vx = dt > 0 ? (x - p.pos.x) / dt : 0;
     p.vz = dt > 0 ? (z - p.pos.z) / dt : 0;
+    const moved = Math.hypot(p.vx, p.vz);
     p.pos.x = x;
     p.pos.y = y;
     p.pos.z = z;
-    p.yaw = turnToward(p.yaw, yaw, dt * 8);
-    p.npc.moveTo(x, y, z, p.yaw, speed, dt, this.transforms);
+    let yaw = p.yaw;
+    if (faceX !== undefined && faceZ !== undefined && (faceX !== 0 || faceZ !== 0))
+      yaw = Math.atan2(faceX, faceZ);
+    else if (moved > 0.15) yaw = Math.atan2(p.vx, p.vz);
+    p.yaw = turnSmooth(p.yaw, yaw, dt);
+    p.npc.moveTo(x, y, z, p.yaw, moved, dt, this.transforms);
   }
 
   /** A quick sideways jump (out of a car's way, or away from a threat when trapped). */
   private evade(p: Pedestrian, dt: number): void {
-    const speed = 4.5;
-    const x = p.pos.x + p.evadeDir.x * speed * dt;
-    const z = p.pos.z + p.evadeDir.z * speed * dt;
-    p.vx = p.evadeDir.x * speed;
-    p.vz = p.evadeDir.z * speed;
-    p.pos.x = x;
-    p.pos.z = z;
-    if (
-      p.probeThisTick(this.tick) &&
-      this.deps.physics.castRay(x, p.pos.y + 1.2, z, 0, -1, 0, 2.6, this.hit, GROUND)
-    )
-      p.groundY = this.hit.y;
-    p.pos.y = p.groundY;
-    p.yaw = turnToward(p.yaw, Math.atan2(p.evadeDir.x, p.evadeDir.z), dt * 10);
-    p.npc.moveTo(x, p.pos.y, z, p.yaw, speed, dt, this.transforms);
+    p.curSpeed = approach(p.curSpeed, 4.5, 14 * dt);
+    const x = p.pos.x + p.evadeDir.x * p.curSpeed * dt;
+    const z = p.pos.z + p.evadeDir.z * p.curSpeed * dt;
+    this.moveBody(p, x, z, dt, p.evadeDir.x, p.evadeDir.z, EVADE_ACCEL);
     if (p.timer <= 0) {
       p.path.length = 0;
       p.threat.x = p.pos.x - p.evadeDir.x * 10;
@@ -630,6 +975,7 @@ export class Crowd {
     const npc = p.npc;
     p.vx = 0;
     p.vz = 0;
+    p.curSpeed = 0;
     if (npc.ragdoll) {
       npc.ragdoll.pelvis(this.local);
       p.pos.x = this.local.x;
@@ -645,7 +991,9 @@ export class Crowd {
       // Back on their feet: run from whatever hit them, along the sidewalks again.
       npc.driven = true;
       p.path.length = 0;
-      p.groundY = npc.downRoot.y;
+      p.navY = npc.downRoot.y;
+      p.groundOffset = 0;
+      p.groundTarget = 0;
       p.pos.y = npc.downRoot.y;
       p.yaw = npc.downRoot.yaw;
       this.startFleeing(p);
@@ -793,14 +1141,10 @@ export class Crowd {
     p.pos.x = nav.x[node] + (leader ? 0.6 : 0);
     p.pos.y = nav.y[node];
     p.pos.z = nav.z[node];
-    p.groundY = nav.y[node];
+    p.navY = nav.y[node];
     p.yaw = rng.range(-Math.PI, Math.PI);
-    if (leader) {
-      p.leader = leader;
-      p.path = leader.path;
-      p.index = leader.index;
-      p.state = leader.state === 'walk' ? 'walk' : 'route';
-    }
+    // A companion sets off with its leader (route() copies the leader's route once it walks).
+    if (leader) p.leader = leader;
     this.peds.push(p);
     this.bySlot[slot] = p;
     this.byNpc.set(npc, p);
@@ -869,9 +1213,9 @@ export class Crowd {
     p.pos.x = pos.x;
     p.pos.y = pos.y;
     p.pos.z = pos.z;
-    p.groundY = pos.y;
+    p.navY = pos.y;
     p.yaw = npc.motor.yaw;
-    // Walk straight over to the sidewalk, then on as usual.
+    // Walk straight over to the sidewalk (the body walks back to its path), then on as usual.
     p.path = [node, node];
     p.state = 'route';
     npc.driven = true;
@@ -894,9 +1238,29 @@ export class Crowd {
   }
 }
 
-function turnToward(current: number, target: number, maxStep: number): number {
-  let d = (target - current) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return current + Math.max(-maxStep, Math.min(maxStep, d));
+/** Turns the pedestrian's offset direction toward (dx, dz) by at most `maxAngle` radians. */
+function turnOffset(p: Pedestrian, dx: number, dz: number, maxAngle: number): void {
+  const cross = p.offX * dz - p.offZ * dx;
+  const dot = p.offX * dx + p.offZ * dz;
+  const angle = Math.atan2(cross, dot);
+  if (Math.abs(angle) <= maxAngle) {
+    p.offX = dx;
+    p.offZ = dz;
+    return;
+  }
+  const step = angle > 0 ? maxAngle : -maxAngle;
+  const c = Math.cos(step);
+  const s = Math.sin(step);
+  const x = p.offX * c - p.offZ * s;
+  const z = p.offX * s + p.offZ * c;
+  const len = Math.hypot(x, z) || 1;
+  p.offX = x / len;
+  p.offZ = z / len;
+}
+
+/** Eases a heading toward `target` (rate-limited), the way people turn. */
+function turnSmooth(current: number, target: number, dt: number): number {
+  const d = wrapAngle(target - current);
+  const step = clamp(d * Math.min(1, dt * 9), -7 * dt, 7 * dt);
+  return wrapAngle(current + step);
 }

@@ -32,6 +32,8 @@ interface Subject {
   readonly stride: () => number;
   readonly strides: number[];
   readonly angles: Record<string, number[][]>;
+  /** Motor per fixed step: x, y, z, yaw, speed (what the render interpolates between). */
+  readonly ticks: number[][];
 }
 
 const euler = new THREE.Euler();
@@ -68,6 +70,7 @@ export function setupAnimTrace(
     root: [],
     hipsY: [],
     angles: Object.fromEntries(TRACED.map((b) => [b, []])),
+    ticks: [],
   });
   engine.commands.register({
     name: 'animtrace',
@@ -98,6 +101,10 @@ export function setupAnimTrace(
       ticks.y.push(player.motor.position.y);
       ticks.grounded.push(player.motor.grounded);
       ticks.vy.push(player.motor.velocity.y);
+      for (const s of subjects) {
+        const m = s.motor;
+        s.ticks.push([m.position.x, m.position.y, m.position.z, m.yaw, m.speed]);
+      }
     },
   });
   engine.scheduler.addRender({
@@ -139,6 +146,7 @@ export function setupAnimTrace(
       hipsY: s.hipsY,
       strides: s.strides,
       angles: s.angles,
+      ticks: s.ticks,
     })),
   }));
 }

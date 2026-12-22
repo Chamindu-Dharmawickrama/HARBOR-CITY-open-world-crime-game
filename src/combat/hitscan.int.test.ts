@@ -4,6 +4,7 @@ import { buildClipLibrary } from '../characters/anim/clip-library';
 import { NpcManager } from '../characters/npc/npc-character';
 import { randomAppearance } from '../characters/rig/appearance';
 import { createCharacterMaterial } from '../characters/rig/character-mesh';
+import { BONE_INDEX } from '../characters/rig/skeleton-def';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../content/animations';
 import { weaponById } from '../content/weapons';
 import { Rng } from '../core/rng';
@@ -108,8 +109,8 @@ describe('hitscan', () => {
     expect(out.hitbox).toBe(-1);
   });
 
-  it('applies zone damage, then kills into a ragdoll pushed by the shot', () => {
-    const { hitscan, target, npcs } = setup();
+  it('applies zone damage, then kills: a short reaction, then a ragdoll pushed by the shot', () => {
+    const { hitscan, target, npcs, physics, render } = setup();
     const pistol = weaponById('pistol');
     if (!pistol) throw new Error('pistol');
     const out = emptyShotHit();
@@ -121,6 +122,7 @@ describe('hitscan', () => {
     hit.hitbox = out.hitbox;
     hit.damage = bulletDamage(pistol, out.distance, out.zone);
     hit.push = pistol.push;
+    hit.dz = 1;
     const outcome = { dealt: 0, killed: false, knockedDown: false };
     target.applyHit(hit, outcome);
     expect(outcome.dealt).toBeCloseTo(pistol.damage * pistol.headshot);
@@ -128,11 +130,81 @@ describe('hitscan', () => {
     expect(target.npc.health).toBeCloseTo(100 - 60);
     target.applyHit(hit, outcome);
     expect(outcome.killed).toBe(true);
-    expect(target.npc.ragdoll).not.toBeNull();
+    expect(outcome.knockedDown).toBe(true);
+    // A head shot drops them almost at once: a brief jolt, then the ragdoll.
+    expect(target.npc.state).toBe('dying');
+    expect(target.npc.ragdoll).toBeNull();
+    const fixed = npcs.createFixedSystem();
+    let ticks = 0;
+    while (!target.npc.ragdoll && ticks < 60) {
+      fixed.fixedUpdate?.({ dt: 1 / 60, tick: ticks, time: ticks / 60 });
+      physics.step();
+      render();
+      ticks++;
+    }
+    expect(ticks).toBeLessThanOrEqual(12);
     expect(npcs.activeRagdolls).toBe(1);
     // The head part moves away from the shooter.
     const head = target.npc.ragdoll?.bodies[2]?.linvel();
     expect(head?.z ?? 0).toBeGreaterThan(0.5);
+  });
+
+  it('a killing body shot: the body jolts, crumples, then falls and lies in view', () => {
+    const { target, npcs, physics, render } = setup();
+    const npc = target.npc;
+    const hips = npc.view.rig.bones[BONE_INDEX.hips];
+    const at = new THREE.Vector3();
+    const standing = hips.getWorldPosition(at).y;
+    const hit = emptyHit();
+    hit.kind = 'bullet';
+    hit.zone = 'torso';
+    hit.hitbox = 1;
+    hit.damage = 150;
+    hit.push = 1.8;
+    hit.dz = 1;
+    const outcome = { dealt: 0, killed: false, knockedDown: false };
+    target.applyHit(hit, outcome);
+    expect(outcome.killed).toBe(true);
+    expect(npc.state).toBe('dying');
+    const fixed = npcs.createFixedSystem();
+    const tick = (n: number): void => {
+      fixed.fixedUpdate?.({ dt: 1 / 60, tick: n, time: n / 60 });
+      physics.step();
+      render();
+    };
+    // Crumpling: still on its feet (no ragdoll yet), sinking, a stagger along the shot, visible.
+    let n = 0;
+    let lowest = standing;
+    while (npc.state === 'dying' && n < 120) {
+      tick(n++);
+      if (npc.state === 'dying') lowest = Math.min(lowest, hips.getWorldPosition(at).y);
+      expect(npc.view.root.parent).not.toBeNull();
+    }
+    expect(n / 60).toBeGreaterThan(0.3);
+    expect(n / 60).toBeLessThan(0.8);
+    expect(standing - lowest).toBeGreaterThan(0.12);
+    expect(npc.motor.position.z).toBeGreaterThan(10.05);
+    // The ragdoll takes over where the slump left off: the bones do not jump.
+    expect(npc.state).toBe('ragdoll');
+    const before = npc.view.rig.bones.map((b) => b.getWorldPosition(new THREE.Vector3()));
+    tick(n++);
+    let jump = 0;
+    npc.view.rig.bones.forEach(
+      (b, i) => (jump = Math.max(jump, b.getWorldPosition(at).distanceTo(before[i]))),
+    );
+    expect(jump).toBeLessThan(0.08);
+    // It falls, settles and stays: lying on the ground, in the scene, its bounds around the body.
+    while (npc.state === 'ragdoll' && n < 60 * 12) tick(n++);
+    expect(npc.state).toBe('dead');
+    render();
+    expect(npc.view.root.parent).not.toBeNull();
+    expect(hips.getWorldPosition(at).y).toBeLessThan(0.45);
+    const sphere = npc.view.rig.mesh.boundingSphere;
+    expect(sphere).not.toBeNull();
+    if (sphere) {
+      const centre = sphere.center.clone().applyMatrix4(npc.view.rig.mesh.matrixWorld);
+      expect(centre.distanceTo(at)).toBeLessThan(sphere.radius - 0.9);
+    }
   });
 
   it('armour soaks two thirds while it lasts', () => {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Crowd } from '../ai/pedestrians/crowd';
-import type { SidewalkNav } from '../ai/pedestrians/sidewalk-nav';
+import { emptyLinkPoint, type SidewalkNav } from '../ai/pedestrians/sidewalk-nav';
 import type { LaneNetwork } from '../ai/traffic/lane-network';
 import { Light } from '../ai/traffic/signals';
 import type { TrafficManager } from '../ai/traffic/traffic-manager';
@@ -20,6 +20,8 @@ export class TrafficDebugDraw {
   private readonly colors = new Float32Array(MAX_SEGMENTS * 6);
   private timer = 0;
   private readonly near: number[] = [];
+  private readonly point = emptyLinkPoint();
+  private readonly corner = { x: 0, z: 0 };
 
   constructor(
     private readonly net: LaneNetwork,
@@ -119,7 +121,19 @@ export class TrafficDebugDraw {
       for (let i = Math.max(0, p.index); i < p.path.length - 1; i++) {
         const a = p.path[i];
         const b = p.path[i + 1];
-        seg(nav.x[a], nav.y[a], nav.z[a], nav.x[b], nav.y[b], nav.z[b], 1, 0.9, 0.2);
+        // Round the block corners the way they walk it (1 m steps; a straight link is one segment).
+        const len = nav.linkLength(a, b);
+        const steps = nav.cornerOf(a, b, this.corner) ? Math.ceil(len) : 1;
+        let x = nav.x[a];
+        let y = nav.y[a];
+        let z = nav.z[a];
+        for (let k = 1; k <= steps; k++) {
+          const q = nav.linkPoint(a, b, (len * k) / steps, this.point);
+          seg(x, y, z, q.x, q.y, q.z, 1, 0.9, 0.2);
+          x = q.x;
+          y = q.y;
+          z = q.z;
+        }
       }
     }
     const geometry = this.lines.geometry;

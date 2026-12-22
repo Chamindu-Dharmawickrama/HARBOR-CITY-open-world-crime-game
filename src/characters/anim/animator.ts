@@ -11,6 +11,8 @@ export type AnimState = 'locomotion' | 'crouch' | 'air' | 'climb' | 'swim' | 'de
 export type AimStyle = 'unarmed' | 'melee' | 'pistol' | 'rifle' | 'throw';
 /** How the arms carry a weapon while not aiming. */
 export type CarryStyle = 'none' | 'melee' | 'pistol' | 'rifle';
+/** Where a blow landed, for the hit reaction (L/R = the character's own left and right). */
+export type HitReactZone = 'head' | 'torso' | 'pelvis' | 'armL' | 'armR' | 'legL' | 'legR';
 /** One-shot upper-body moves (strikes, throws, reloads, pump/bolt cycles). */
 export type ActionClip =
   'punch' | 'jab' | 'hook' | 'batSwing' | 'batOverhead' | 'throw' | 'reloadPistol' | 'reloadRifle' | 'pump';
@@ -135,6 +137,15 @@ const ARMS_SHOULDERS_MASK = boneMask([
 const ARMS_MASK = boneMask(['upperArmL', 'lowerArmL', 'handL', 'upperArmR', 'lowerArmR', 'handR']);
 const RIGHT_ARM_MASK = boneMask(['upperArmR', 'lowerArmR', 'handR']);
 const RAD2DEG = 180 / Math.PI;
+/** Hit reaction: the jolt peaks this long after the blow (s) and is gone after REACT_TIME. */
+const REACT_PEAK = 0.075;
+const REACT_TIME = 0.6;
+
+/** A jolt's weight `t` seconds after the blow: rises to 1 at REACT_PEAK, then dies away. */
+function jolt(t: number): number {
+  const u = t / REACT_PEAK;
+  return u * Math.exp(1 - u);
+}
 
 export function emptyAnimatorInput(): AnimatorInput {
   return {
@@ -160,9 +171,10 @@ export function emptyAnimatorInput(): AnimatorInput {
  * base state (speed-blended locomotion / crouch / air / climb / swim / death; standing shifts its
  * weight between stances) → the person's style (arm swing, posture, arm carriage) → crossfades →
  * landing overlay → idle arm habit → weapon carry (arms) → upper-body aim per weapon style →
- * one-shot moves (strikes, throws, reloads) → hands up → additive hit flinch and gun recoil →
- * breathing (faster after exertion), leans into acceleration and turns → procedural aim pitch
- * and head look. Allocation-free per update.
+ * one-shot moves (strikes, throws, reloads) → hands up → additive hit flinch, directional hit
+ * reaction per body zone and gun recoil → collapse (dying) → breathing (faster after exertion),
+ * leans into acceleration and turns → procedural aim pitch and head look. Allocation-free per
+ * update.
  */
 export class Animator {
   state: AnimState = 'locomotion';
@@ -188,6 +200,19 @@ export class Animator {
   private hitStrength = 0;
   private recoilTime = Infinity;
   private recoilStrength = 0;
+  // Directional hit reaction: zone, push in the body frame (back, left), strength, twist sign.
+  private reactTime = Infinity;
+  private reactZone: HitReactZone = 'torso';
+  private reactBack = 0;
+  private reactLeft = 0;
+  private reactStrength = 0;
+  private reactTwist = 1;
+  /**
+   * Dying: 0 = standing … 1 = slumped (knees give, the pelvis drops, the head and arms go limp).
+   * Set by the owner each frame; `collapseForward` leans the slump forward (shot from behind).
+   */
+  collapse = 0;
+  collapseForward = 0;
   private aimWeight = 0;
   private carryWeight = 0;
   private carryStyle: CarryStyle = 'none';
@@ -353,6 +378,22 @@ export class Animator {
     this.hitStrength = clamp01(strength);
   }
 
+  /**
+   * Reacts to a blow at `zone` travelling along (back, left) in the body frame — +back pushes the
+   * body backward (hit from the front), +left toward its own left: a quick jolt of the part that
+   * was hit (the head snaps back, the torso rocks and twists, an arm is thrown back, a leg buckles)
+   * that settles within REACT_TIME. A new blow replaces the last.
+   */
+  hitReact(zone: HitReactZone, back: number, left: number, strength: number): void {
+    const len = Math.hypot(back, left);
+    this.reactTime = 0;
+    this.reactZone = zone;
+    this.reactBack = len > 1e-6 ? back / len : 1;
+    this.reactLeft = len > 1e-6 ? left / len : 0;
+    this.reactStrength = clamp01(strength);
+    this.reactTwist = this.rng.chance(0.5) ? 1 : -1;
+  }
+
   update(input: AnimatorInput, dt: number, out: Pose): void {
     const next = this.stateFor(input);
     if (next !== this.state) {
@@ -458,6 +499,9 @@ export class Animator {
       addPose(out, this.tmp2, this.recoilStrength, out);
     }
     this.recoilTime += dt;
+    if (this.reactTime < REACT_TIME && this.state !== 'dead') this.applyReaction(out);
+    this.reactTime += dt;
+    if (this.collapse > 0 && this.state !== 'dead') this.applyCollapse(out);
 
     this.applyDynamics(input, dt, out);
 
@@ -531,6 +575,120 @@ export class Animator {
     pose.addEuler(B.upperArmR, st.stoop * 0.8, 0, -st.armOut);
     pose.addEuler(B.lowerArmL, -st.elbow, 0, 0);
     pose.addEuler(B.lowerArmR, -st.elbow, 0, 0);
+  }
+
+  /** The directional hit reaction (see `hitReact`). */
+  private applyReaction(out: Pose): void {
+    const B = BONE_INDEX;
+    const k = this.reactStrength * jolt(this.reactTime);
+    const b = this.reactBack * k;
+    const l = this.reactLeft * k;
+    const tw = this.reactTwist * k;
+    const s = this.scale;
+    switch (this.reactZone) {
+      case 'head':
+        // The head snaps along the blow; the body flinches under it.
+        out.addEuler(B.neck, -10 * b, 6 * tw, -6 * l);
+        out.addEuler(B.head, -24 * b, 10 * tw, -14 * l);
+        out.addEuler(B.spine, -5 * b, 0, -3 * l);
+        out.addEuler(B.chest, -4 * b, 0, 0);
+        this.startle(out, k * 1.2);
+        out.hips[1] -= 0.04 * k * s;
+        return;
+      case 'torso':
+      case 'pelvis': {
+        // Rocked along the blow and twisted; the head lags, the knees give a little.
+        const low = this.reactZone === 'pelvis';
+        out.addEuler(B.hips, low ? -8 * b : -2 * b, low ? 6 * tw : 0, low ? -6 * l : 0);
+        out.addEuler(B.spine, -12 * b, 8 * tw, -8 * l);
+        out.addEuler(B.chest, -10 * b, 6 * tw, -5 * l);
+        out.addEuler(B.neck, 6 * b, 0, 4 * l);
+        out.addEuler(B.head, 4 * b, -4 * tw, 4 * l);
+        this.startle(out, k);
+        this.buckle(out, k * (low ? 0.8 : 0.45), k * (low ? 0.8 : 0.45));
+        return;
+      }
+      case 'armL':
+      case 'armR': {
+        // That arm is thrown back along the blow and the shoulder turns with it.
+        const left = this.reactZone === 'armL';
+        const m = left ? 1 : -1;
+        const arm = 18 + 10 * Math.abs(b);
+        out.addEuler(left ? B.clavicleL : B.clavicleR, 0, 14 * m * k, 6 * m * k);
+        out.addEuler(left ? B.upperArmL : B.upperArmR, arm * k, 0, 12 * m * k);
+        out.addEuler(left ? B.lowerArmL : B.lowerArmR, -24 * k, 0, 0);
+        out.addEuler(B.chest, -4 * b, 12 * m * k, -4 * l);
+        out.addEuler(B.spine, -3 * b, 5 * m * k, 0);
+        out.addEuler(B.head, 0, -6 * m * k, 0);
+        return;
+      }
+      case 'legL':
+      case 'legR': {
+        // The leg buckles: the knee gives, that side of the pelvis drops, arms out for balance.
+        const left = this.reactZone === 'legL';
+        this.buckle(out, left ? k * 1.6 : k * 0.3, left ? k * 0.3 : k * 1.6);
+        out.addEuler(B.hips, 0, 0, (left ? -7 : 7) * k);
+        out.addEuler(B.spine, 9 * k, 0, (left ? 5 : -5) * k);
+        out.addEuler(B.chest, 5 * k, 0, 0);
+        out.addEuler(B.upperArmL, -8 * k, 0, 16 * k);
+        out.addEuler(B.upperArmR, -8 * k, 0, -16 * k);
+        return;
+      }
+    }
+  }
+
+  /** Startled arms: drawn up and in, elbows bent (weight k). */
+  private startle(out: Pose, k: number): void {
+    const B = BONE_INDEX;
+    out.addEuler(B.clavicleL, 0, 0, 8 * k);
+    out.addEuler(B.clavicleR, 0, 0, -8 * k);
+    out.addEuler(B.upperArmL, -12 * k, 0, 10 * k);
+    out.addEuler(B.upperArmR, -12 * k, 0, -10 * k);
+    out.addEuler(B.lowerArmL, -22 * k, 0, 0);
+    out.addEuler(B.lowerArmR, -22 * k, 0, 0);
+  }
+
+  /**
+   * Knees give way (weights per leg): thigh forward, shin back by twice as much, foot kept flat,
+   * the pelvis lowered to match.
+   */
+  private buckle(out: Pose, kl: number, kr: number): void {
+    const B = BONE_INDEX;
+    const deg = 14;
+    out.addEuler(B.upperLegL, -deg * kl, 0, 0);
+    out.addEuler(B.lowerLegL, 2 * deg * kl, 0, 0);
+    out.addEuler(B.footL, -deg * kl, 0, 0);
+    out.addEuler(B.upperLegR, -deg * kr, 0, 0);
+    out.addEuler(B.lowerLegR, 2 * deg * kr, 0, 0);
+    out.addEuler(B.footR, -deg * kr, 0, 0);
+    // Two 0.45 m leg segments at `deg`: the hip comes down by 0.9 (1 − cos).
+    out.hips[1] -= 0.9 * (1 - Math.cos((deg * Math.PI) / 180)) * Math.max(kl, kr) * this.scale;
+  }
+
+  /** The dying slump (`collapse`): knees give, the pelvis sinks, the head and arms go limp. */
+  private applyCollapse(out: Pose): void {
+    const B = BONE_INDEX;
+    const c = smoothstep(0, 1, clamp01(this.collapse));
+    // Arms fall to the sides (toward the hanging stance), the hands drop.
+    this.clips.idle.sample(0, this.tmp);
+    blendPoses(out, this.tmp, 0.75 * c, out, ARMS_SHOULDERS_MASK);
+    const deg = 42 * c;
+    out.addEuler(B.upperLegL, -deg, 0, 3 * c);
+    out.addEuler(B.lowerLegL, 2 * deg, 0, 0);
+    out.addEuler(B.footL, -deg, 0, 0);
+    out.addEuler(B.upperLegR, -deg * 0.85, 0, -3 * c);
+    out.addEuler(B.lowerLegR, 2 * deg * 0.85, 0, 0);
+    out.addEuler(B.footR, -deg * 0.85, 0, 0);
+    out.hips[1] -= 0.9 * (1 - Math.cos((deg * Math.PI) / 180)) * this.scale;
+    // The torso folds over the bent legs (further when hit from behind), the head drops.
+    const fwd = 10 + 14 * clamp01(this.collapseForward);
+    out.addEuler(B.hips, fwd * 0.5 * c, 0, 0);
+    out.addEuler(B.spine, fwd * c, 0, 0);
+    out.addEuler(B.chest, fwd * 0.6 * c, 0, 0);
+    out.addEuler(B.neck, 18 * c, 0, 0);
+    out.addEuler(B.head, 14 * c, 8 * c * this.reactTwist, 0);
+    out.addEuler(B.clavicleL, 0, 0, -6 * c);
+    out.addEuler(B.clavicleR, 0, 0, 6 * c);
   }
 
   /** Breathing (deeper and faster after exertion) and leans into acceleration and turns. */

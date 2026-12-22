@@ -142,6 +142,66 @@ describe('Animator', () => {
     expect(Math.abs(angleX(out, 'spine') - before)).toBeLessThan(2.5);
   });
 
+  it('a head shot from the front snaps the head back, then it settles', () => {
+    const a = new Animator(library, { style: STILL });
+    const out = new Pose();
+    const input = emptyAnimatorInput();
+    run(a, input, 1, out);
+    const before = poseJoints(out).position.head.clone();
+    a.hitReact('head', 1, 0, 1);
+    run(a, input, 0.08, out);
+    // Model frame: +Z forward.
+    expect(poseJoints(out).position.head.z).toBeLessThan(before.z - 0.03);
+    run(a, input, 0.6, out);
+    expect(poseJoints(out).position.head.distanceTo(before)).toBeLessThan(0.012);
+  });
+
+  it('a torso shot from the left side rocks the chest to the right', () => {
+    const a = new Animator(library, { style: STILL });
+    const out = new Pose();
+    const input = emptyAnimatorInput();
+    run(a, input, 1, out);
+    const before = poseJoints(out).position.neck.clone();
+    // Travelling toward the body's right (−left): +X is the character's left.
+    a.hitReact('torso', 0, -1, 1);
+    run(a, input, 0.08, out);
+    expect(poseJoints(out).position.neck.x).toBeLessThan(before.x - 0.02);
+  });
+
+  it('a leg shot buckles that knee and drops that side', () => {
+    const a = new Animator(library, { style: STILL });
+    const out = new Pose();
+    const input = emptyAnimatorInput();
+    run(a, input, 1, out);
+    const hips = out.hips[1];
+    a.hitReact('legL', 1, 0, 1);
+    run(a, input, 0.08, out);
+    const knee = (bone: 'lowerLegL' | 'lowerLegR'): number => {
+      const [x, , , w] = out.quat(bone);
+      return (2 * Math.atan2(x, w) * 180) / Math.PI;
+    };
+    expect(knee('lowerLegL')).toBeGreaterThan(knee('lowerLegR') + 12);
+    expect(out.hips[1]).toBeLessThan(hips - 0.01);
+  });
+
+  it('collapsing sinks the pelvis over bent knees with the feet kept under the body', () => {
+    const a = new Animator(library, { style: STILL });
+    const out = new Pose();
+    const input = emptyAnimatorInput();
+    run(a, input, 1, out);
+    const standing = poseJoints(out).position;
+    const hipsY = standing.hips.y;
+    const foot = standing.footL.clone();
+    a.collapse = 1;
+    run(a, input, 0.1, out);
+    const slumped = poseJoints(out).position;
+    expect(hipsY - slumped.hips.y).toBeGreaterThan(0.15);
+    expect(Math.abs(slumped.footL.y - foot.y)).toBeLessThan(0.05);
+    expect(Math.abs(slumped.footL.z - foot.z)).toBeLessThan(0.1);
+    // The head drops forward of the hips.
+    expect(slumped.head.z).toBeGreaterThan(slumped.hips.z);
+  });
+
   it('foot planting only applies on the ground once a fade completes', () => {
     const a = new Animator(library);
     const out = new Pose();

@@ -367,6 +367,29 @@ export interface SidewalkGraphResult {
   crosswalks: Crosswalk[];
 }
 
+/** Ring nodes are this far apart along each block's sidewalk centre line (m). */
+const RING_SPACING = 12;
+
+/**
+ * Vertices of the closed ring `path` between its samples, which `resamplePolyline` places every
+ * `spacing` metres from path[0]: `corners[i]` lies on the way from sample i to sample i + 1 (the
+ * last wraps round to sample 0). A vertex within 5 cm of a sample is that sample, not a corner.
+ */
+export function ringCorners(path: readonly Vec2[], count: number, spacing: number): Vec2[][] {
+  const corners: Vec2[][] = [];
+  for (let i = 0; i < count; i++) corners.push([]);
+  let arc = 0;
+  for (let i = 1; i < path.length; i++) {
+    arc += distance(path[i - 1], path[i]);
+    const k = Math.floor(arc / spacing);
+    const off = arc - k * spacing;
+    // Only kept samples count (the generator drops a last one within a quarter spacing of path[0]).
+    if ((k < count && off < 0.05) || (k + 1 < count && spacing - off < 0.05)) continue;
+    corners[Math.min(k, count - 1)].push(path[i]);
+  }
+  return corners;
+}
+
 /** Sidewalk rings around every block plus crosswalk links across each junction approach. */
 export function buildSidewalkGraph(
   graph: PlanarGraph,
@@ -379,8 +402,9 @@ export function buildSidewalkGraph(
   for (const block of blocks) {
     const sidewalk = terrain.district(block.district).sidewalkWidth;
     const path = insetPolygon(block.curb, sidewalk / 2) ?? block.curb;
-    const ring = resamplePolyline([...path, path[0]], 12).slice(0, -1);
+    const ring = resamplePolyline([...path, path[0]], RING_SPACING).slice(0, -1);
     if (ring.length < 3) continue;
+    const corners = ringCorners(path, ring.length, RING_SPACING);
     const first = nodes.length;
     ring.forEach((p, i) => {
       nodes.push({
@@ -390,6 +414,7 @@ export function buildSidewalkGraph(
         z: p.z,
         links: [first + ((i + 1) % ring.length), first + ((i - 1 + ring.length) % ring.length)],
         crossingJunction: -1,
+        corners: corners[i],
       });
     });
   }

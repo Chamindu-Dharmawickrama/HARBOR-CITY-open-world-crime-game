@@ -49,6 +49,9 @@ interface TargetInfo {
   state: string;
   ragdoll: boolean;
   finite: boolean;
+  y: number;
+  inScene: boolean;
+  hipsY: number;
 }
 
 const BOOT = 'test=1&preset=low';
@@ -140,7 +143,7 @@ test.describe('M5 — combat', () => {
       list.filter((t) => t.kind === 'npc'),
     );
     expect(dummy?.health).toBeCloseTo(100 - 60 - 24, 0);
-    // A third shot kills: the body falls as a ragdoll.
+    // A third shot kills: the body jolts and crumples on its feet, in view …
     await command(page, 'aimat torso');
     await waitTicks(page, 36);
     await click(page);
@@ -148,9 +151,17 @@ test.describe('M5 — combat', () => {
     c = await probe<CombatProbe>(page, 'combat');
     expect(c.lastHit?.killed).toBe(true);
     expect(c.stats.kills).toBe(1);
-    expect(c.ragdolls).toBe(1);
     expect(c.fx?.tracers ?? 0).toBeGreaterThanOrEqual(3);
     expect(c.fx?.flashes ?? 0).toBeGreaterThanOrEqual(3);
+    const victim = (await probe<TargetInfo[]>(page, 'targets')).find((t) => t.kind === 'npc');
+    expect(victim?.inScene).toBe(true);
+    expect(['dying', 'ragdoll']).toContain(victim?.state);
+    // … then falls as a ragdoll.
+    await page.waitForFunction(
+      () => (window.__HARBOR__?.probe('combat') as { ragdolls: number }).ragdolls === 1,
+      undefined,
+      { timeout: 15_000 },
+    );
     await waitTicks(page, 12);
     await screenshot(page, 'M5', 'shot-ragdoll');
     await mouse(page, 2, false);
@@ -164,6 +175,9 @@ test.describe('M5 — combat', () => {
     expect(body?.alive).toBe(false);
     expect(body?.state).toBe('dead');
     expect(body?.finite).toBe(true);
+    // The body stays where it fell, drawn, lying on the ground.
+    expect(body?.inScene).toBe(true);
+    expect(Math.abs((body?.hipsY ?? -100) - (body?.y ?? 0))).toBeLessThan(0.6);
     expect(errors).toEqual([]);
   });
 

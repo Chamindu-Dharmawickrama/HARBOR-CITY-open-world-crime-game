@@ -15,11 +15,27 @@ export type DistrictLookup = (x: number, z: number) => DistrictId | null;
 const CELL = 24;
 /** Crossing a road costs this much extra (m) so routes do not zigzag across streets. */
 const CROSSING_PENALTY = 10;
+/** A point on a sidewalk link's centre line and the travel direction there (unit, x/z). */
+export interface LinkPoint {
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
+}
+
+export function emptyLinkPoint(): LinkPoint {
+  return { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+}
 
 /**
  * The sidewalk graph for pedestrians: node positions, adjacency (crosswalks across internal
  * junction links removed), which links are crosswalks, points of interest by kind, a grid for
  * nearest-node queries, and A* routing (binary heap, bounded expansion).
+ *
+ * Ring nodes lie every 12 m along each block's sidewalk, so a block corner usually lies between
+ * two of them and the straight link cuts it — up to ~4 m across the corner lot and into the corner
+ * building. Such links are walked through their corners (`linkLength`, `linkPoint`).
  */
 export class SidewalkNav {
   readonly count: number;
@@ -33,6 +49,14 @@ export class SidewalkNav {
   readonly poisByKind: ReadonlyMap<PoiKind, readonly number[]>;
   private readonly crossingByLink = new Map<number, number>();
   private readonly grid = new Map<number, number[]>();
+  // Ring links bent round block corners: corner points in walking order from `bendFrom`.
+  private readonly bendByLink = new Map<number, number>();
+  private readonly bendFrom: number[] = [];
+  private readonly bendStart: number[] = [];
+  private readonly bendCount: number[] = [];
+  private readonly bendLength: number[] = [];
+  private readonly bendX: number[] = [];
+  private readonly bendZ: number[] = [];
   // A* scratch.
   private readonly g: Float64Array;
   private readonly from: Int32Array;
@@ -80,11 +104,78 @@ export class SidewalkNav {
     const { pois, byKind } = this.buildPois(layout);
     this.pois = pois;
     this.poisByKind = byKind;
+    this.buildCorners(layout);
   }
 
   /** Crosswalk id of the link a → b, or −1. */
   crossing(a: number, b: number): number {
     return this.crossingByLink.get(a * this.count + b) ?? -1;
+  }
+
+  /** Ring links bent round a block corner (tests and debug). */
+  get bentLinks(): number {
+    return this.bendFrom.length;
+  }
+
+  /** The first corner on the way from a to b (into `out`), or false when the link is straight. */
+  cornerOf(a: number, b: number, out: { x: number; z: number }): boolean {
+    const id = this.bendByLink.get(a * this.count + b);
+    if (id === undefined) return false;
+    const j = this.bendStart[id] + (this.bendFrom[id] === a ? 0 : this.bendCount[id] - 1);
+    out.x = this.bendX[j];
+    out.z = this.bendZ[j];
+    return true;
+  }
+
+  /** Walking length of the link a → b (round its corners, if it has any). */
+  linkLength(a: number, b: number): number {
+    const id = this.bendByLink.get(a * this.count + b);
+    return id === undefined ? this.distance(a, b) : this.bendLength[id];
+  }
+
+  /**
+   * Centre-line point `s` metres along the link a → b (clamped to it) and the travel direction
+   * there; the height is linear between the two nodes.
+   */
+  linkPoint(a: number, b: number, s: number, out: LinkPoint): LinkPoint {
+    const x = this.x;
+    const z = this.z;
+    const id = this.bendByLink.get(a * this.count + b);
+    const len = id === undefined ? this.distance(a, b) : this.bendLength[id];
+    const u = len > 1e-6 ? Math.max(0, Math.min(1, s / len)) : 0;
+    out.y = this.y[a] + (this.y[b] - this.y[a]) * u;
+    let along = u * len;
+    let fx = x[a];
+    let fz = z[a];
+    const corners = id === undefined ? 0 : this.bendCount[id];
+    const forward = id !== undefined && this.bendFrom[id] === a;
+    const start = id === undefined ? 0 : this.bendStart[id];
+    for (let i = 0; i <= corners; i++) {
+      let tx = x[b];
+      let tz = z[b];
+      if (i < corners) {
+        const j = forward ? start + i : start + corners - 1 - i;
+        tx = this.bendX[j];
+        tz = this.bendZ[j];
+      }
+      const dx = tx - fx;
+      const dz = tz - fz;
+      const segment = Math.sqrt(dx * dx + dz * dz);
+      if (segment > 1e-6 && (along <= segment || i === corners)) {
+        const k = Math.min(1, along / segment);
+        out.dx = dx / segment;
+        out.dz = dz / segment;
+        out.x = fx + dx * k;
+        out.z = fz + dz * k;
+        return out;
+      }
+      along -= segment;
+      fx = tx;
+      fz = tz;
+    }
+    out.x = fx;
+    out.z = fz;
+    return out;
   }
 
   /** Nearest node to (x, z) within `maxDistance`, or −1. */
@@ -221,6 +312,34 @@ export class SidewalkNav {
       fs[i] = lastF;
     }
     return top;
+  }
+
+  /** Ring links with corners between their nodes (`SidewalkNode.corners`, toward `links[0]`). */
+  private buildCorners(layout: CityLayout): void {
+    const n = this.count;
+    for (const node of layout.sidewalks) {
+      const corners = node.corners;
+      const to = node.links[0];
+      if (corners.length === 0 || to === undefined) continue;
+      const id = this.bendFrom.length;
+      this.bendFrom.push(node.id);
+      this.bendStart.push(this.bendX.length);
+      this.bendCount.push(corners.length);
+      let length = 0;
+      let px = node.x;
+      let pz = node.z;
+      for (const c of corners) {
+        this.bendX.push(c.x);
+        this.bendZ.push(c.z);
+        length += Math.sqrt((c.x - px) ** 2 + (c.z - pz) ** 2);
+        px = c.x;
+        pz = c.z;
+      }
+      length += Math.sqrt((this.x[to] - px) ** 2 + (this.z[to] - pz) ** 2);
+      this.bendLength.push(length);
+      this.bendByLink.set(node.id * n + to, id);
+      this.bendByLink.set(to * n + node.id, id);
+    }
   }
 
   private buildPois(layout: CityLayout): { pois: Poi[]; byKind: Map<PoiKind, number[]> } {

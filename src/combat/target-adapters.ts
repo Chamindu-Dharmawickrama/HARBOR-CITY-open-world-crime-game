@@ -2,6 +2,7 @@ import type { RigidBody } from '@dimforge/rapier3d-compat';
 import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
 import type { PlayerCharacter } from '../characters/player/player-character';
 import type { CharacterView } from '../characters/rig/character-view';
+import type { BoneName } from '../characters/rig/skeleton-def';
 import { ARMOR_ABSORB } from '../characters/stats/vitals';
 import { clamp } from '../core/math';
 import { hitboxBone, HitboxSet } from './hitboxes/hitbox-set';
@@ -17,9 +18,24 @@ function knockVelocity(hit: CombatHit, scale: number, out: { x: number; y: numbe
 
 const vel = { x: 0, y: 0, z: 0 };
 
+/** The bone a hit landed on (blasts and fire, which have no hitbox: the chest). */
+function hitBone(hit: CombatHit): BoneName {
+  return hit.hitbox >= 0 ? hitboxBone(hit.hitbox) : hit.zone === 'head' ? 'head' : 'spine';
+}
+
+/** Standing states in which a killing shot or blow plays the dying reaction before the fall. */
+function canCrumple(npc: NpcCharacter, hit: CombatHit): boolean {
+  if (hit.knockdown || hit.kind === 'blast' || hit.kind === 'vehicle') return false;
+  if (npc.ragdoll || npc.seat || npc.motor.mode !== 'ground') return false;
+  const s = npc.state;
+  return s === 'idle' || s === 'walk' || s === 'stumble' || s === 'flee' || s === 'combat';
+}
+
 /**
- * An NPC as a combat target: armour soaks hits, flinches on light hits, ragdolls when knocked
- * down or killed (the hit body part gets the bullet's push), slumps when killed at the wheel.
+ * An NPC as a combat target: armour soaks hits; every bullet or blow jolts the part it hit
+ * (directional reaction), heavy ones stagger. Killed on its feet by a shot or a blow, it reacts and
+ * crumples, then falls as a ragdoll pushed by the hit; blasts, vehicles and knockdowns ragdoll at
+ * once. Killed at the wheel, it slumps.
  */
 export class NpcTarget implements CombatTarget {
   readonly kind = 'npc' as const;
@@ -75,11 +91,11 @@ export class NpcTarget implements CombatTarget {
     out.killed = false;
     out.knockedDown = false;
     if (!npc.alive) {
-      // A body: shots and blasts still move it.
+      // A body: shots and blasts still move it; someone still crumpling goes down at once.
       if (npc.ragdoll) {
         knockVelocity(hit, 0.6, vel);
         npc.ragdoll.pushPart(hitboxBone(Math.max(0, hit.hitbox)), vel.x, vel.y * 0.3, vel.z);
-      }
+      } else if (npc.state === 'dying') npc.hurryDeath(hitBone(hit), hit.dx, hit.dz, hit.push);
       return;
     }
     let amount = hit.damage;
@@ -98,6 +114,9 @@ export class NpcTarget implements CombatTarget {
       // In a vehicle: no ragdoll inside the cabin.
       if (killed) npc.slump();
       else npc.animator.flinch(1);
+    } else if (killed && canCrumple(npc, hit)) {
+      npc.die(hitBone(hit), hit.dx, hit.dz, hit.push);
+      out.knockedDown = true;
     } else if (killed || hit.knockdown) {
       knockVelocity(hit, killed ? 1 : 0.8, vel);
       this.npcs.knockDown(npc, vel.x, vel.y, vel.z);
@@ -105,7 +124,9 @@ export class NpcTarget implements CombatTarget {
         npc.ragdoll.pushPart(hitboxBone(hit.hitbox), hit.dx * hit.push * 1.5, 0, hit.dz * hit.push * 1.5);
       out.knockedDown = true;
     } else {
-      npc.animator.flinch(clamp(dealt / 30, 0.35, 1));
+      const strength = clamp(dealt / 30, 0.35, 1);
+      if (hit.kind === 'bullet' || hit.kind === 'melee') npc.react(hitBone(hit), hit.dx, hit.dz, strength);
+      else npc.animator.flinch(strength);
       // Heavy blows rock fighters on their own feet back a step.
       if (dealt >= 25 && hit.kind !== 'fire') npc.stagger(hit.dx, hit.dz, 0.25 + Math.min(0.3, dealt / 200));
     }

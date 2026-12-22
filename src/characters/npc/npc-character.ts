@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { wrapAngle } from '../../core/math';
+import { smoothstep, wrapAngle } from '../../core/math';
 import { Rng } from '../../core/rng';
 import type { Entity } from '../../ecs/entity';
 import type { FixedSystem, RenderContext, RenderSystem } from '../../ecs/scheduler';
@@ -12,8 +12,15 @@ import {
   type TransformStore,
 } from '../../ecs/transform';
 import type { World } from '../../ecs/world';
-import type { PhysicsWorld } from '../../physics/physics-world';
-import { Animator, emptyAnimatorInput, type AimStyle, type CarryStyle } from '../anim/animator';
+import { Group, interactionGroups } from '../../physics/collision-groups';
+import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
+import {
+  Animator,
+  emptyAnimatorInput,
+  type AimStyle,
+  type CarryStyle,
+  type HitReactZone,
+} from '../anim/animator';
 import type { ClipLibrary } from '../anim/clip';
 import { motionStyleFor } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
@@ -28,14 +35,25 @@ import { Ragdoll } from '../ragdoll/ragdoll';
 import type { CharacterAppearance } from '../rig/appearance';
 import { buildCharacter, buildNearDetail, disposeCharacter } from '../rig/character-mesh';
 import { CharacterView } from '../rig/character-view';
-import { BONE_INDEX } from '../rig/skeleton-def';
+import { BONE_INDEX, type BoneName } from '../rig/skeleton-def';
 
 /**
  * idle / walk (moved by the crowd AI) / seated (in a vehicle) / stumble → flee (own motor, after
- * being pulled out of a car) / ragdoll (physics) → down (lying, alive) → getUp, or dead.
+ * being pulled out of a car) / ragdoll (physics) → down (lying, alive) → getUp, or dead. Killed on
+ * their feet by a shot or a blow: dying (reacts and crumples) → ragdoll → dead.
  */
 export type NpcState =
-  'idle' | 'walk' | 'seated' | 'stumble' | 'flee' | 'combat' | 'ragdoll' | 'down' | 'dead' | 'getUp';
+  | 'idle'
+  | 'walk'
+  | 'seated'
+  | 'stumble'
+  | 'flee'
+  | 'combat'
+  | 'dying'
+  | 'ragdoll'
+  | 'down'
+  | 'dead'
+  | 'getUp';
 
 /** Drives an NPC's own motor while it is in the 'combat' state (the combat AI). */
 export interface NpcController {
@@ -54,12 +72,70 @@ export interface NpcAim {
 }
 
 const GET_UP_TIME = 1.1;
+/**
+ * Seconds a person killed on their feet takes to crumple before the ragdoll takes the fall, by
+ * where the blow landed (a head shot drops them at once, a leg gives way more slowly).
+ */
+const DYING_TIME: Record<HitReactZone, readonly [number, number]> = {
+  head: [0.1, 0.18],
+  torso: [0.42, 0.65],
+  pelvis: [0.38, 0.55],
+  armL: [0.5, 0.75],
+  armR: [0.5, 0.75],
+  legL: [0.55, 0.8],
+  legR: [0.55, 0.8],
+};
+/** A stagger along the killing blow (m/s per m/s of push, at most DYING_DRIFT_MAX), dying away. */
+const DYING_DRIFT = 0.45;
+const DYING_DRIFT_MAX = 1.1;
+/** The ragdoll takes over with this share of the blow's push (the body is already sinking). */
+const DYING_PUSH = 0.45;
+/** Pelvis this far below where it stood (m) with nothing under it: fell through unstreamed ground. */
+const RESCUE_DROP = 2.5;
+const WORLD_ONLY = interactionGroups(0xffff, Group.WORLD);
+const rescueHit = createRayHit();
+
+/** The reaction zone of a bone (where on the body a blow landed). */
+export function reactionZone(bone: BoneName): HitReactZone {
+  switch (bone) {
+    case 'head':
+    case 'neck':
+      return 'head';
+    case 'hips':
+      return 'pelvis';
+    case 'clavicleL':
+    case 'upperArmL':
+    case 'lowerArmL':
+    case 'handL':
+      return 'armL';
+    case 'clavicleR':
+    case 'upperArmR':
+    case 'lowerArmR':
+    case 'handR':
+      return 'armR';
+    case 'upperLegL':
+    case 'lowerLegL':
+    case 'footL':
+    case 'toesL':
+      return 'legL';
+    case 'upperLegR':
+    case 'lowerLegR':
+    case 'footR':
+    case 'toesR':
+      return 'legR';
+    case 'root':
+    case 'spine':
+    case 'chest':
+      return 'torso';
+  }
+}
 
 /**
  * A non-player character: motor + skinned view + animator. Drivers sit in vehicles, get pulled
  * out and run (their own motor); pedestrians are moved along sidewalk paths by the crowd AI
- * (`moveTo`, no character-controller sweep). Hit hard, an NPC becomes a ragdoll, then lies
- * still (frozen pose) and gets up again — or stays down when it has no health left.
+ * (`moveTo`, no character-controller sweep). Blows jolt the part they hit (`react`). Hit hard,
+ * an NPC becomes a ragdoll, then lies still (frozen pose) and gets up again — or stays down when it
+ * has no health left. Killed on its feet, it first reacts and crumples (`die`), then falls.
  */
 export class NpcCharacter {
   readonly motor: CharacterMotor;
@@ -112,6 +188,14 @@ export class NpcCharacter {
   private readonly gazeRng: Rng;
   private groundY = 0;
   private readonly pelvis = { x: 0, y: 0, z: 0 };
+  /** Height of the root last placed (standing: the feet). */
+  private rootY = 0;
+  // Dying: the slump's length, the stagger along the blow, the push and part the ragdoll gets.
+  private dyingTime = 0;
+  private readonly dyingDrift = { x: 0, z: 0, speed: 0 };
+  readonly deathPush = { x: 0, y: 0, z: 0 };
+  deathBone: BoneName = 'spine';
+  private readonly reactRng: Rng;
 
   constructor(
     physics: PhysicsWorld,
@@ -132,6 +216,8 @@ export class NpcCharacter {
     this.curiosity = style.curiosity;
     this.gazeRng = new Rng(`gaze:${Math.round(style.seed * 0xffffffff)}`);
     this.gazeWait = this.gazeRng.range(1, 6);
+    this.reactRng = new Rng(`react:${Math.round(style.seed * 0xffffffff)}`);
+    this.rootY = y;
     this.entity = world.create();
     world.add(this.entity, Transform);
     teleport(world.soa(Transform), this.entity, x, y, z);
@@ -146,11 +232,79 @@ export class NpcCharacter {
     return this.health > 0;
   }
 
-  /** Lying on the ground or flying through the air. */
+  /** Going down, lying on the ground or flying through the air. */
   get knockedDown(): boolean {
     return (
-      this.state === 'ragdoll' || this.state === 'down' || this.state === 'dead' || this.state === 'getUp'
+      this.state === 'ragdoll' ||
+      this.state === 'down' ||
+      this.state === 'dead' ||
+      this.state === 'getUp' ||
+      this.state === 'dying'
     );
+  }
+
+  /** Height the ragdoll started from (where the NPC stood). */
+  get standY(): number {
+    return this.groundY;
+  }
+
+  /**
+   * Reacts to a blow at `bone` travelling along (dx, dz) (world) with `strength` 0..1: the part
+   * that was hit jolts along the blow (see `Animator.hitReact`).
+   */
+  react(bone: BoneName, dx: number, dz: number, strength: number): void {
+    const yaw = this.view.heading;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    // Body frame: forward (sin, cos), left (cos, −sin). A blow from the front pushes back.
+    const back = -(dx * fx + dz * fz);
+    const left = dx * fz - dz * fx;
+    this.animator.hitReact(reactionZone(bone), back, left, strength);
+  }
+
+  /**
+   * Killed on its feet by a blow at `bone` travelling along (dx, dz) with `push` (m/s): reacts,
+   * staggers a little along the blow and crumples; the manager then lets the ragdoll take the fall
+   * (`deathPush` at `deathBone`).
+   */
+  die(bone: BoneName, dx: number, dz: number, push: number): void {
+    this.react(bone, dx, dz, 1);
+    const [lo, hi] = DYING_TIME[reactionZone(bone)];
+    // Harder blows (a shotgun at close range) drop them sooner.
+    const time = this.reactRng.range(lo, hi) / Math.max(1, push / 2.5);
+    const len = Math.hypot(dx, dz) || 1;
+    this.state = 'dying';
+    this.timer = time;
+    this.dyingTime = time;
+    this.staggerTime = 0;
+    this.deathBone = bone;
+    this.deathPush.x = (dx / len) * push;
+    this.deathPush.y = 0;
+    this.deathPush.z = (dz / len) * push;
+    this.dyingDrift.x = dx / len;
+    this.dyingDrift.z = dz / len;
+    this.dyingDrift.speed = Math.min(DYING_DRIFT_MAX, push * DYING_DRIFT);
+    const p = this.motor.position;
+    const r = this.downRoot;
+    r.x = p.x;
+    r.y = this.rootY;
+    r.z = p.z;
+    r.yaw = this.view.heading;
+    // Shot from behind, the body folds forward.
+    const yaw = r.yaw;
+    this.animator.collapseForward = dx * Math.sin(yaw) + dz * Math.cos(yaw) > 0.3 ? 1 : 0;
+    this.animator.collapse = 0;
+  }
+
+  /** A blow to someone already dying: a jolt, and they go down at once. */
+  hurryDeath(bone: BoneName, dx: number, dz: number, push: number): void {
+    if (this.state !== 'dying') return;
+    this.react(bone, dx, dz, 1);
+    const len = Math.hypot(dx, dz) || 1;
+    this.deathBone = bone;
+    this.deathPush.x += (dx / len) * push;
+    this.deathPush.z += (dz / len) * push;
+    this.timer = Math.min(this.timer, 0.06);
   }
 
   /** Sits in a vehicle seat (collider off). */
@@ -211,6 +365,7 @@ export class NpcCharacter {
     transforms: TransformStore,
   ): void {
     this.motor.placeKinematic(x, y, z, yaw, speed, dt);
+    this.rootY = y;
     const half = yaw / 2;
     setPose(transforms, this.entity, x, y, z, 0, Math.sin(half), 0, Math.cos(half));
   }
@@ -221,7 +376,7 @@ export class NpcCharacter {
       this.ragdoll.push(vx, vy, vz);
       return;
     }
-    this.groundY = this.motor.position.y;
+    this.groundY = this.state === 'dying' ? this.downRoot.y : this.motor.position.y;
     this.seat = null;
     this.vehicleId = -1;
     this.pendingKnock = null;
@@ -231,8 +386,11 @@ export class NpcCharacter {
     this.knockdowns++;
   }
 
-  /** Ends the ragdoll: keeps its last pose and lies there (or is dead). */
-  freeze(): void {
+  /**
+   * Ends the ragdoll: keeps its last pose and lies there (or is dead). `atStand`: it fell through
+   * the world, so it lies where it stood instead.
+   */
+  freeze(atStand = false): void {
     const r = this.ragdoll;
     if (!r) return;
     r.pelvis(this.pelvis);
@@ -240,9 +398,9 @@ export class NpcCharacter {
     const root = this.downRoot;
     root.x = this.pelvis.x;
     root.z = this.pelvis.z;
-    root.y = Math.min(this.groundY, this.pelvis.y - 0.1);
+    root.y = atStand ? this.groundY : Math.min(this.groundY, this.pelvis.y - 0.1);
     root.yaw = yaw;
-    r.writePose(this.downPose, root.x, root.y, root.z, root.yaw);
+    r.writePose(this.downPose, root.x, root.y, root.z, root.yaw, atStand ? this.groundY + 0.15 : undefined);
     r.dispose();
     this.ragdoll = null;
     this.state = this.alive ? 'down' : 'dead';
@@ -274,6 +432,10 @@ export class NpcCharacter {
       return;
     }
     this.timer -= dt;
+    if (this.state === 'dying') {
+      this.stepDying(dt, transforms);
+      return;
+    }
     if (this.state === 'down' || this.state === 'dead') return;
     if (this.state === 'getUp') {
       if (this.timer <= 0) this.state = 'idle';
@@ -305,19 +467,37 @@ export class NpcCharacter {
       if (this.timer <= 0) this.state = 'idle';
     }
     this.motor.step(cmd, dt);
+    this.rootY = p.y;
     const half = this.motor.yaw / 2;
     setPose(transforms, this.entity, p.x, p.y, p.z, 0, Math.sin(half), 0, Math.cos(half));
+  }
+
+  /** Crumpling: a stagger along the blow that dies away as the knees give. */
+  private stepDying(dt: number, transforms: TransformStore): void {
+    const r = this.downRoot;
+    const u = this.dyingTime > 0 ? 1 - Math.max(0, this.timer) / this.dyingTime : 1;
+    const d = this.dyingDrift;
+    const v = d.speed * (1 - u);
+    r.x += d.x * v * dt;
+    r.z += d.z * v * dt;
+    this.motor.placeKinematic(r.x, r.y, r.z, r.yaw, v, dt);
+    const half = r.yaw / 2;
+    setPose(transforms, this.entity, r.x, r.y, r.z, 0, Math.sin(half), 0, Math.cos(half));
+    // The jolt first, then the slump.
+    this.animator.collapse = smoothstep(0.1, 1, u);
   }
 
   render(ctx: RenderContext, transforms: TransformStore): void {
     const seat = this.seat;
     const input = this.input;
     if (this.ragdoll) {
-      // Physics drives the skeleton; the root sits under the pelvis.
+      // Physics drives the skeleton. The root goes under the pelvis, so the view's bounds follow
+      // the body wherever it falls (bounds are centred 0.8 × scale above the root).
       this.ragdoll.pelvis(this.pelvis);
       const yaw = this.ragdoll.heading();
-      this.ragdoll.writePose(this.pose, this.pelvis.x, this.groundY, this.pelvis.z, yaw);
-      this.view.setTransform(this.pelvis.x, this.groundY, this.pelvis.z, yaw);
+      const y = this.pelvis.y - 0.8 * this.view.scale;
+      this.ragdoll.writePose(this.pose, this.pelvis.x, y, this.pelvis.z, yaw);
+      this.view.setTransform(this.pelvis.x, y, this.pelvis.z, yaw);
       this.view.applyPose(this.pose);
       return;
     }
@@ -339,7 +519,7 @@ export class NpcCharacter {
         this.view.applyPose(this.pose);
         return;
       }
-    } else if (this.state === 'getUp') {
+    } else if (this.state === 'getUp' || this.state === 'dying') {
       const r = this.downRoot;
       this.view.setTransform(r.x, r.y, r.z, r.yaw);
       input.seatedClip = null;
@@ -360,11 +540,13 @@ export class NpcCharacter {
     input.crouched = this.state === 'combat' && motor.crouched;
     input.verticalSpeed = motor.velocity.y;
     const aim = this.aim;
-    input.aiming = aim.aiming && !seat;
+    // The dead (and dying) hold nothing up any more.
+    const able = !seat && this.alive;
+    input.aiming = aim.aiming && able;
     input.aimStyle = aim.style;
-    input.carry = seat ? 'none' : aim.carry;
+    input.carry = able ? aim.carry : 'none';
     input.aimPitch = aim.pitch;
-    input.handsUp = aim.handsUp && !seat;
+    input.handsUp = aim.handsUp && able;
     input.heading = this.view.heading;
     input.lookYaw = this.headYaw;
     this.animator.update(input, this.animDt, this.pose);
@@ -457,6 +639,7 @@ export class NpcManager {
   nearBuildsPerFrame = 1;
   private readonly transforms: TransformStore;
   private readonly ragdolls: NpcCharacter[] = [];
+  private readonly probe = { x: 0, y: 0, z: 0 };
 
   constructor(
     private readonly physics: PhysicsWorld,
@@ -528,6 +711,18 @@ export class NpcManager {
     this.ragdolls.push(npc);
   }
 
+  /**
+   * A ragdoll far below where it stood with no ground under it (none streamed there, or it slipped
+   * through): it would fall forever, out of sight. Bodies that sank in the water are left alone.
+   */
+  private fellThrough(npc: NpcCharacter): boolean {
+    const r = npc.ragdoll;
+    if (!r) return false;
+    const p = r.pelvis(this.probe);
+    if (p.y > npc.standY - RESCUE_DROP || this.env.isWater(p.x, p.z)) return false;
+    return !this.physics.castRay(p.x, p.y + 0.5, p.z, 0, -1, 0, 60, rescueHit, WORLD_ONLY);
+  }
+
   /** Removes NPCs farther than `radius` from (x, z) that nobody else manages. */
   cull(x: number, z: number, radius: number): void {
     for (let i = this.npcs.length - 1; i >= 0; i--) {
@@ -550,12 +745,19 @@ export class NpcManager {
             this.knockDown(npc, k.vx, k.vy, k.vz);
           }
           npc.step(ctx.dt, this.transforms);
+          // Crumpled: the ragdoll takes the fall, the blow pushing the part it hit.
+          if (npc.state === 'dying' && npc.timer <= 0) {
+            const k = npc.deathPush;
+            this.knockDown(npc, k.x * DYING_PUSH, 0.2, k.z * DYING_PUSH);
+            npc.ragdoll?.pushPart(npc.deathBone, k.x * DYING_PUSH, 0, k.z * DYING_PUSH);
+          }
         }
-        // Settled ragdolls freeze into a lying pose.
+        // Settled ragdolls freeze into a lying pose; one that fell through the world lies where it stood.
         for (let i = this.ragdolls.length - 1; i >= 0; i--) {
           const npc = this.ragdolls[i];
-          if (npc.ragdoll?.settled ?? true) {
-            npc.freeze();
+          const fell = this.fellThrough(npc);
+          if (fell || (npc.ragdoll?.settled ?? true)) {
+            npc.freeze(fell);
             this.ragdolls.splice(i, 1);
           }
         }

@@ -141,18 +141,37 @@ const PARTS: readonly PartSpec[] = [
 
 export const RAGDOLL_PART_COUNT = PARTS.length;
 
+/** No part moves faster than this (m/s): a bad contact never launches a body out of sight. */
+const MAX_SPEED = 28;
+/**
+ * For its first EARLY_TIME seconds a ragdoll moves at most 1.5 × the push it was given + 3 m/s:
+ * one that starts overlapping a car or a wall is eased out instead of shot away.
+ */
+const EARLY_TIME = 0.3;
+
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
+const v3 = new THREE.Vector3();
 const q1 = new THREE.Quaternion();
 const q2 = new THREE.Quaternion();
 const qInv = new THREE.Quaternion();
 const partOfBone = new Int8Array(BONES.length).fill(-1);
 PARTS.forEach((p, i) => (partOfBone[BONE_INDEX[p.bone]] = i));
+/** Per part: the bones without parts between its parent part's bone and its own, top first. */
+const BETWEEN: readonly (readonly number[])[] = PARTS.map((p) => {
+  const out: number[] = [];
+  if (p.parent < 0) return out;
+  const top = PARTS[p.parent].bone;
+  for (let b = BONE_PARENT[p.bone]; b && b !== top; b = BONE_PARENT[b]) out.unshift(BONE_INDEX[b]);
+  return out;
+});
 
 /**
  * A physics ragdoll for one character: 11 Rapier bodies posed from the character's current
  * skeleton, joined by spherical joints (hips, shoulders, neck, waist — damped, no cone limits)
- * and limited hinges (knees, elbows). `writePose` maps the bodies back onto the skeleton.
+ * and limited hinges (knees, elbows). Bones without a part of their own (chest, clavicles, head,
+ * hands, feet) keep the rotation they had when it started, in the joints and in the pose, so the
+ * hand-over from the animation is seamless. `writePose` maps the bodies back onto the skeleton.
  */
 export class Ragdoll {
   readonly bodies: RigidBody[] = [];
@@ -162,6 +181,10 @@ export class Ragdoll {
   stillTime = 0;
   private readonly scale: number;
   private readonly rot: THREE.Quaternion[] = PARTS.map(() => new THREE.Quaternion());
+  /** Speed limit while young (see EARLY_TIME); raised by later pushes. */
+  private earlyCap: number;
+  /** Local rotations of the bones without a part, as they were at the start. */
+  private readonly frozen = new Float32Array(BONES.length * 4);
 
   constructor(
     private readonly physics: PhysicsWorld,
@@ -174,8 +197,16 @@ export class Ragdoll {
     const { rapier, world } = physics;
     this.scale = height / 1.8;
     const s = this.scale;
+    this.earlyCap = Math.hypot(vx, vy, vz) * 1.5 + 3;
     const bones = view.rig.bones;
     view.root.updateMatrixWorld(true);
+    for (let b = 0; b < BONES.length; b++) {
+      const q = bones[b].quaternion;
+      this.frozen[b * 4] = q.x;
+      this.frozen[b * 4 + 1] = q.y;
+      this.frozen[b * 4 + 2] = q.z;
+      this.frozen[b * 4 + 3] = q.w;
+    }
     for (let i = 0; i < PARTS.length; i++) {
       const part = PARTS[i];
       const bone = bones[BONE_INDEX[part.bone]];
@@ -207,7 +238,7 @@ export class Ragdoll {
       world.createCollider(desc, body);
       this.bodies.push(body);
     }
-    // Joints: anchors are rest-pose offsets from the parent part's bone through any frozen bones.
+    // Joints: anchors are offsets from the parent part's bone through any frozen bones (as posed).
     for (let i = 1; i < PARTS.length; i++) {
       const part = PARTS[i];
       const anchor = this.restOffset(PARTS[part.parent].bone, part.bone);
@@ -232,25 +263,31 @@ export class Ragdoll {
     }
   }
 
-  /** Rest-pose position of bone `to`'s joint in the frame of ancestor bone `from`. */
+  /**
+   * Position of bone `to`'s joint in the frame of ancestor bone `from`: the rest offsets down the
+   * chain, turned by the frozen bones in between as they were posed.
+   */
   private restOffset(from: BoneName, to: BoneName): { x: number; y: number; z: number } {
     const rest = this.view.rig.rest;
-    let x = 0;
-    let y = 0;
-    let z = 0;
-    let b: BoneName | null = to;
-    while (b && b !== from) {
-      const r = rest[BONE_INDEX[b]];
-      x += r.x;
-      y += r.y;
-      z += r.z;
-      b = BONE_PARENT[b];
+    // The chain below `from`, top first.
+    const chain: BoneName[] = [];
+    for (let b: BoneName | null = to; b && b !== from; b = BONE_PARENT[b]) chain.unshift(b);
+    v3.set(0, 0, 0);
+    q2.identity();
+    for (const b of chain) {
+      const i = BONE_INDEX[b];
+      v1.copy(rest[i]).applyQuaternion(q2);
+      v3.add(v1);
+      const f = i * 4;
+      q1.set(this.frozen[f], this.frozen[f + 1], this.frozen[f + 2], this.frozen[f + 3]);
+      q2.multiply(q1);
     }
-    return { x, y, z };
+    return { x: v3.x, y: v3.y, z: v3.z };
   }
 
   /** Adds a velocity change to every part (impacts, explosions). */
   push(dvx: number, dvy: number, dvz: number): void {
+    this.earlyCap = Math.max(this.earlyCap, Math.hypot(dvx, dvy, dvz) * 1.5 + 3);
     for (const b of this.bodies) {
       const v = b.linvel();
       b.setLinvel({ x: v.x + dvx, y: v.y + dvy, z: v.z + dvz }, true);
@@ -272,6 +309,7 @@ export class Ragdoll {
     }
     const body = this.bodies[b < 0 ? 1 : b];
     if (!body) return;
+    this.earlyCap = Math.max(this.earlyCap, Math.hypot(dvx, dvy, dvz) * 1.5 + 3);
     const v = body.linvel();
     body.setLinvel({ x: v.x + dvx, y: v.y + dvy, z: v.z + dvz }, true);
     this.stillTime = 0;
@@ -292,17 +330,20 @@ export class Ragdoll {
     return best;
   }
 
-  /** Tracks how long the ragdoll has been at rest. */
+  /** Tracks how long the ragdoll has been at rest, and caps the parts' speed. */
   step(dt: number): void {
     this.age += dt;
+    const cap = this.age < EARLY_TIME ? Math.min(MAX_SPEED, this.earlyCap) : MAX_SPEED;
     let moving = false;
     for (const b of this.bodies) {
       const v = b.linvel();
       const w = b.angvel();
-      if (v.x * v.x + v.y * v.y + v.z * v.z > 0.04 || w.x * w.x + w.y * w.y + w.z * w.z > 0.5) {
-        moving = true;
-        break;
+      const v2 = v.x * v.x + v.y * v.y + v.z * v.z;
+      if (v2 > cap * cap) {
+        const k = cap / Math.sqrt(v2);
+        b.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true);
       }
+      if (v2 > 0.04 || w.x * w.x + w.y * w.y + w.z * w.z > 0.5) moving = true;
     }
     this.stillTime = moving ? 0 : this.stillTime + dt;
   }
@@ -334,9 +375,10 @@ export class Ragdoll {
 
   /**
    * Writes the ragdoll onto a skeleton pose relative to a root at (rx, ry, rz) facing `yaw`:
-   * bone rotations from the parts (frozen bones at rest) and the hips offset.
+   * bone rotations from the parts (frozen bones as they started) and the hips offset. `pelvisY`
+   * puts the pelvis at that height instead of where its body is.
    */
-  writePose(out: Pose, rx: number, ry: number, rz: number, yaw: number): void {
+  writePose(out: Pose, rx: number, ry: number, rz: number, yaw: number, pelvisY?: number): void {
     q2.setFromAxisAngle(v1.set(0, 1, 0), yaw);
     qInv.copy(q2).invert();
     for (let i = 0; i < PARTS.length; i++) {
@@ -347,16 +389,25 @@ export class Ragdoll {
       const o = b * 4;
       const p = partOfBone[b];
       if (p < 0) {
-        out.rot[o] = 0;
-        out.rot[o + 1] = 0;
-        out.rot[o + 2] = 0;
-        out.rot[o + 3] = 1;
+        out.rot[o] = this.frozen[o];
+        out.rot[o + 1] = this.frozen[o + 1];
+        out.rot[o + 2] = this.frozen[o + 2];
+        out.rot[o + 3] = this.frozen[o + 3];
         continue;
       }
-      // Local = inverse(parent part world) · part world; the hips are relative to the root.
+      // Local = inverse(parent bone world) · part world, the parent bone's world being the parent
+      // part's turned by the frozen bones in between; the hips are relative to the root.
       const parent = PARTS[p].parent;
       if (parent < 0) q1.copy(qInv).multiply(this.rot[p]);
-      else q1.copy(this.rot[parent]).invert().multiply(this.rot[p]);
+      else {
+        q1.copy(this.rot[parent]);
+        for (const f of BETWEEN[p]) {
+          const k = f * 4;
+          q2.set(this.frozen[k], this.frozen[k + 1], this.frozen[k + 2], this.frozen[k + 3]);
+          q1.multiply(q2);
+        }
+        q1.invert().multiply(this.rot[p]);
+      }
       out.rot[o] = q1.x;
       out.rot[o + 1] = q1.y;
       out.rot[o + 2] = q1.z;
@@ -364,7 +415,7 @@ export class Ragdoll {
     }
     const h = this.bodies[0].translation();
     const restHips = this.view.rig.rest[BONE_INDEX.hips];
-    v1.set(h.x - rx, h.y - ry, h.z - rz).applyQuaternion(qInv);
+    v1.set(h.x - rx, (pelvisY ?? h.y) - ry, h.z - rz).applyQuaternion(qInv);
     out.hips[0] = v1.x - restHips.x;
     out.hips[1] = v1.y - restHips.y;
     out.hips[2] = v1.z - restHips.z;
