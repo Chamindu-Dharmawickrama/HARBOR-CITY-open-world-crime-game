@@ -358,7 +358,7 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - **Saving** to the browser (IndexedDB): three manual slots plus an **autosave** at mission checkpoints and passes.
   A save holds where you are, health, armour, money, weapons and ammo, outfits, the time and weather, story
   progress, the garages and your statistics. The save format is versioned and older saves are upgraded on load.
-- A **title menu** (Continue, New game, Load, Settings), and a pause menu with the map, Load, **Settings** (gameplay,
+- A **title menu** (Continue, New game, Load, Settings, Exit game), and a pause menu with the map, Load, **Settings** (gameplay,
   graphics, audio, controls) and **Stats**. Every menu works with the mouse, the keyboard (arrows or WASD, Space,
   Backspace, Esc) and a gamepad (D-pad, A, B, Start).
 - Settings: manual gearbox, gamepad lock-on, mouse aim assist, minimap rotation, subtitles, tutorial hints; graphics
@@ -366,6 +366,9 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - **Full screen** by default, from your first click or key press (browsers don't let a page do it on its own).
   Choose **Window** in **Settings → Graphics → Screen** to stay windowed; the choice is remembered. In Chrome and
   Edge a short Esc pauses and holding Esc leaves full screen.
+- **Exit game** in the title menu (from play: **Esc → Quit to title**) closes the tab. Browsers only allow that in a
+  tab opened from a link; in a tab where you typed the address, the game shuts down, leaves full screen and shows a
+  page that says you can close the tab.
 - A **weapon wheel** (hold Tab or LB): the game slows down while you point at a weapon with the mouse or the right
   stick.
 - The HUD also shows a clock and a "Saving…" / "Loading area…" indicator.

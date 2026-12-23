@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Harbor City</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 24px;
+        box-sizing: border-box;
+        text-align: center;
+        background: radial-gradient(circle at 50% 40%, #1b2a3a 0%, #0b0f14 75%);
+        color: #e8edf2;
+        font:
+          16px/1.5 system-ui,
+          'Segoe UI',
+          Roboto,
+          Helvetica,
+          Arial,
+          sans-serif;
+      }
+      h1 {
+        margin: 0 0 8px;
+        color: #ffb547;
+        font-size: 40px;
+        font-weight: 900;
+        letter-spacing: 0.32em;
+        text-indent: 0.32em;
+      }
+      p {
+        margin: 0;
+      }
+      .note {
+        color: #8a97a6;
+        font-size: 14px;
+      }
+      kbd {
+        padding: 2px 7px;
+        border-radius: 4px;
+        background: #1a2533;
+        font:
+          600 14px ui-monospace,
+          'Cascadia Mono',
+          Consolas,
+          monospace;
+      }
+      a {
+        margin-top: 14px;
+        padding: 10px 22px;
+        border-radius: 6px;
+        background: #1a2533;
+        color: inherit;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      a:hover,
+      a:focus-visible {
+        background: #26374b;
+        outline: none;
+        box-shadow: inset 3px 0 0 #ffb547;
+      }
+    </style>
+  </head>
+  <body data-testid="exit-page">
+    <h1>HARBOR CITY</h1>
+    <p>Thanks for playing. The game has closed.</p>
+    <p>You can close this tab now: <kbd id="close-keys">Ctrl + W</kbd></p>
+    <p class="note">Your browser only lets you close this tab yourself.</p>
+    <a id="again" href="./" data-testid="exit-again">Play again</a>
+    <script>
+      // The game's own options (?seed=, ?preset=…) come along, so "Play again" opens the same city.
+      document.getElementById('again').href = './' + window.location.search;
+      if (/Mac/.test(navigator.platform)) document.getElementById('close-keys').textContent = '⌘ W';
+    </script>
+  </body>
+</html>

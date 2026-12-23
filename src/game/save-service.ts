@@ -90,7 +90,8 @@ export class SaveService {
       const url = new URL(window.location.href);
       url.searchParams.set('seed', String(game.seed));
       url.searchParams.set('load', slot);
-      window.location.assign(url.toString());
+      // Replaced, not added to the history: a tab with earlier pages may not close itself (exitGame).
+      window.location.replace(url.toString());
       return this.status('Travelling to that city…');
     }
     this.apply(game, slot);

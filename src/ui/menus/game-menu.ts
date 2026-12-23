@@ -14,6 +14,7 @@ export interface GameMenuActions {
   /** Title menu. */
   continueGame?(): void;
   newGame?(): void;
+  exitGame?(): void;
 }
 
 export interface GameMenuParts {
@@ -96,6 +97,7 @@ export class GameMenu {
         }),
       );
     if (a.quitToTitle) main.appendChild(this.button('Quit to title', 'menu-quit', () => a.quitToTitle?.()));
+    if (a.exitGame) main.appendChild(this.button('Exit game', 'title-exit', () => a.exitGame?.()));
 
     // ---- settings (tabs) ----
     const settings = this.newPage('settings');

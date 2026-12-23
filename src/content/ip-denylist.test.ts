@@ -38,12 +38,12 @@ const SOURCES = import.meta.glob<string>('/src/**/*.{ts,css,html,json}', {
   import: 'default',
   eager: true,
 });
-const INDEX_HTML = import.meta.glob<string>('/index.html', { query: '?raw', import: 'default', eager: true });
+const PAGES = import.meta.glob<string>('/*.html', { query: '?raw', import: 'default', eager: true });
 
 const SELF = '/src/content/ip-denylist.test.ts';
 
 describe('IP deny-list', () => {
-  const files = Object.entries({ ...SOURCES, ...INDEX_HTML }).filter(([path]) => path !== SELF);
+  const files = Object.entries({ ...SOURCES, ...PAGES }).filter(([path]) => path !== SELF);
 
   it('scans a meaningful number of files', () => {
     expect(files.length).toBeGreaterThan(20);

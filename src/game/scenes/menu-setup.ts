@@ -4,6 +4,7 @@ import { cloneBindings } from '../../core/input/bindings';
 import type { SaveSlot } from '../../save/save-game';
 import { ActivityIndicator } from '../../ui/hud/activity-indicator';
 import { WeaponWheel, type WheelEntry } from '../../ui/hud/weapon-wheel';
+import { exitGame } from '../../ui/exit-game';
 import { GameMenu } from '../../ui/menus/game-menu';
 import { StoryCompleteScreen } from '../../ui/screens/story-complete';
 import type { SettingsModel } from '../../ui/menus/settings-panel';
@@ -54,7 +55,7 @@ export interface MenuHandle {
 /**
  * Menus over the city: the pause menu (resume, map, load, settings with gameplay / graphics /
  * audio / controls tabs, stats, respawn, quit to title), the title menu (continue, new game,
- * load, settings), the settings applied live, the weapon wheel (slow motion while held) and
+ * load, settings, exit game), the settings applied live, the weapon wheel (slow motion while held) and
  * the activity indicator ("Saving…", "Loading area…").
  */
 export function setupMenus(engine: Engine, deps: MenuSceneDeps): MenuHandle {
@@ -162,6 +163,7 @@ export function setupMenus(engine: Engine, deps: MenuSceneDeps): MenuHandle {
           newGame();
           host.close();
         },
+        exitGame,
       },
       {
         controls: controlsModel,
