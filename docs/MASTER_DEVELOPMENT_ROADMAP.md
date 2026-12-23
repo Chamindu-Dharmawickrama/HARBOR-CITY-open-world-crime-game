@@ -78,7 +78,7 @@ together. The plan gives no dates, because the audit offers no basis for them.
 | Affected systems | Physics, vehicles, characters, crowd, props, traffic, combat, main loop, rendering, streaming |
 | Relevant files | `src/physics/physics-world.ts`, `src/physics/collision-groups.ts`, `src/vehicles/damage/vehicle-damage.ts`, `src/vehicles/sim/raycast-vehicle.ts`, `src/combat/vehicle-impacts.ts`, `src/ai/pedestrians/crowd.ts`, `src/characters/npc/npc-character.ts`, `src/characters/player/player-character.ts`, `src/characters/ragdoll/ragdoll.ts`, `src/world/props/prop-manager.ts`, `src/world/mesh/building-mesh.ts`, `src/core/loop.ts`, `src/ecs/scheduler.ts`, `src/world/streaming/worker-pool.ts`, `src/rendering/game-renderer.ts` |
 | Dependencies | None |
-| Implementation tasks | P1-01 to P1-15, below |
+| Implementation tasks | P1-01 to P1-16, below |
 | Complexity | **High** |
 | Priority | **Critical** |
 | Risks | Changed damage affects every chase and mission; changed collision groups can let people fall into vehicles; saved time can be lost through flickering shadows |
@@ -302,6 +302,19 @@ P1-02 · **done**
 - *Result, passed on:* 4 of 129 parked cars appeared in plain view, at 96 to 138 m. P2-10 covers them together with the
   pedestrians. Single long frames at street level (S-05) come from outside the script; P7-08 looks at them on a quiet machine.
 
+**P1-16 · Roads without walls** · W-07, W-08 · Complexity Medium · Priority High · added while the phase was tested · **done**
+
+- *Found by the scripted run through the missions:* on the way to the bridge in mission 9 the car stopped dead on a clear road.
+  Junctions were drawn flat, 10 to 25 m from the ends of their roads, and on a hillside that made a step of up to 2.5 m.
+- *Done when* no road of the city has a step that stops a car, and no hole beside it.
+- *Result:* a test follows both wheel tracks of every lane and of every turn, 411 km, over the ground as it is drawn and
+  collided with. Steps above 0.4 m: none on the roads instead of 217, three in the turns instead of 390, where a corner is cut across
+  the kerb. Seven roads that lay buried under yards are back, and so is the missing ground at the tunnel. Roads,
+  blocks, buildings, props and places are where they were.
+- *Also fixed:* the walls of the tunnel ramp, the sides of the bridges and the kerbs along the water could not be seen from the
+  road (W-08), and the pale teeth along the pavements of Linden Heights are gone.
+- *Left for later:* roads still lie level across a slope, which makes high kerbs on some hillsides (W-09, P4-07).
+
 ### Acceptance criteria
 
 - All REG tests for the findings of this phase pass; none is marked as expected to fail any more.
@@ -387,7 +400,7 @@ P1-02 · **done**
 | Field | |
 |---|---|
 | Objective | Things in the city can be moved and broken, with consequences that last for a while |
-| Existing problems | W-01 to W-03, W-05, W-06, K-09, N-10, N-11, F-04, part of M-04 |
+| Existing problems | W-01 to W-03, W-05, W-06, W-09, K-09, N-10, N-11, F-04, part of M-04 |
 | Proposed solution | Props as data with stages of damage; blasts, bullets and fire act on them; broken things change the world; repair after some hours |
 | Affected systems | Props, explosions, gunfire, traffic signals, street light, rain, saves, city generator |
 | Relevant files | `src/world/props/prop-library.ts`, `src/world/props/prop-manager.ts`, `src/world/gen/props.ts`, `src/world/gen/nav.ts`, `src/combat/explosions.ts`, `src/combat/gunfire.ts`, `src/rendering/environment/light-map.ts`, `src/rendering/environment/rain.ts`, `src/ai/traffic/signals.ts`, `src/ai/density.ts`, `src/save/save-game.ts` |
@@ -406,13 +419,13 @@ P1-02 · **done**
 | **P4-04 More kinds, better places** | About 25 types: cones, crates, barriers, café tables, parking meters, mailboxes, bus shelters, fences and others; furniture near the kerb, not in the walking line; benches to sit on | W-02, W-03 | Medium | Medium | Still one draw for all props; no furniture on walking lines |
 | **P4-05 Damage that lasts** | Debris stays until it is out of view and over budget; repair after some game hours; state saved; gaps in the save closed (heat, current car) | W-02, M-04 | Medium | Medium | Save and load give the same street; a fixture of the present format still loads |
 | **P4-06 Shelter from rain** | A height mask of what is above; no rain or wet ground under bridges, awnings and in the tunnel | W-06 | Low | Low | Dry ground in the tunnel in a storm |
-| **P4-07 Missing bodies and walkways** | Colliders for pitched and sawtooth roofs, helicopter and cameras as targets, walkways on both bridges, paths in the middle of every sidewalk | K-09, F-04, N-10, N-11 | Medium | Low | People walk over the bridges; positions of stashes are unchanged or migrated |
+| **P4-07 Missing bodies and walkways** | Colliders for pitched and sawtooth roofs, helicopter and cameras as targets, walkways on both bridges, paths in the middle of every sidewalk, roads that lean with the hill | K-09, F-04, N-10, N-11, W-09 | Medium | Low | People walk over the bridges; positions of stashes are unchanged or migrated |
 | **P4-08 Weather and hour matter** | Density, routes, walking speed, umbrellas, shelter, wipers, slower traffic, lit windows by hour, trees that shake when hit | W-05 | Medium | Medium | A storm halves the number of people in the open and slows traffic |
 | **P4-09 Water in motion** (optional) | One wave function for picture, boats, swimmers and wakes | – | Medium | Low | Boats rock in a storm; the boat mission is still winnable |
 
 ### Acceptance criteria
 
-- REG tests for W-01 to W-03, W-05, W-06, K-09, F-04, N-10 and N-11 pass.
+- REG tests for W-01 to W-03, W-05, W-06, W-09, K-09, F-04, N-10 and N-11 pass.
 - At least ten types have two or more stages. Never more than about 60 loose objects, and in the crash scenario at most
   150 awake bodies.
 - All missions pass in the changed city. Old saves load, and found stashes stay found.

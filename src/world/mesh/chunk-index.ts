@@ -1,5 +1,6 @@
 import type { TerrainModel } from '../gen/islands';
-import { chainCenterline, type Point3 } from '../gen/nav';
+import { junctionSurfaces, roadEnds, type JunctionSurface } from '../gen/junction-surface';
+import { chainCenterline, type Point3 } from '../gen/centerline';
 import type { PlanarGraph } from '../gen/planar-graph';
 import { centroid, type Vec2 } from '../gen/geometry2d';
 import type { CityLayout, Junction, RoadChain } from '../gen/types';
@@ -51,6 +52,8 @@ export class ChunkIndex {
   readonly chunks = new Map<ChunkKey, ChunkContents>();
   readonly centerlines: Point3[][];
   readonly junctionByNode: Map<number, Junction>;
+  /** How the junction at a node lies between its roads. */
+  readonly junctionSurfaces: Map<number, JunctionSurface>;
 
   constructor(
     readonly layout: CityLayout,
@@ -60,6 +63,10 @@ export class ChunkIndex {
   ) {
     this.junctionByNode = new Map(layout.junctions.map((j) => [j.node, j]));
     this.centerlines = layout.chains.map((chain) => chainCenterline(graph, chain, this.junctionByNode));
+    this.junctionSurfaces = junctionSurfaces(
+      layout.nodes,
+      roadEnds(this.junctionByNode.keys(), layout.chains, this.centerlines),
+    );
     const at = (x: number, z: number): ChunkContents =>
       this.ensure(Math.floor(x / chunkSize), Math.floor(z / chunkSize));
 

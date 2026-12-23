@@ -362,6 +362,9 @@ section 4.
 | **REG-W04** | 4,000 points on the lanes of each district, bridges and tunnel | Asphalt or bridge deck everywhere | Plaza or grass | City | P1-12, P3-01 |
 | **REG-W05** | The same hour in clear weather and in a storm | At most half as many people in the open; slower traffic | No difference | City | P4-08 |
 | **REG-W06** | Storm: tunnel, under a bridge, under an awning | No drops, dry ground | It rains | Browser | P4-06 |
+| **REG-W07** | Both wheel tracks of every lane and turn, over the ground of the whole city; the ground around every junction | No step above 0.4 m on a road, at most five in the turns; no hole; no road under the ground beside it | 217 and 390 steps, up to 2.5 m; 45 m² without ground; seven buried roads | City (`road-surface.test.ts`) | P1-16 |
+| **REG-W08** | Upright faces beside the carriageway of tunnel, bridges and ring roads | They face the road; the outside of a deck faces outward | All turned away | City (`road-surface.test.ts`) | P1-16 |
+| **REG-W09** | The height of every kerb above its road | Between 0.05 and 0.3 m for 99 % | 5 % above 0.43 m, 5 % more than 0.10 m below the road | City | P4-07 |
 
 ### Sound
 

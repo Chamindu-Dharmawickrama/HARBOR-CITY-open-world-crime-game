@@ -204,8 +204,9 @@ export class MeshBuilder {
   }
 
   /**
-   * Vertical wall from (x0,z0) to (x1,z1) between heights yBottom..yTop, facing to the right of
-   * the direction of travel (outward for a CCW-in-xz footprint). uv = (distance along, height).
+   * Vertical wall from (x0,z0) to (x1,z1) between heights yBottom..yTop, facing out of a footprint that is CCW
+   * in xz: that is to the LEFT of someone who walks from the first to the second point (+x east, −z north).
+   * uv = (distance along, height).
    */
   wall(
     x0: number,

@@ -9,7 +9,7 @@ import {
   type Vec2,
 } from '../gen/geometry2d';
 import { SEA_FLOOR, type TerrainModel } from '../gen/islands';
-import { offsetPolyline3, type Point3 } from '../gen/nav';
+import { offsetPolyline3, type Point3 } from '../gen/centerline';
 import { GroundSurface, type CityDef, type CityLayout, type RoadChain } from '../gen/types';
 import type { ChunkIndex } from './chunk-index';
 import { TRENCH_CAP_WIDTH, TRENCH_WALL_OFFSET } from '../gen/road-network';
@@ -125,8 +125,8 @@ function sideWall(
   for (let i = 0; i + 1 < line.length; i++) {
     const a = line[i];
     const b = line[i + 1];
-    if (facingRight) m.wall(a.x, a.z, b.x, b.z, yBottom(i), yTop(i), yBottom(i + 1), yTop(i + 1), u);
-    else m.wall(b.x, b.z, a.x, a.z, yBottom(i + 1), yTop(i + 1), yBottom(i), yTop(i), u);
+    if (facingRight) m.wall(b.x, b.z, a.x, a.z, yBottom(i + 1), yTop(i + 1), yBottom(i), yTop(i), u);
+    else m.wall(a.x, a.z, b.x, b.z, yBottom(i), yTop(i), yBottom(i + 1), yTop(i + 1), u);
     u += distance(a, b);
   }
 }
@@ -363,6 +363,8 @@ function buildTunnel(
   const covered = dense.map((p, i) => !terrain.isLand(p.x, p.z) || ground[i] - p.y > TUNNEL_CLEARANCE + 0.5);
   const left = offsetPolyline3(dense, -wallOffset);
   const right = offsetPolyline3(dense, wallOffset);
+  const roofLeft = offsetPolyline3(dense, -wallOffset - TRENCH_CAP_WIDTH);
+  const roofRight = offsetPolyline3(dense, wallOffset + TRENCH_CAP_WIDTH);
   const wallTop = (i: number): number => {
     const p = dense[i];
     return covered[i] ? p.y + TUNNEL_CLEARANCE : Math.max(p.y + 1.2, ground[i] + 0.9);
@@ -375,7 +377,8 @@ function buildTunnel(
   for (let i = 0; i + 1 < dense.length; i++) {
     if (!covered[i] || !covered[i + 1]) continue;
     strip(solid, left.slice(i, i + 2), right.slice(i, i + 2), TUNNEL_CLEARANCE, false);
-    strip(solid, left.slice(i, i + 2), right.slice(i, i + 2), TUNNEL_CLEARANCE + 0.5, true);
+    // The roof reaches under the edge of the ground that was cut out for the trench.
+    strip(solid, roofLeft.slice(i, i + 2), roofRight.slice(i, i + 2), TUNNEL_CLEARANCE + 0.5, true);
     if (covered[i - 1] === false) {
       // Portal face above the entrance, facing back along the open trench.
       const p = dense[i];
@@ -383,10 +386,10 @@ function buildTunnel(
       const r = right[i];
       solid.setData(GroundSurface.concrete, 0, 0, 0);
       solid.wall(
-        l.x,
-        l.z,
         r.x,
         r.z,
+        l.x,
+        l.z,
         p.y + TUNNEL_CLEARANCE,
         Math.max(ground[i], p.y + TUNNEL_CLEARANCE) + 1,
         p.y + TUNNEL_CLEARANCE,
@@ -401,10 +404,10 @@ function buildTunnel(
       const r = right[i + 1];
       solid.setData(GroundSurface.concrete, 0, 0, 0);
       solid.wall(
-        r.x,
-        r.z,
         l.x,
         l.z,
+        r.x,
+        r.z,
         p.y + TUNNEL_CLEARANCE,
         Math.max(ground[i + 1], p.y + TUNNEL_CLEARANCE) + 1,
         p.y + TUNNEL_CLEARANCE,
@@ -429,8 +432,8 @@ function buildTunnel(
       const r1 = right[i + 1];
       const l0 = left[i];
       const l1 = left[i + 1];
-      solid.wall(r0.x, r0.z, r1.x, r1.z, shellBottom, ta, shellBottom, tb, u);
-      solid.wall(l1.x, l1.z, l0.x, l0.z, shellBottom, tb, shellBottom, ta, u);
+      solid.wall(r1.x, r1.z, r0.x, r0.z, shellBottom, tb, shellBottom, ta, u);
+      solid.wall(l0.x, l0.z, l1.x, l1.z, shellBottom, ta, shellBottom, tb, u);
     }
     u += distance(a, b);
   }

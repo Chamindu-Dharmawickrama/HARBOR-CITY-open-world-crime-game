@@ -1,7 +1,9 @@
 import {
   add,
+  cross,
   clipPolygonConvex,
   distance,
+  lerp2,
   normalize,
   perpendicular,
   rectPolygon,
@@ -14,12 +16,13 @@ import {
   type Vec2,
 } from '../gen/geometry2d';
 import { SEA_FLOOR, type TerrainModel } from '../gen/islands';
-import { offsetPolyline3, type Point3 } from '../gen/nav';
+import type { JunctionSurface } from '../gen/junction-surface';
+import { offsetPolyline3, type Point3 } from '../gen/centerline';
 import { SIDEWALK_HEIGHT } from '../gen/props';
 import { GroundSurface, type CityLayout, type RoadClass } from '../gen/types';
 import type { ChunkContents, ChunkIndex } from './chunk-index';
 import { MeshBuilder, type MeshData } from './mesh-builder';
-import { ROAD_SINK, VERGE_WIDTH, type SurfaceIndex } from './surface-index';
+import { BLOCK_SURFACE, ROAD_MARGIN, ROAD_SINK, VERGE_WIDTH, type SurfaceIndex } from './surface-index';
 
 export const ROAD_CLASS_CODE: Record<RoadClass, number> = {
   arterial: 0,
@@ -35,6 +38,8 @@ const ROAD_OVERLAP = 0.5;
 /** Seawalls and pier piles reach into the harbour bed (seen from under the water). */
 const SEAWALL_BOTTOM = SEA_FLOOR - 0.5;
 const COAST_CELL = 16;
+/** The ground under a block's pavement gives way to a lower road this far behind the kerb (m). */
+const UNDER_KERB = 1;
 
 export interface GroundContext {
   layout: CityLayout;
@@ -87,7 +92,7 @@ export function buildGroundMesh(ctx: GroundContext, chunk: ChunkContents, detail
   const m = new MeshBuilder();
   const size = ctx.index.chunkSize;
   buildTerrain(ctx, m, chunk.cx * size, chunk.cz * size, size, detail ? 4 : 16, detail);
-  buildRoads(ctx, m, chunk);
+  buildRoads(ctx, m, chunk, detail);
   if (detail) {
     buildSidewalks(ctx, m, chunk);
     buildVergeSidewalks(ctx, m, chunk);
@@ -115,8 +120,15 @@ function terrainVertex(
   let surface: number;
   if (detail) {
     const s = ctx.surfaces.sample(x, z, district);
+    // Open ground never rises above the road or the pavement beside it.
+    if (s.offset <= 0) {
+      const paved = s.surface === GroundSurface.sidewalk;
+      const reach = s.offset < 0 ? ROAD_MARGIN : paved ? UNDER_KERB : VERGE_WIDTH;
+      y = Math.min(y, ctx.surfaces.roadLevel(x, z, reach, ctx.index.junctionSurfaces));
+    }
     y += s.offset;
-    surface = s.surface;
+    // The pavement has a mesh of its own: the ground that shows behind it belongs to the block.
+    surface = s.surface === GroundSurface.sidewalk ? GroundSurface[BLOCK_SURFACE[district]] : s.surface;
   } else {
     // Coarse terrain sits slightly lower everywhere so the road ribbons always cover it.
     y -= 0.3;
@@ -255,7 +267,7 @@ export function emitRoadRibbon(
   }
 }
 
-function buildRoads(ctx: GroundContext, m: MeshBuilder, chunk: ChunkContents): void {
+function buildRoads(ctx: GroundContext, m: MeshBuilder, chunk: ChunkContents, detail: boolean): void {
   const { layout, index } = ctx;
   for (const piece of chunk.chainPieces) {
     const chain = layout.chains[piece.chain];
@@ -277,9 +289,8 @@ function buildRoads(ctx: GroundContext, m: MeshBuilder, chunk: ChunkContents): v
   m.color(0xffffff).normal(0, 1, 0).setData(GroundSurface.asphalt, 0, 0, 0);
   for (const ji of chunk.junctions) {
     const junction = layout.junctions[ji];
-    if (!junction) continue;
-    const y = (layout.nodes[junction.node] as { y: number }).y;
-    fan(m, junction.polygon, y);
+    const surface = junction && index.junctionSurfaces.get(junction.node);
+    if (surface) buildJunction(m, layout.nodes[junction.node], junction.polygon, surface, detail);
   }
   for (const ni of chunk.deadEnds) {
     const node = layout.nodes[ni];
@@ -292,6 +303,46 @@ function buildRoads(ctx: GroundContext, m: MeshBuilder, chunk: ChunkContents): v
       circle.push({ x: node.x + Math.cos(a) * radius, z: node.z + Math.sin(a) * radius });
     }
     fan(m, circle, node.y);
+  }
+}
+
+/** Junctions that are no plane are built from pieces of about this size (m). */
+const JUNCTION_CELL = 4.5;
+
+/** The surface of a junction: rings round its node, fine enough to follow the roads. */
+function buildJunction(
+  m: MeshBuilder,
+  middle: Vec2,
+  polygon: Polygon,
+  surface: JunctionSurface,
+  detail: boolean,
+): void {
+  if (polygon.length < 3) return;
+  const fine = detail && !surface.plane;
+  const rim: Vec2[] = [];
+  polygon.forEach((a, i) => {
+    const b = polygon[(i + 1) % polygon.length];
+    const pieces = fine ? Math.ceil(distance(a, b) / JUNCTION_CELL) : 1;
+    for (let k = 0; k < pieces; k++) rim.push(lerp2(a, b, k / pieces));
+  });
+  const reach = Math.max(...polygon.map((p) => distance(p, middle)));
+  const rings = fine ? Math.max(2, Math.round(reach / JUNCTION_CELL)) : 1;
+  const at = (p: Vec2): number => m.vertex(p.x, surface.heightAt(p.x, p.z), p.z, p.x, p.z);
+  const hub = at(middle);
+  let inside: number[] = [];
+  for (let r = 1; r <= rings; r++) {
+    const ring = rim.map((p) => at(lerp2(middle, p, r / rings)));
+    for (let k = 0; k < ring.length; k++) {
+      const j = (k + 1) % ring.length;
+      // Roads that leave side by side overlap: their edges cross, and the road itself lies there.
+      if (cross(sub(rim[k], middle), sub(rim[j], middle)) <= 0) continue;
+      if (r === 1) m.upTriangle(hub, ring[k], ring[j]);
+      else {
+        m.upTriangle(inside[k], ring[k], ring[j]);
+        m.upTriangle(inside[k], ring[j], inside[j]);
+      }
+    }
+    inside = ring;
   }
 }
 
@@ -428,6 +479,10 @@ export function box(m: MeshBuilder, x: number, z: number, r: number, y0: number,
   }
 }
 
+/** Verges are tested for other roads at this distance (m). */
+const VERGE_STEP = 2;
+/** No pavement along the stub of a road between two junctions that touch: it would stick out as a spike (m). */
+const VERGE_MIN = 1;
 /** The verge's back edge slopes down to open ground over this width, so cars drive up and down it (m). */
 const APRON_WIDTH = 1.1;
 /** No slope where the ground lies farther than this below or above the verge (embankments) (m). */
@@ -481,35 +536,71 @@ function buildVergeSidewalks(ctx: GroundContext, m: MeshBuilder, chunk: ChunkCon
       const outer = offsetPolyline3(line, side * (hw + VERGE_WIDTH));
       const foot = offsetPolyline3(line, side * (hw + VERGE_WIDTH + APRON_WIDTH));
       for (let s = piece.from; s < piece.to; s++) {
-        const i0 = inner[s];
-        const i1 = inner[s + 1];
-        const o0 = outer[s];
-        const o1 = outer[s + 1];
-        const probeX = (o0.x + o1.x + i0.x + i1.x) / 4;
-        const probeZ = (o0.z + o1.z + i0.z + i1.z) / 4;
-        if (!terrain.isLand(probeX, probeZ)) continue;
-        const district = terrain.districtAt(probeX, probeZ);
-        if (!district) continue;
-        if (surfaces.inRoad(probeX, probeZ)) continue;
-        const under = surfaces.sample(probeX, probeZ, district);
-        if (under.offset !== 0 || under.surface === GroundSurface.sidewalk) continue;
-        const top = SIDEWALK_HEIGHT;
-        m.color(0xffffff).normal(0, 1, 0).setData(GroundSurface.sidewalk, 0, 0, 0);
-        const a = m.vertex(i0.x, i0.y + top, i0.z, i0.x, i0.z);
-        const b = m.vertex(i1.x, i1.y + top, i1.z, i1.x, i1.z);
-        const c = m.vertex(o1.x, o1.y + top, o1.z, o1.x, o1.z);
-        const d = m.vertex(o0.x, o0.y + top, o0.z, o0.x, o0.z);
-        // Ribbon convention (emitRoadRibbon): quad(left0, right0, right1, left1) faces up. On the
-        // right side the inner edge is 'left'; on the left side the outer edge is.
-        if (side > 0) m.quadUp(a, d, c, b);
-        else m.quadUp(a, b, c, d);
-        m.setData(GroundSurface.concrete, 0, 0, 0);
-        buildApron(ctx, m, o0, o1, foot[s], foot[s + 1], top, side);
-        // Kerb face toward the road.
-        if (side > 0)
-          m.wall(i1.x, i1.z, i0.x, i0.z, i1.y - ROAD_SINK, i1.y + top, i0.y - ROAD_SINK, i0.y + top, 0);
-        else m.wall(i0.x, i0.z, i1.x, i1.z, i0.y - ROAD_SINK, i0.y + top, i1.y - ROAD_SINK, i1.y + top, 0);
+        const near = offsetPolyline3([line[s], line[s + 1]], side * (hw + 1));
+        for (const [t0, t1] of clearRuns(ctx, near[0], near[1], outer[s], outer[s + 1])) {
+          const i0 = lerp3(inner[s], inner[s + 1], t0);
+          const i1 = lerp3(inner[s], inner[s + 1], t1);
+          const o0 = lerp3(outer[s], outer[s + 1], t0);
+          const o1 = lerp3(outer[s], outer[s + 1], t1);
+          const probeX = (o0.x + o1.x + i0.x + i1.x) / 4;
+          const probeZ = (o0.z + o1.z + i0.z + i1.z) / 4;
+          if (!terrain.isLand(probeX, probeZ)) continue;
+          const district = terrain.districtAt(probeX, probeZ);
+          if (!district) continue;
+          const under = surfaces.sample(probeX, probeZ, district);
+          if (under.offset !== 0 || under.surface === GroundSurface.sidewalk) continue;
+          const top = SIDEWALK_HEIGHT;
+          m.color(0xffffff).normal(0, 1, 0).setData(GroundSurface.sidewalk, 0, 0, 0);
+          const a = m.vertex(i0.x, i0.y + top, i0.z, i0.x, i0.z);
+          const b = m.vertex(i1.x, i1.y + top, i1.z, i1.x, i1.z);
+          const c = m.vertex(o1.x, o1.y + top, o1.z, o1.x, o1.z);
+          const d = m.vertex(o0.x, o0.y + top, o0.z, o0.x, o0.z);
+          // Ribbon convention (emitRoadRibbon): quad(left0, right0, right1, left1) faces up. On the
+          // right side the inner edge is 'left'; on the left side the outer edge is.
+          if (side > 0) m.quadUp(a, d, c, b);
+          else m.quadUp(a, b, c, d);
+          m.setData(GroundSurface.concrete, 0, 0, 0);
+          buildApron(
+            ctx,
+            m,
+            o0,
+            o1,
+            lerp3(foot[s], foot[s + 1], t0),
+            lerp3(foot[s], foot[s + 1], t1),
+            top,
+            side,
+          );
+          // Kerb face toward the road.
+          if (side > 0)
+            m.wall(i0.x, i0.z, i1.x, i1.z, i0.y - ROAD_SINK, i0.y + top, i1.y - ROAD_SINK, i1.y + top, 0);
+          else m.wall(i1.x, i1.z, i0.x, i0.z, i1.y - ROAD_SINK, i1.y + top, i0.y - ROAD_SINK, i0.y + top, 0);
+        }
       }
     }
   }
+}
+
+function lerp3(a: Point3, b: Point3, t: number): Point3 {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+}
+
+/** The parts of a verge (shares of its length) that no other road crosses: tested every VERGE_STEP metres. */
+function clearRuns(ctx: GroundContext, n0: Point3, n1: Point3, o0: Point3, o1: Point3): [number, number][] {
+  const length = distance(n0, n1);
+  const runs: [number, number][] = [];
+  if (length < VERGE_MIN) return runs;
+  const steps = Math.ceil(length / VERGE_STEP);
+  let from = -1;
+  for (let i = 0; i <= steps; i++) {
+    const n = lerp3(n0, n1, i / steps);
+    const o = lerp3(o0, o1, i / steps);
+    const clear = !ctx.surfaces.onRoad(n.x, n.y, n.z) && !ctx.surfaces.onRoad(o.x, o.y, o.z);
+    if (clear && from < 0) from = i;
+    if (from >= 0 && (!clear || i === steps)) {
+      const to = clear ? i : i - 1;
+      if (to > from) runs.push([from / steps, to / steps]);
+      from = -1;
+    }
+  }
+  return runs;
 }

@@ -1,6 +1,7 @@
 import { bounds, pointInPolygon, pointSegmentDistance, type Bounds2, type Vec2 } from '../gen/geometry2d';
 import type { TerrainModel } from '../gen/islands';
-import { edgeHeight } from '../gen/nav';
+import { edgeHeight } from '../gen/centerline';
+import type { JunctionSurface } from '../gen/junction-surface';
 import type { GraphEdge, PlanarGraph } from '../gen/planar-graph';
 import {
   GroundSurface,
@@ -12,7 +13,7 @@ import {
 
 const CELL = 32;
 /** The terrain is sunk a little beyond the edges of a road (m). */
-const ROAD_MARGIN = 0.6;
+export const ROAD_MARGIN = 0.6;
 
 /** Bridges and the tunnel: roads that do not lie on the ground. */
 const isCrossing = ({ isolated, attrs }: GraphEdge): boolean => isolated || attrs.cls === 'bridge';
@@ -53,6 +54,13 @@ const VERGE_SURFACE: Record<DistrictId, GroundSurfaceName> = {
   linden: 'grass',
 };
 
+/** What lies between the lots of a block. */
+export const BLOCK_SURFACE: Record<DistrictId, GroundSurfaceName> = {
+  meridian: 'plaza',
+  gantry: 'gravel',
+  linden: 'grass',
+};
+
 export interface GroundSample {
   /** Height offset relative to the natural terrain height. */
   offset: number;
@@ -65,13 +73,15 @@ export const VERGE_WIDTH = 3.5;
 export const WALKWAY = 1.4;
 /** Someone stands on a deck this far above or below it (kerbs, steps, a body lying there) (m). */
 const ON_DECK = 1.5;
+/** Ground this far above or below a deck has nothing to do with it (m). */
+const CLEAR_OF_DECK = 4;
 /** On the edge of a road one stands on the kerb (m). */
 const KERB = 0.1;
 /** Someone this far above the ground stands on something else: a roof, a container (m). */
 const OFF_GROUND = 2;
 
 /** Height offsets applied to terrain vertices so roads/sidewalks never z-fight with it. */
-export const ROAD_SINK = 0.25;
+export const ROAD_SINK = 0.12;
 export const BLOCK_RAISE = 0.13;
 
 /**
@@ -85,7 +95,7 @@ export class SurfaceIndex {
   private readonly blocks = new Grid();
   private readonly lots = new Grid();
   private readonly crossings = new Grid();
-  private readonly segments: { a: Vec2; b: Vec2; half: number }[] = [];
+  private readonly segments: { a: Vec2; b: Vec2; half: number; edge: number }[] = [];
 
   constructor(
     private readonly layout: CityLayout,
@@ -104,7 +114,7 @@ export class SurfaceIndex {
       if (isCrossing(edge)) this.crossings.add(e, around(half + WALKWAY));
       else {
         this.roads.add(this.segments.length, around(half + VERGE_WIDTH));
-        this.segments.push({ a, b, half });
+        this.segments.push({ a, b, half, edge: e });
       }
     });
     layout.junctions.forEach((j, i) => this.junctions.add(i, bounds(j.polygon)));
@@ -119,6 +129,41 @@ export class SurfaceIndex {
       if (pointSegmentDistance(p, s.a, s.b).distance <= s.half + ROAD_MARGIN) return true;
     }
     return this.inJunction(p);
+  }
+
+  /**
+   * Height of the lowest road or junction within `reach` of (x, z), Infinity without one. Roads lie level from side
+   * to side: on a hillside the ground beside them is higher than they are.
+   */
+  roadLevel(x: number, z: number, reach: number, junctions: ReadonlyMap<number, JunctionSurface>): number {
+    const p = { x, z };
+    let level = Infinity;
+    for (const { id } of this.roads.at(x, z)) {
+      const s = this.segments[id];
+      const { distance, t } = pointSegmentDistance(p, s.a, s.b);
+      if (distance <= s.half + reach)
+        level = Math.min(level, edgeHeight(this.graph, s.edge, this.graph.edges[s.edge].a, t));
+    }
+    for (const { id } of this.junctions.at(x, z)) {
+      const j = this.layout.junctions[id];
+      if (pointInPolygon(p, j.polygon))
+        level = Math.min(level, junctions.get(j.node)?.heightAt(x, z) ?? Infinity);
+    }
+    return level;
+  }
+
+  /** On a carriageway at height y: a road, a junction, or the ramp of a bridge or tunnel. */
+  onRoad(x: number, y: number, z: number): boolean {
+    if (this.inRoad(x, z)) return true;
+    const p = { x, z };
+    return this.crossings.at(x, z).some(({ id }) => {
+      const { a, b, attrs } = this.graph.edges[id];
+      const { distance, t } = pointSegmentDistance(p, this.graph.nodes[a], this.graph.nodes[b]);
+      return (
+        distance <= attrs.width / 2 + ROAD_MARGIN &&
+        Math.abs(y - edgeHeight(this.graph, id, a, t)) < CLEAR_OF_DECK
+      );
+    });
   }
 
   private inJunction(p: Vec2): boolean {
@@ -162,6 +207,9 @@ export class SurfaceIndex {
       const block = this.layout.blocks[item.id];
       if (!block || !pointInPolygon(p, block.curb)) continue;
       if (!pointInPolygon(p, block.inner)) return { offset: 0, surface: GroundSurface.sidewalk };
+      // A road that ends inside the block: the ground lies under it, not over it.
+      if (this.inRoad(x, z))
+        return { offset: -ROAD_SINK, surface: GroundSurface[this.lotSurface(p, district)] };
       if (block.use === 'park') return { offset: BLOCK_RAISE, surface: GroundSurface.grass };
       if (block.use === 'plaza') return { offset: BLOCK_RAISE, surface: GroundSurface.plaza };
       return { offset: BLOCK_RAISE, surface: GroundSurface[this.lotSurface(p, district)] };
@@ -181,6 +229,6 @@ export class SurfaceIndex {
       if (surface) return surface;
       break;
     }
-    return district === 'linden' ? 'grass' : district === 'gantry' ? 'gravel' : 'plaza';
+    return BLOCK_SURFACE[district];
   }
 }

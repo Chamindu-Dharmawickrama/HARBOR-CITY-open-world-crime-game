@@ -25,7 +25,7 @@ export function generateCity(city: CityDef, seed: number): CityModel {
   const network = buildRoadNetwork(city, islands, terrain, rngs);
   const graph = network.graph.compacted();
   const { chains } = buildChains(graph);
-  const junctions = buildJunctions(graph);
+  const junctions = buildJunctions(graph, chains);
   const { blocks, lots, spurCorridors, failedBlocks } = buildBlocks(graph, terrain, network.holes, rngs);
   const { buildings, signs } = buildBuildings(lots, blocks, city, terrain, rngs);
 

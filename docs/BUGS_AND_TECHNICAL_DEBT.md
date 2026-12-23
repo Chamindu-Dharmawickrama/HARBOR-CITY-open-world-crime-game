@@ -2,9 +2,10 @@
 
 State of the code: commit `68aca9c`, audited on 2026-12-23. Nothing in the game was changed for this audit.
 
-This document lists 76 findings. Each one has an ID that the other audit documents use as well. A finding says what
-happens, why, which component is responsible, what else it affects, how to fix it, and what could go wrong with the
-fix. Suspicions and what became of them are kept apart, and so are suspicions that turned out to be wrong.
+This document lists 79 findings: 76 from the audit and three that turned up while Phase 1 was tested (W-07 to W-09).
+Each one has an ID that the other audit documents use as well. A finding says what happens, why, which component is
+responsible, what else it affects, how to fix it, and what could go wrong with the fix. Suspicions and what became of them
+are kept apart, and so are suspicions that turned out to be wrong.
 
 ## How to read this
 
@@ -85,6 +86,9 @@ finding is fixed; its text below still describes the state at the audit.
 | W-04 | The surface lookup returns grass or plaza on roads | Medium | test | P1-12, done; P3-01 |
 | W-05 | Weather and time of day change only looks and sound | Medium | code | P4-08 |
 | W-06 | It rains under bridges and in the tunnel | Low | code | P4-06 |
+| W-07 | Junctions on slopes meet their roads with a step of up to 2.5 m | High | test, play | P1-16, done |
+| W-08 | Walls of the tunnel, bridge sides and waterfront kerbs cannot be seen from the road | Medium | test, play | P1-16, done |
+| W-09 | Roads lie level across a slope, so kerbs are up to 0.7 m high | Low | test | P4-07 |
 | A-01 | The crash sound knows neither material nor scale nor scraping | High | code | P6-01, P6-02 |
 | A-02 | No human voice outside scripted dialogue | High | code | P6-03 |
 | A-03 | One skid loop and one road loop for everything | Medium | code | P6-04 |
@@ -109,7 +113,7 @@ finding is fixed; its text below still describes the state at the audit.
 | Q-02 | No benchmark for crashes, panic or cutscenes | Medium | code | P1-13, done |
 | Q-03 | Browser tests run only on a software renderer at Low | Low | code | P7-08, P7-09 |
 
-3 Critical, 22 High, 33 Medium, 16 Low.
+3 Critical, 23 High, 34 Medium, 19 Low.
 
 ## Symptoms and where they come from
 
@@ -992,6 +996,41 @@ move, traffic does not slow down. Lit windows do not follow the hour. **Why.** `
 the vision of fighters. Crowd density depends on the hour only. **Responsible.** `population-setup.ts`,
 `src/ai/density.ts`. **Also affected.** V-07. **Fix.** Weather as an input to density, routes, speed and gait, and a few
 visible props (umbrella, wipers, awnings). **Risk.** Small.
+
+### W-07 · Junctions on slopes meet their roads with a step
+
+Confirmed (test, play) · Found and fixed in P1-16, not part of the audit · Test: REG-W07
+
+**What happened.** Cars stopped dead in the middle of a clear road and lost a wheel. In mission 9 the way to the bridge
+ran into an invisible edge 0.7 m high after 35 m. Of 1,253 road ends 103 met their junction with a step of more than
+0.4 m and 27 with more than 1 m; the worst was 2.5 m. Seven roads, most of them dead ends, were hidden under the ground of the
+yard they lead into, and beside the tunnel mouths about 45 m² of ground were missing. **Why.** `buildRoads()` in
+`src/world/mesh/ground-mesh.ts` drew each junction flat at the height of its node. The roads end 10 to 25 m before the node, at
+their own height on the slope. The headless tests drove on a test ground, and nobody had followed the roads of the city
+over the real ground. A scripted run through the missions found it. **Fix.** `JunctionSurface` in
+`src/world/gen/junction-surface.ts` gives every junction a surface that continues each road at the height where it ends. Lanes and
+ground use the same one. The ground beside a road no longer rises above it. **Risk.** Junctions have more
+triangles (11 % more ground triangles in the whole city).
+
+### W-08 · Walls that cannot be seen from the road
+
+Confirmed (test, play) · Found and fixed in P1-16, not part of the audit · Test: REG-W08
+
+**What happened.** On the ramp of the tunnel one looked through the retaining walls into the harbour, bridges had an
+open gap between deck and parapet when seen from the side, and the kerbs along the water were missing. All of them were solid.
+**Why.** `MeshBuilder.wall()` faces left of the direction in which it is built, its callers assumed right, and faces are
+drawn from one side only. **Fix.** The callers in `src/world/mesh/landmark-mesh.ts` and `ground-mesh.ts` turned round, the comment put
+right, a test that counts faces toward and away from the road. **Risk.** None.
+
+### W-09 · Roads lie level across a slope
+
+Confirmed (test) · Fix: P4-07 · Test: REG-W09
+
+**What happens.** On hillsides the kerb is high on one side and lies below the road on the other: 5 % of the kerbs are
+more than 0.43 m above the road (1 % more than 0.70 m) and 5 % more than 0.10 m below it (1 % more than 0.33 m). **Why.**
+Roads are level from side to side, pavements follow the ground. **Responsible.** `emitRoadRibbon()` and `buildSidewalks()` in
+`src/world/mesh/ground-mesh.ts`. **Fix.** Roads that lean with the hill, lanes and parking spots with them. **Risk.** Cars drift on a
+leaning road, so handling and traffic have to be tested with it.
 
 ### A-03 · One skid loop and one road loop for everything
 
