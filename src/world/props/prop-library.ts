@@ -189,31 +189,49 @@ function tree(variant: number, near: boolean): THREE.BufferGeometry {
   ]);
 }
 
+/**
+ * The large things nothing can move are drawn from the same blocks that are solid (`PROP_PHYSICS`):
+ * width, height, depth, then the middle of the block beside the foot of the prop.
+ */
+type Block = readonly [number, number, number, number, number, number];
+
+const drawn = (blocks: readonly Block[], color: number): Part[] =>
+  blocks.map((b) => ({ geometry: box(...b), color }));
+
+const BILLBOARD_FRAME: readonly Block[] = [
+  [0.2, 2.4, 0.2, -4, 1.2, -0.4],
+  [0.2, 2.4, 0.2, 4, 1.2, -0.4],
+  [12.0, 0.12, 0.6, 0, 1.95, 0.05],
+];
+const BILLBOARD_PANEL: readonly Block[] = [[12.4, 4.4, 0.2, 0, 4.2, -0.25]];
+
 function billboardFrame(): THREE.BufferGeometry {
-  const steel = 0x55585c;
-  return assemble([
-    { geometry: box(0.2, 2.4, 0.2, -4, 1.2, -0.4), color: steel },
-    { geometry: box(0.2, 2.4, 0.2, 4, 1.2, -0.4), color: steel },
-    { geometry: box(12.4, 4.4, 0.2, 0, 4.2, -0.25), color: 0x2a2c2f },
-    { geometry: box(12.0, 0.12, 0.6, 0, 1.95, 0.05), color: steel },
-  ]);
+  return assemble([...drawn(BILLBOARD_FRAME, 0x55585c), ...drawn(BILLBOARD_PANEL, 0x2a2c2f)]);
 }
+
+const AC_UNIT: readonly Block[] = [[1.4, 0.95, 1.0, 0, 0.475, 0]];
 
 function acUnit(): THREE.BufferGeometry {
   return assemble([
-    { geometry: box(1.4, 0.95, 1.0, 0, 0.475, 0), color: 0x9a9c9e },
+    ...drawn(AC_UNIT, 0x9a9c9e),
     { geometry: cyl(0.38, 0.38, 0.05, 0, 0.97, 0, 12), color: 0x3b3d40 },
   ]);
 }
 
+const TANK_LEGS: readonly Block[] = [
+  [0.2, 2.2, 0.2, -1.1, 1.1, -1.1],
+  [0.2, 2.2, 0.2, 1.1, 1.1, -1.1],
+  [0.2, 2.2, 0.2, -1.1, 1.1, 1.1],
+  [0.2, 2.2, 0.2, 1.1, 1.1, 1.1],
+];
+/** The barrel: radius, height, height of its middle. */
+const TANK_BARREL = { radius: 1.6, height: 2.6, y: 3.5 } as const;
+
 function waterTank(): THREE.BufferGeometry {
-  const wood = 0x6b4d33;
+  const { radius, height, y } = TANK_BARREL;
   return assemble([
-    { geometry: box(0.2, 2.2, 0.2, -1.1, 1.1, -1.1), color: 0x3a3a3a },
-    { geometry: box(0.2, 2.2, 0.2, 1.1, 1.1, -1.1), color: 0x3a3a3a },
-    { geometry: box(0.2, 2.2, 0.2, -1.1, 1.1, 1.1), color: 0x3a3a3a },
-    { geometry: box(0.2, 2.2, 0.2, 1.1, 1.1, 1.1), color: 0x3a3a3a },
-    { geometry: cyl(1.6, 1.6, 2.6, 0, 3.5, 0, 14), color: wood },
+    ...drawn(TANK_LEGS, 0x3a3a3a),
+    { geometry: cyl(radius, radius, height, 0, y, 0, 14), color: 0x6b4d33 },
     { geometry: new THREE.ConeGeometry(1.75, 1.1, 14).translate(0, 5.35, 0), color: 0x4a3524 },
   ]);
 }
@@ -225,18 +243,19 @@ function container(): THREE.BufferGeometry {
   ]);
 }
 
+const CRANE_FRAME: readonly Block[] = [
+  [1.1, 26, 1.1, -9, 13, -5],
+  [1.1, 26, 1.1, -9, 13, 5],
+  [1.1, 26, 1.1, 9, 13, -5],
+  [1.1, 26, 1.1, 9, 13, 5],
+  [20, 1.6, 1.4, 0, 26.6, -5],
+  [20, 1.6, 1.4, 0, 26.6, 5],
+  [1.4, 1.6, 26, 0, 27.2, 3],
+];
+const CRANE_CABIN: readonly Block[] = [[3, 2.5, 3, 0, 24.5, 0]];
+
 function crane(): THREE.BufferGeometry {
-  const yellow = 0xd9a521;
-  const legs = [-9, 9].flatMap((x) =>
-    [-5, 5].map((z) => ({ geometry: box(1.1, 26, 1.1, x, 13, z), color: yellow })),
-  );
-  return assemble([
-    ...legs,
-    { geometry: box(20, 1.6, 1.4, 0, 26.6, -5), color: yellow },
-    { geometry: box(20, 1.6, 1.4, 0, 26.6, 5), color: yellow },
-    { geometry: box(1.4, 1.6, 26, 0, 27.2, 3), color: yellow },
-    { geometry: box(3, 2.5, 3, 0, 24.5, 0), color: 0x8a8d90 },
-  ]);
+  return assemble([...drawn(CRANE_FRAME, 0xd9a521), ...drawn(CRANE_CABIN, 0x8a8d90)]);
 }
 
 function bollard(): THREE.BufferGeometry {
@@ -278,10 +297,17 @@ export function buildPropLibrary(): Map<string, THREE.BufferGeometry> {
 /** Palette for per-instance container colours. */
 export const CONTAINER_COLORS = [0xa33b2b, 0x2d5f8a, 0x3c7a3f, 0xc98b2b, 0x6b6f73, 0x7b3f6e];
 
-export interface PropPhysicsSpec {
-  /** Half extents of the static collider (local, centred at `centerY`). */
+/** A solid piece of a prop: its half extents and its middle, beside the foot of the prop. */
+export interface SolidPart {
   half: readonly [number, number, number];
-  centerY: number;
+  at: readonly [number, number, number];
+  /** An upright cylinder (half[0] = radius) instead of a box. */
+  round?: boolean;
+}
+
+export interface PropPhysicsSpec {
+  /** What is solid of it. Everything that can come loose is a single box. */
+  parts: readonly SolidPart[];
   /** Contact force (N) that knocks the prop loose; Infinity = never. */
   knockForce: number;
   /** Energy (J) it takes to tear it off its foundation when a vehicle runs into it. */
@@ -291,71 +317,71 @@ export interface PropPhysicsSpec {
   material: Material;
 }
 
-export const PROP_PHYSICS: Partial<Record<PropType, PropPhysicsSpec>> = {
+/** One upright box standing on the ground. */
+const standing = (hx: number, hy: number, hz: number): readonly SolidPart[] => [
+  { half: [hx, hy, hz], at: [0, hy, 0] },
+];
+
+const solid = (blocks: readonly Block[]): SolidPart[] =>
+  blocks.map(([w, h, d, x, y, z]) => ({ half: [w / 2, h / 2, d / 2], at: [x, y, z] }));
+
+/** Nothing moves it. */
+const FIXED = { knockForce: Infinity, breakEnergy: Infinity, mass: 0 } as const;
+
+export const PROP_PHYSICS: Record<PropType, PropPhysicsSpec> = {
   lamp: {
-    half: [0.12, 3.3, 0.12],
-    centerY: 3.3,
+    parts: standing(0.12, 3.3, 0.12),
     knockForce: 45_000,
     breakEnergy: 6_000,
     mass: 160,
     material: 'metal',
   },
   hydrant: {
-    half: [0.18, 0.36, 0.18],
-    centerY: 0.36,
+    parts: standing(0.18, 0.36, 0.18),
     knockForce: 70_000,
     breakEnergy: 4_000,
     mass: 75,
     material: 'metal',
   },
   bin: {
-    half: [0.28, 0.45, 0.28],
-    centerY: 0.45,
+    parts: standing(0.28, 0.45, 0.28),
     knockForce: 6_000,
     breakEnergy: 60,
     mass: 25,
     material: 'metal',
   },
   bench: {
-    half: [0.85, 0.45, 0.28],
-    centerY: 0.45,
+    parts: standing(0.85, 0.45, 0.28),
     knockForce: 18_000,
     breakEnergy: 1_200,
     mass: 60,
     material: 'wood',
   },
   trafficLight: {
-    half: [0.12, 1.7, 0.12],
-    centerY: 1.7,
+    parts: standing(0.12, 1.7, 0.12),
     knockForce: 70_000,
     breakEnergy: 5_000,
     mass: 140,
     material: 'metal',
   },
-  tree: {
-    half: [0.22, 1.6, 0.22],
-    centerY: 1.6,
-    knockForce: Infinity,
-    breakEnergy: Infinity,
-    mass: 0,
+  tree: { ...FIXED, parts: standing(0.22, 1.6, 0.22), material: 'wood' },
+  container: { ...FIXED, parts: standing(1.22, 1.3, 6.1), material: 'metal' },
+  bollard: { ...FIXED, parts: standing(0.18, 0.3, 0.18), material: 'metal' },
+  billboard: { ...FIXED, parts: solid([...BILLBOARD_FRAME, ...BILLBOARD_PANEL]), material: 'metal' },
+  acUnit: { ...FIXED, parts: solid(AC_UNIT), material: 'metal' },
+  waterTank: {
+    ...FIXED,
+    parts: [
+      ...solid(TANK_LEGS),
+      {
+        half: [TANK_BARREL.radius, TANK_BARREL.height / 2, TANK_BARREL.radius],
+        at: [0, TANK_BARREL.y, 0],
+        round: true,
+      },
+    ],
     material: 'wood',
   },
-  container: {
-    half: [1.22, 1.3, 6.1],
-    centerY: 1.3,
-    knockForce: Infinity,
-    breakEnergy: Infinity,
-    mass: 0,
-    material: 'metal',
-  },
-  bollard: {
-    half: [0.18, 0.3, 0.18],
-    centerY: 0.3,
-    knockForce: Infinity,
-    breakEnergy: Infinity,
-    mass: 0,
-    material: 'metal',
-  },
+  crane: { ...FIXED, parts: solid([...CRANE_FRAME, ...CRANE_CABIN]), material: 'metal' },
 };
 
 /**

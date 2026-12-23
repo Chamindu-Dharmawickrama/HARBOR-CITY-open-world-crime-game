@@ -6,7 +6,6 @@ import { Pose } from '../../characters/anim/pose';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { AUDIO_TUNING } from '../../content/audio';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
-import { knownBug } from '../../core/testing/known-bug';
 import { GroundSurface } from '../../world/gen/types';
 import { footDown, footstepSurface, Footsteps, type StepSound } from './footsteps';
 
@@ -190,7 +189,7 @@ describe('Footsteps', () => {
     expect(strokes.every((s) => s.surface === 'swim')).toBe(true);
   });
 
-  knownBug('REG-A06: the nearest walkers are heard, whatever their place in the list', () => {
+  it('REG-A06: the nearest walkers are heard, whatever their place in the list', () => {
     const animator = new Animator(library);
     const input = emptyAnimatorInput();
     input.speed = 1.4;

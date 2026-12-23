@@ -19,7 +19,7 @@ import { SIDEWALK_HEIGHT } from '../gen/props';
 import { GroundSurface, type CityLayout, type RoadClass } from '../gen/types';
 import type { ChunkContents, ChunkIndex } from './chunk-index';
 import { MeshBuilder, type MeshData } from './mesh-builder';
-import { ROAD_SINK, type SurfaceIndex } from './surface-index';
+import { ROAD_SINK, VERGE_WIDTH, type SurfaceIndex } from './surface-index';
 
 export const ROAD_CLASS_CODE: Record<RoadClass, number> = {
   arterial: 0,
@@ -428,7 +428,6 @@ export function box(m: MeshBuilder, x: number, z: number, r: number, y0: number,
   }
 }
 
-const VERGE_WIDTH = 3.5;
 /** The verge's back edge slopes down to open ground over this width, so cars drive up and down it (m). */
 const APRON_WIDTH = 1.1;
 /** No slope where the ground lies farther than this below or above the verge (embankments) (m). */

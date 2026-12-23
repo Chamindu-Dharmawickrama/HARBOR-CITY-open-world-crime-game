@@ -1,10 +1,13 @@
 import type { NpcManager } from '../../characters/npc/npc-character';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
+import { Arrival } from '../../core/arrival';
 import { Rng } from '../../core/rng';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import type { ParkingKind, ParkingSpot } from '../../world/gen/parking';
 import type { DistrictId } from '../../world/gen/types';
+import { createExitSpot, type ExitSpots } from '../recovery/exit-spots';
+import { RECOVERY } from '../recovery/vehicle-recovery';
 import type { VehicleDef } from '../vehicle-def';
 import type { VehicleInstance, VehicleManager } from '../vehicle-manager';
 
@@ -24,7 +27,9 @@ export interface ParkedVehiclesOptions {
   /** Spawn within this radius; despawn untouched ones beyond `despawnRadius`. */
   spawnRadius: number;
   despawnRadius: number;
-  /** Do not pop vehicles into existence closer than this (after the initial fill). */
+  /** The ground is solid this far out: vehicles that are kept beyond it are held where they are. */
+  solidRadius: number;
+  /** Do not pop vehicles into existence closer than this (except on arrival in a place). */
   minSpawnDistance: number;
 }
 
@@ -32,6 +37,8 @@ const GROUND = interactionGroups(0xffff, Group.WORLD);
 const CELL = 64;
 /** Vehicles created per update (spreads the cost of building bodies and meshes over frames). */
 const SPAWNS_PER_UPDATE = 2;
+/** Let go again only this much closer (m). */
+const HOLD_MARGIN = 12;
 
 /**
  * Keeps the streets furnished: fills parking spots near the player with deterministic vehicles
@@ -49,7 +56,10 @@ export class ParkedVehicles {
   private readonly reservedSpots = new Set<number>();
   private readonly hit = createRayHit();
   private readonly candidates: { spot: ParkingSpot; d2: number }[] = [];
-  private initialFill = true;
+  private readonly arrival = new Arrival(8);
+  /** Kept vehicles with no ground under them: they do not move until their street is back. */
+  private readonly held = new Set<VehicleInstance>();
+  private readonly exit = createExitSpot();
   private timer = 0;
 
   constructor(
@@ -59,6 +69,7 @@ export class ParkedVehicles {
     private readonly vehicles: VehicleManager,
     private readonly physics: PhysicsWorld,
     private readonly npcs: NpcManager,
+    private readonly exits: ExitSpots,
     private readonly seed: number,
     private readonly appearance: (rng: Rng) => CharacterAppearance,
     private readonly options: ParkedVehiclesOptions,
@@ -70,6 +81,7 @@ export class ParkedVehicles {
       cell.push(s);
     }
     vehicles.listeners.removed.push((v) => {
+      this.held.delete(v);
       if (v.spot >= 0 && this.bySpot.get(v.spot) === v) this.bySpot.delete(v.spot);
     });
   }
@@ -148,8 +160,10 @@ export class ParkedVehicles {
   /** Call every frame with the streaming centre; does the work a few times a second. */
   update(x: number, z: number, dt: number): void {
     this.timer -= dt;
+    // After a jump the ground out there is gone before the next step.
+    if (this.arrival.update(x, z, dt)) this.timer = 0;
     if (this.timer > 0) return;
-    this.timer = 0.25;
+    this.timer = this.arrival.active ? 0.1 : 0.25;
     this.despawnFar(x, z);
     this.spawnNear(x, z);
   }
@@ -162,7 +176,11 @@ export class ParkedVehicles {
       const t = v.sim.body.translation();
       const d2 = (t.x - x) ** 2 + (t.z - z) ** 2;
       const limit = v.persistent ? far2 * 4 : far2;
-      if (d2 <= limit) continue;
+      if (d2 <= limit) {
+        if (v.owner === 'parked' && (v.onFire || v.overturned > RECOVERY.climbOutAfter)) this.climbOut(v);
+        this.holdInPlace(v, t, d2);
+        continue;
+      }
       if (v.occupant) {
         this.npcs.remove(v.occupant);
         v.occupant = null;
@@ -187,6 +205,32 @@ export class ParkedVehicles {
     }
   }
 
+  /** Whoever waited at the wheel gets out and away. */
+  private climbOut(v: VehicleInstance): void {
+    const npc = v.occupant;
+    if (!npc?.alive || v.driver !== 'npc') return;
+    const at = this.exits.fromWheel(v, this.exit);
+    const { x, z } = v.sim.body.translation();
+    npc.ejectAndFlee(at.x, at.y + 0.05, at.z, at.yaw, x, z);
+    v.occupant = null;
+    v.driver = 'none';
+  }
+
+  private holdInPlace(v: VehicleInstance, at: { x: number; y: number; z: number }, d2: number): void {
+    const { solidRadius } = this.options;
+    if (!this.held.has(v)) {
+      if (d2 <= solidRadius ** 2 || v.sim.kinematic || v.def.kind === 'boat') return;
+      this.held.add(v);
+      v.sim.setKinematic(true);
+    } else if (
+      d2 < (solidRadius - HOLD_MARGIN) ** 2 &&
+      this.physics.castRay(at.x, at.y + 0.5, at.z, 0, -1, 0, 4, this.hit, GROUND)
+    ) {
+      this.held.delete(v);
+      v.sim.setKinematic(false);
+    }
+  }
+
   private spawnNear(x: number, z: number): void {
     const { spawnRadius, minSpawnDistance, maxVehicles } = this.options;
     const r = spawnRadius;
@@ -200,7 +244,7 @@ export class ParkedVehicles {
             continue;
           const d2 = (s.x - x) ** 2 + (s.z - z) ** 2;
           if (d2 > r * r) continue;
-          if (!this.initialFill && d2 < minSpawnDistance * minSpawnDistance) continue;
+          if (!this.arrival.active && d2 < minSpawnDistance * minSpawnDistance) continue;
           this.candidates.push({ spot: s, d2 });
         }
       }
@@ -238,7 +282,6 @@ export class ParkedVehicles {
       this.bySpot.set(spot.index, v);
       spawned++;
     }
-    if (this.candidates.length === 0 || spawned < SPAWNS_PER_UPDATE) this.initialFill = false;
   }
 
   private seatDriver(v: VehicleInstance, spot: ParkingSpot): void {

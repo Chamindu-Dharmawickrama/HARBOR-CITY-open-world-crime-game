@@ -1,14 +1,23 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { TrafficManager } from '../../ai/traffic/traffic-manager';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
-import { given, knownBug } from '../../core/testing/known-bug';
+import { SHOT_GROUPS } from '../../combat/hitscan';
+import { SHOT_HEIGHT } from '../../combat/player/player-combat';
+import { EXPORT_CRANE } from '../../content/activities';
+import { MISSION_PLACES } from '../../content/missions/catalog';
+import { given } from '../../core/testing/known-bug';
+import type { MissionPlace } from '../../missions/mission-world';
+import { resolvePlaces } from '../../missions/places';
 import { PhysicsWorld, createRayHit } from '../../physics/physics-world';
 import { loadRapier, type Rapier } from '../../physics/rapier';
+import { centroid, distanceToPolygonEdge, insetPolygon, pointInPolygon } from '../../world/gen/geometry2d';
 import type { BuildingSpec } from '../../world/gen/types';
-import { GroundSurface, type PropType } from '../../world/gen/types';
+import { GroundSurface, type PropSpec, type PropType } from '../../world/gen/types';
 import { createChunkColliders } from '../../world/streaming/chunk-streamer';
 import { buildingHulls } from '../../world/mesh/building-mesh';
 import { SurfaceIndex } from '../../world/mesh/surface-index';
+import { PROP_PHYSICS } from '../../world/props/prop-library';
+import type { VehicleInstance } from '../../vehicles/vehicle-manager';
 import { CollisionRig } from './collision-rig';
 import { noseOf, stateOf } from './scenarios';
 import { testCity, type TestCity } from './test-city';
@@ -25,7 +34,7 @@ describe('REG-K08: flat roofs are where they are drawn', () => {
   const flatRoofs = (): BuildingSpec[] =>
     city.model.layout.buildings.filter((b) => b.roof === 'flat' && b.style !== 'house');
 
-  knownBug('every flat roof carries at the drawn height', () => {
+  it('every flat roof carries at the drawn height', () => {
     const roofs = flatRoofs();
     given(roofs.length > 500, 'the city has flat roofs');
     const hit = createRayHit();
@@ -60,17 +69,68 @@ describe('REG-K08: flat roofs are where they are drawn', () => {
     return { rig, roof };
   };
 
-  knownBug('the player stands on the drawn roof', () => {
+  it('the player stands on the drawn roof', () => {
     const { rig, roof } = onRoof();
     expect(Math.abs((rig.player?.motor.position.y ?? 0) - roofOf(roof))).toBeLessThan(0.02);
   });
 
-  knownBug('the parapet stops a player who walks to the edge', () => {
+  it('the parapet stops a player who walks to the edge', () => {
     const { rig, roof } = onRoof();
     rig.engine.virtualInput.keyDown('KeyW');
     let lowest = Infinity;
     rig.run(20, () => (lowest = Math.min(lowest, rig.player?.motor.position.y ?? 0)));
     expect(lowest).toBeGreaterThan(roofOf(roof) - 0.05);
+  });
+
+  const missionPlaces = (): Map<string, MissionPlace> => {
+    const spawn = { id: 'spawn', name: 'the waterfront', x: 560, y: 2, z: 430, yaw: 0 };
+    const { places, errors } = resolvePlaces(MISSION_PLACES, city.jobs, [spawn]);
+    given(errors.length === 0, 'the places of the story are found');
+    return places;
+  };
+
+  it.each(['sniperRoof', 'corvaneRoof', 'kraneRoof'])('so are the roofs of the story: %s', (id) => {
+    const place = missionPlaces().get(id);
+    given(place !== undefined, 'the story has this roof');
+    const { x, y, z } = place;
+    const rig = new CollisionRig(rapier, {
+      ground: { kind: 'city', x, z, radius: 40 },
+      player: { x, z, y },
+    });
+    rig.run(1.5);
+    const player = rig.player;
+    given(player?.motor.grounded === true, 'the player stands');
+    expect(Math.abs(player.motor.position.y - y)).toBeLessThan(0.02);
+    expect(Math.hypot(player.motor.position.x - x, player.motor.position.z - z)).toBeLessThan(0.02);
+  });
+
+  it('a shot through the scope from half a metre behind the parapet reaches the hotel steps', () => {
+    const places = missionPlaces();
+    const roof = places.get('sniperRoof');
+    const steps = places.get('hotelSteps');
+    given(roof !== undefined && steps !== undefined, 'the story has both places');
+    const building = flatRoofs().find((b) => pointInPolygon(roof, b.tiers[b.tiers.length - 1].footprint));
+    given(building !== undefined, 'the roof belongs to a building');
+    // Parapet 0.35 m, half a metre of air, half a body.
+    const standing = insetPolygon(building.tiers[building.tiers.length - 1].footprint, 1.15);
+    given(standing !== null, 'there is room behind the parapet');
+    const middle = { x: (roof.x + steps.x) / 2, z: (roof.z + steps.z) / 2 };
+    const rig = new CollisionRig(rapier, { ground: { kind: 'city', ...middle, radius: 120 } });
+    rig.run(0.1);
+    const from = { x: roof.x, z: roof.z };
+    const flat = Math.hypot(steps.x - from.x, steps.z - from.z);
+    while (pointInPolygon(from, standing)) {
+      from.x += ((steps.x - roof.x) / flat) * 0.05;
+      from.z += ((steps.z - roof.z) / flat) * 0.05;
+    }
+    const y = roof.y + SHOT_HEIGHT.scope;
+    const dx = steps.x - from.x;
+    const dy = steps.y + 1.3 - y;
+    const dz = steps.z - from.z;
+    const length = Math.hypot(dx, dy, dz);
+    const hit = createRayHit();
+    rig.engine.physics.castRay(from.x, y, from.z, dx, dy, dz, length - 0.5, hit, SHOT_GROUPS);
+    expect(hit.hit, `stopped after ${hit.distance.toFixed(1)} m of ${length.toFixed(1)}`).toBe(false);
   });
 });
 
@@ -86,14 +146,14 @@ describe('REG-K10: large things are solid', () => {
     const at = 20;
     const props = [{ type, x: -part[0], z: at - part[1] }];
 
-    knownBug(`a car is stopped by a ${type}`, () => {
+    it(`a car is stopped by a ${type}`, () => {
       const rig = new CollisionRig(rapier, { props });
       const car = rig.roll('meridian', { x: 0, z: 5 }, 12);
       rig.run(2.5);
       expect(stateOf(car).position.z + noseOf('meridian')).toBeLessThan(at + 0.5);
     });
 
-    knownBug(`the player is stopped by a ${type}`, () => {
+    it(`the player is stopped by a ${type}`, () => {
       const rig = new CollisionRig(rapier, { props, player: { x: 0, z: at - 3 } });
       rig.run(1);
       const { player } = rig;
@@ -105,6 +165,47 @@ describe('REG-K10: large things are solid', () => {
       expect(furthest).toBeLessThan(at + 0.2);
     });
   }
+});
+
+describe('what is solid leaves the ways free', () => {
+  /** Distance on the ground from a point to the nearest solid part of a prop at the height of a person or car. */
+  const gapTo = ({ type, x, y, z, rotY }: PropSpec, p: { x: number; y: number; z: number }): number => {
+    const c = Math.cos(rotY);
+    const s = Math.sin(rotY);
+    const right = (p.x - x) * c - (p.z - z) * s;
+    const ahead = (p.x - x) * s + (p.z - z) * c;
+    let gap = Infinity;
+    for (const { half, at } of PROP_PHYSICS[type].parts) {
+      const low = y + at[1] - half[1] - p.y;
+      if (low > 3 || low + 2 * half[1] < 0) continue;
+      const gx = Math.max(0, Math.abs(right - at[0]) - half[0]);
+      const gz = Math.max(0, Math.abs(ahead - at[2]) - half[2]);
+      gap = Math.min(gap, Math.hypot(gx, gz));
+    }
+    return gap;
+  };
+  const big = (): PropSpec[] =>
+    city.model.layout.props.filter((p) => ['crane', 'waterTank', 'acUnit', 'billboard'].includes(p.type));
+  const nearest = (p: { x: number; y: number; z: number }, list: readonly PropSpec[]): number =>
+    list.reduce((gap, prop) => Math.min(gap, gapTo(prop, p)), Infinity);
+
+  it('no crane or roof equipment stands on a lane, a path, a parking spot or a place of the story', () => {
+    const props = big();
+    given(props.length > 1000, 'the city has them');
+    const { net, model, jobs } = city;
+    const at = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+    const cranes = props.filter((p) => p.type === 'crane');
+    for (const { id } of model.layout.lanes)
+      for (let s = 0; s < net.length[id]; s += 2) {
+        net.sample(id, s, at);
+        expect(nearest(at, cranes), `lane ${id}`).toBeGreaterThan(1.5);
+      }
+    for (const n of model.layout.sidewalks) expect(nearest(n, cranes), `path ${n.id}`).toBeGreaterThan(0.6);
+    for (const p of jobs.parking) expect(nearest(p, cranes), 'a parking spot').toBeGreaterThan(1.5);
+    const spawn = { id: 'spawn', name: 'the waterfront', x: 560, y: 2, z: 430, yaw: 0 };
+    for (const p of resolvePlaces([...MISSION_PLACES, EXPORT_CRANE], jobs, [spawn]).places.values())
+      expect(nearest(p, props), p.id).toBeGreaterThan(1);
+  });
 });
 
 /** The middle of a long street with a sidewalk, and a car of the traffic with nothing ahead of it. */
@@ -188,31 +289,188 @@ describe('REG-N06: traffic stops for everybody on foot', () => {
     expect(gapInFrontOf((rig, at) => rig.pedestrian(at))).toBeGreaterThan(1);
   });
 
-  knownBug('an officer, a fighter, a story character, a driver who got out', () => {
+  it('an officer, a fighter, a story character, a driver who got out', () => {
     expect(gapInFrontOf((rig, at) => rig.person(at))).toBeGreaterThan(1);
   });
 });
 
+describe('REG-S01: the streets are full again soon after a respawn', () => {
+  it('two seconds later there are nearly as many cars and people around as later on', () => {
+    const { layout, graph, terrain } = city.model;
+    const downtown = layout.junctions
+      .filter((j) => j.signalized)
+      .map((j) => graph.nodes[j.node])
+      .filter((n) => terrain.districtAt(n.x, n.z) === 'meridian');
+    const from = downtown[0];
+    const away = (n: { x: number; z: number }): number => Math.hypot(n.x - from.x, n.z - from.z);
+    const to = downtown.reduce((far, n) => (away(n) > away(far) ? n : far), from);
+    given(away(to) > 500, 'the two places are far apart');
+    const rig = new CollisionRig(rapier, {
+      ground: { kind: 'city', x: from.x, z: from.z, radius: 230 },
+      population: true,
+      hour: 17,
+    });
+    rig.city?.around(to.x, to.z, 230);
+    given(rig.population !== null, 'the streets are populated');
+    const { traffic } = rig.population;
+    const { npcs } = rig.vehicles.npcs;
+    const { position } = rig.engine.gfx.camera;
+    const near = ({ x, z }: { x: number; z: number }): boolean =>
+      Math.hypot(x - position.x, z - position.z) < 120;
+    const count = (): { cars: number; people: number } => ({
+      cars: traffic.entries.filter((e) => near(e.sim.body.translation())).length,
+      people: npcs.filter((p) => !p.seat && near(p.feet)).length,
+    });
+    position.set(from.x, terrain.heightAt(from.x, from.z) + 1.7, from.z);
+    rig.run(12);
+    position.set(to.x, terrain.heightAt(to.x, to.z) + 1.7, to.z);
+    rig.run(2);
+    const soon = count();
+    rig.run(13);
+    const later = count();
+    given(later.cars >= 5 && later.people >= 15, 'the new place is a busy one');
+    expect(soon.cars / later.cars).toBeGreaterThan(0.7);
+    expect(soon.people / later.people).toBeGreaterThan(0.7);
+  });
+});
+
+describe('REG-S09: a car one has left is still there when its street comes back', () => {
+  const leaveCar = (jump: boolean, prepare: (car: VehicleInstance) => void): number => {
+    const { layout, graph, terrain } = city.model;
+    const { x, z } = graph.nodes[layout.junctions.filter((j) => j.signalized)[20].node];
+    const rig = new CollisionRig(rapier, { ground: { kind: 'city', x, z, radius: 230 } });
+    given(rig.city !== null, 'the rig stands in the city');
+    const { position } = rig.engine.gfx.camera;
+    const y = terrain.heightAt(x, z);
+    position.set(x, y + 1.7, z);
+    const car = rig.park('meridian', { x, y, z });
+    car.persistent = true;
+    prepare(car);
+    rig.run(4);
+    const before = stateOf(car).position;
+    given(before.y > y - 1, 'the car stands on the street');
+    const inward = Math.atan2(-x, -z);
+    const FAR = 330;
+    const from = jump ? FAR : 0;
+    // Off at 40 m/s, or at once; the solid ground goes with the camera as in the game (Medium).
+    for (let d = from; d <= FAR; d += 10) {
+      position.set(x + Math.sin(inward) * d, y + 1.7, z + Math.cos(inward) * d);
+      rig.city.leave(position.x, position.z, 268);
+      rig.run(0.25);
+    }
+    rig.run(5);
+    rig.city.around(x, z, 230);
+    position.set(x, y + 1.7, z);
+    rig.run(3);
+    given(rig.vehicles.manager.vehicles.includes(car), 'the car was kept');
+    const after = stateOf(car).position;
+    return Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z);
+  };
+  const running = (car: VehicleInstance): void => {
+    car.sim.engineOn = true;
+  };
+
+  it('with the engine running, after a drive', () => {
+    expect(leaveCar(false, running)).toBeLessThan(0.1);
+  });
+
+  it('with the engine running, after a respawn far away', () => {
+    expect(leaveCar(true, running)).toBeLessThan(0.1);
+  });
+
+  it('on its roof', () => {
+    const onRoof = (car: VehicleInstance): void => {
+      const { x, y, z } = car.sim.body.translation();
+      car.sim.body.setTranslation({ x, y: y + 1.8, z }, true);
+      car.sim.body.setRotation({ x: 0, y: 0, z: 1, w: 0 }, true);
+    };
+    expect(leaveCar(false, onRoof)).toBeLessThan(0.1);
+  });
+});
+
+describe('REG-S08: nobody runs a red light', () => {
+  it('cars that have just appeared near a junction can stop at the line', () => {
+    // A crossroads downtown where cars used to appear at 13 m/s, five metres before a red light.
+    const { layout, graph, terrain } = city.model;
+    const crossroads = layout.junctions.filter((j) => j.signalized && graph.nodes[j.node].edges.length >= 4);
+    const { x, z } = graph.nodes[crossroads[Math.floor(crossroads.length / 6)].node];
+    const rig = new CollisionRig(rapier, {
+      ground: { kind: 'city', x, z, radius: 230 },
+      population: true,
+      hour: 17,
+    });
+    given(rig.population !== null, 'the streets have traffic');
+    const { traffic } = rig.population;
+    rig.engine.gfx.camera.position.set(x, terrain.heightAt(x, z) + 1.7, z);
+    let hardest = 0;
+    const age = new Map<number, number>();
+    rig.run(25, () => {
+      for (const { car } of traffic.entries) {
+        const steps = (age.get(car.id) ?? 0) + 1;
+        age.set(car.id, steps);
+        if (steps < 60 && car.reason === 'light') hardest = Math.max(hardest, -car.accel);
+      }
+    });
+    given(age.size > 10, 'cars appear');
+    expect(traffic.sim.stats.redLightViolations).toBe(0);
+    expect(hardest, 'braking of new cars for a light (m/s²)').toBeLessThan(5);
+  });
+});
+
 describe('REG-W04: a road is a road', () => {
-  knownBug('the surface underfoot is asphalt or a bridge deck on every lane', () => {
+  it('the surface underfoot is asphalt on every lane, in the tunnel and on the bridges as well', () => {
     const { layout, graph, terrain } = city.model;
     const { net } = city;
     const surfaces = new SurfaceIndex(layout, graph);
     const at = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
-    const ROAD: readonly number[] = [GroundSurface.asphalt, GroundSurface.steel, GroundSurface.tunnel];
     let points = 0;
     let wrong = 0;
     for (const lane of layout.lanes) {
       if (lane.isConnector) continue;
       for (let s = 2; s < net.length[lane.id]; s += 10) {
         net.sample(lane.id, s, at);
-        const district = terrain.districtAt(at.x, at.z);
         points++;
         // The lookup the footsteps use (`setupAudio`).
-        if (!district || !ROAD.includes(surfaces.sample(at.x, at.z, district).surface)) wrong++;
+        if (surfaces.underfoot(at.x, at.y, at.z, terrain) !== GroundSurface.asphalt) wrong++;
       }
     }
     given(points > 4000, 'the city has lanes');
     expect(wrong / points).toBe(0);
+  });
+
+  it('a sidewalk is a sidewalk, a park is grass, a roof is concrete, and the road above the tunnel is not the tunnel', () => {
+    const { layout, graph, terrain } = city.model;
+    const surfaces = new SurfaceIndex(layout, graph);
+    const under = (p: { x: number; y: number; z: number }): number =>
+      surfaces.underfoot(p.x, p.y, p.z, terrain);
+    // (N-11: around 27 blocks people walk on the edge of the kerb, half sidewalk, half road.)
+    const walks = layout.sidewalks.filter((n) =>
+      layout.blocks.every((b) => distanceToPolygonEdge(n, b.curb) > 0.2),
+    );
+    given(walks.length > 6500, 'the city has sidewalks');
+    const wrong = walks.filter((n) => under(n) !== GroundSurface.sidewalk);
+    expect(wrong.length / walks.length).toBeLessThan(0.001);
+    for (const block of layout.blocks.filter((b) => b.use === 'park')) {
+      const { x, z } = centroid(block.inner);
+      if (pointInPolygon({ x, z }, block.inner))
+        expect(under({ x, y: terrain.heightAt(x, z), z })).toBe(GroundSurface.grass);
+    }
+    for (const b of layout.buildings.filter((q) => q.roof === 'flat' && q.style !== 'house'))
+      expect(under({ ...b.center, y: b.baseY + b.tiers[b.tiers.length - 1].top })).toBe(
+        GroundSurface.concrete,
+      );
+    // Straight above the lanes of the tunnel, on the ground: whatever lies there, seldom a road.
+    const at = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+    let above = 0;
+    let roads = 0;
+    for (const lane of layout.lanes)
+      for (let s = 0; s < city.net.length[lane.id]; s += 5) {
+        city.net.sample(lane.id, s, at);
+        if (!terrain.isLand(at.x, at.z) || terrain.heightAt(at.x, at.z) < at.y + 5) continue;
+        above++;
+        if (under({ x: at.x, y: terrain.heightAt(at.x, at.z), z: at.z }) === GroundSurface.asphalt) roads++;
+      }
+    given(above > 20, 'the tunnel runs under the city');
+    expect(roads / above).toBeLessThan(0.8);
   });
 });

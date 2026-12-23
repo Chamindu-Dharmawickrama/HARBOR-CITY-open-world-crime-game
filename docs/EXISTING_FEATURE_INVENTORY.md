@@ -52,7 +52,7 @@ Three observations:
 | Crouch | Lower capsule and own clips | `character-motor.ts` | **Working** (T) | – | Animation |
 | Climb over walls | Ray probes, climb mode up to about 1.2 m | `character-motor.ts` | **Working** (T) | One clip for all heights | Animation |
 | Swim, drown | Swim mode at the surface, 9 s of breath under water | `character-motor.ts`, `vitals.ts`, `game/scenes/vehicle-water.ts` | **Working** (T) | No diving | Water |
-| Cover | Finds walls and low objects, peeks to shoot | `characters/player/player-cover.ts` | **Working** (T) | Cover on a car that drives off was not tested (S-02) | Physics, combat |
+| Cover | Finds walls and low objects, peeks to shoot | `characters/player/player-cover.ts` | **Working** (T) | None known. Cover ends when what gave it is gone (S-02, fixed) | Physics, combat |
 | Movement animation | Six synthesised gaits blended by speed, personal style | `characters/anim/gait.ts`, `animator.ts`, `blend-1d.ts`, `motion-style.ts` | **Partial** (T, P) | Sideways and backwards play the forward walk (C-03); no start, stop or turn (C-04) | Motor, combat |
 | Foot placement | Two-bone inverse kinematics near the camera | `characters/rig/character-view.ts`, `characters/anim/ik.ts` | **Partial** (T) | Height only, no tilt on slopes (C-07) | Physics rays |
 | Hit reactions | Jolt per body zone, stagger, collapse before death | `characters/anim/animator.ts`, `characters/npc/npc-character.ts` | **Working** (T) | – | Combat |

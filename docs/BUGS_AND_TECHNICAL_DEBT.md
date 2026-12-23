@@ -2,9 +2,9 @@
 
 State of the code: commit `68aca9c`, audited on 2026-12-23. Nothing in the game was changed for this audit.
 
-This document lists 75 findings. Each one has an ID that the other audit documents use as well. A finding says what
+This document lists 76 findings. Each one has an ID that the other audit documents use as well. A finding says what
 happens, why, which component is responsible, what else it affects, how to fix it, and what could go wrong with the
-fix. Suspicions that still need a runtime test are kept apart, and so are suspicions that turned out to be wrong.
+fix. Suspicions and what became of them are kept apart, and so are suspicions that turned out to be wrong.
 
 ## How to read this
 
@@ -39,9 +39,9 @@ finding is fixed; its text below still describes the state at the audit.
 | K-05 | Two different systems decide what happens when a car hits a person | High | code | P1-04, done |
 | K-06 | One of them has its approach test reversed | Medium | test | P1-04, done |
 | K-07 | Hitting a person does nothing to the vehicle | Medium | test | P1-04, done |
-| K-08 | Every flat roof collides 1.1 m above the drawn roof | High | test, play | P1-11 |
+| K-08 | Every flat roof collides 1.1 m above the drawn roof | High | test, play | P1-11, done |
 | K-09 | Pitched and sawtooth roofs have no collider | Low | test | P4-07 |
-| K-10 | One walks and drives through dock cranes and roof equipment | Medium | play | P1-11 |
+| K-10 | One walks and drives through dock cranes and roof equipment | Medium | play | P1-11, done |
 | V-01 | Wheels never come off | Medium | test | P1-08, done |
 | V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08, done |
 | V-03 | Landing on the roof does no damage | High | test | P1-08, done |
@@ -67,12 +67,13 @@ finding is fixed; its text below still describes the state at the audit.
 | N-02 | Civilians ignore crashes, fires, bodies, fights, horns and drawn guns | High | code, play | P2-01, P2-02, P5-02 |
 | N-03 | Dodging, fleeing and walking go through solid things | High | test | P2-03 |
 | N-04 | Victims run towards their attacker half of the time | Medium | test | P2-04 |
-| N-05 | Traffic ignores height | Medium | test | P1-12 |
-| N-06 | Traffic does not brake for officers, enemies, story characters or ejected drivers | High | code | P1-12 |
+| N-05 | Traffic ignores height | Medium | test | P1-12, done |
+| N-06 | Traffic does not brake for officers, enemies, story characters or ejected drivers | High | code | P1-12, done |
 | N-07 | Traffic never drives round a wreck | High | test | P5-03 |
 | N-08 | A crash has no aftermath | High | code | P5-01 to P5-04 |
 | N-09 | People and parked cars appear in view | Medium | test | P2-10 |
 | N-10 | The three islands have separate sidewalk networks | Low | test | P4-07 |
+| N-11 | Around some blocks people walk on the edge of the kerb | Low | test | P4-07 |
 | F-01 | Police crews are swapped when they get out | Medium | code | P5-07, P2-10 |
 | F-02 | Fighters and officers only know the player and do not dodge cars | Medium | code | P5-06 |
 | F-03 | The player is blamed for any vehicle hit within 8 m | Medium | code | P1-04, done; P5-05 |
@@ -81,7 +82,7 @@ finding is fixed; its text below still describes the state at the audit.
 | W-01 | Blasts and bullets move only vehicles and people | High | code | P4-02 |
 | W-02 | Twelve kinds of props, five can be knocked over, none breaks | Medium | code | P4-01, P4-03 to P4-05 |
 | W-03 | Trees and lamps stand in the walking line | Medium | test, play | P2-03, P4-04 |
-| W-04 | The surface lookup returns grass or plaza on roads | Medium | test | P1-12, P3-01 |
+| W-04 | The surface lookup returns grass or plaza on roads | Medium | test | P1-12, done; P3-01 |
 | W-05 | Weather and time of day change only looks and sound | Medium | code | P4-08 |
 | W-06 | It rains under bridges and in the tunnel | Low | code | P4-06 |
 | A-01 | The crash sound knows neither material nor scale nor scraping | High | code | P6-01, P6-02 |
@@ -89,7 +90,7 @@ finding is fixed; its text below still describes the state at the audit.
 | A-03 | One skid loop and one road loop for everything | Medium | code | P6-04 |
 | A-04 | Many events are silent | High | code | P1-08 (glass), done; P6-05 |
 | A-05 | No engine Doppler, one horn per class, one fire loop | Low | code | P6-06 |
-| A-06 | Footsteps come from the first six walkers in a list, not the nearest | Low | code | P1-12 |
+| A-06 | Footsteps come from the first six walkers in a list, not the nearest | Low | code | P1-12, done |
 | R-01 | Wheels, ragdolls and thrown objects are drawn at the raw 60 Hz pose | High | test | P1-09, done |
 | R-02 | Rules read the drawn pose | Medium | code | P1-09, done |
 | R-03 | One exception in any system stops the game for good | High | code | P1-10, done |
@@ -1102,6 +1103,7 @@ run per phase. **Risk.** The reference laptop often has background load; compare
 | C-08 | Player melee has light combos, a bat and a sneak takedown; no block, dodge or grab | `Melee`, `WeaponState` | Fist fights in missions | Optional (P2-11) | Scope |
 | C-09 | Whoever runs against a wall stands still but keeps the full running speed inside (4.6 m/s), and leaves at once with it when the wall ends | `CharacterMotor.slideAlongWalls()` reads `normal2` as pointing away from the wall; it points at it. Found in P1-03 | Starting along a wall, jumping up beside one | Use `normal1`, then check jumping, climbing and steps (P2-06) | Jumping onto ledges relies on the speed that is kept |
 | N-10 | Nobody walks over the bridges | The sidewalk graph has three parts: 3,007, 2,804 and 1,807 nodes (`buildSidewalkGraph()`) | Lively bridges, routes for story characters | Walkways on both bridges (P4-07) | Changes the layout hash |
+| N-11 | Around 27 of 254 blocks people walk on the edge of the kerb, half on the road | `buildSidewalkGraph()` moves the outline of a block inward with `insetPolygon`; where a side is too short for that it takes the kerb line itself (652 of 7,618 nodes). Found in P1-12 | Crowds beside traffic | `insetPolygonRobust`, which works for all 27 (P4-07) | Changes the layout hash; places of the story may move |
 | F-04 | The helicopter and the cameras cannot be shot or hit | No collider and no combat target (`HeliView`, `createCctvMesh()`) | Police chases | Add a body and a target (P4-07) | Balance |
 | F-05 | Glass, wood and thin metal stop every bullet; only spike strips burst tyres | `Hitscan` ends at the first hit; tyres are not a hit zone | Cover, chases | Tyre zone (P3-03), penetration by material (P5-09) | Difficulty |
 | W-06 | Rain and wet ground under bridges, awnings and in the tunnel | `Rain` and the wetness uniform are global | Atmosphere | A cover mask from the height of the world above (P4-06) | One texture lookup |
@@ -1115,18 +1117,19 @@ run per phase. **Risk.** The reference laptop often has background load; compare
 
 ---
 
-## Suspected problems that need a runtime test
+## Suspected problems
 
-| ID | Suspicion | Why it is only a suspicion | How to test it |
+| ID | Suspicion | Why it was only a suspicion | Result, or how to test it |
 |---|---|---|---|
-| S-01 | Streets stay empty for some seconds after a respawn or a long teleport | `Crowd.fillTime` and `TrafficManager.fillTime` are never reset, so the fast first fill happens once per session. The effect was not timed | Respawn at the hospital, count people and cars per second |
-| S-02 | A player in cover behind a car stays in cover when the car drives away | `PlayerCharacter.cover` keeps the spot; no test was run | Take cover, remove the car |
-| S-03 | Bodies on a moving vehicle get up in its path or inside it | Follows from K-04, only standing cars were tested | Drop a person on a driving bus |
+| S-01 | Streets stay empty for some seconds after a respawn or a long teleport | `Crowd.fillTime` and `TrafficManager.fillTime` are never reset, so the fast first fill happens once per session. The effect was not timed | **Confirmed and fixed in P1-15:** one second after a jump there were 2 cars and 9 people within 120 m, against 18 and 19 at the start of a session. The quick first fill now also follows every jump: 11 and 39 after one second |
+| S-02 | A player in cover behind a car stays in cover when the car drives away | `PlayerCharacter.cover` keeps the spot; no test was run | **Confirmed and fixed in P1-15:** the player stayed crouched behind nothing. Cover now ends 0.3 s after whatever stood there is gone |
+| S-03 | Bodies on a moving vehicle get up in its path or inside it | Follows from K-04, only standing cars were tested | **Closed in P1-15:** after the repairs of P1-05 nobody got up on or inside a moving vehicle in 18 runs (bus, van and sedan at 3, 8 and 15 m/s). Whoever lies on a vehicle that drives on stays limp and rides along |
 | S-04 | Long sessions grow in memory | Benchmarks last about a minute; maps such as the crash-sound map only grow | A 60-minute automatic drive with memory samples (P7-08) |
 | S-05 | Single frames of 60 to 200 ms at street level | Seen in the benchmark of 23 December with only 17 to 21 ms of main-thread work, so the cause is outside the script: GPU, driver or the machine | A Chrome trace on an idle machine |
-| S-06 | The player lies limp longer in the real game than in the test (7.6 and 8.8 s against a median of 3.3 s) | Two samples on a slope beside a rolling car | Repeat on flat and sloping streets |
-| S-07 | Parked cars visibly appear on long straight streets | The code has no view test (N-09); the moment was not filmed | Drive along the ring road with a frame capture |
-| S-08 | Physical traffic cars sometimes run a red light | The counter showed 1 to 3 violations in four play sessions, the headless run with kinematic cars has none. `TrafficSim.track()` takes the position from the body, which can brake later than planned; the single case was not traced | Log `lastViolation` with the car's mode, lane and speed over 10 minutes |
+| S-06 | The player lies limp longer in the real game than in the test (7.6 and 8.8 s against a median of 3.3 s) | Two samples on a slope beside a rolling car | **Closed in P1-15:** 144 falls on 0, 5 and 10 % slopes at 4 to 18 m/s. The median is 2.7 to 4.2 s, the longest 6.9 s, and the slope makes no difference to the median. That is long because the body is limp, which is C-02 (P2-07) |
+| S-07 | Parked cars visibly appear on long straight streets | The code has no view test (N-09); the moment was not filmed | **Confirmed, small:** in 160 s of driving at 50 km/h, 4 of 129 parked cars appeared in view with no building in between, at 96 to 138 m. It belongs to N-09 (P2-10) |
+| S-08 | Physical traffic cars sometimes run a red light | The counter showed 1 to 3 violations in four play sessions, the headless run with kinematic cars has none. `TrafficSim.track()` takes the position from the body, which can brake later than planned; the single case was not traced | **Confirmed and fixed in P1-12:** cars appeared at full speed a few metres before a red light |
+| S-09 | A car the player has left falls out of the world when the ground under it is unloaded | Found while reading for P1-15: the solid ground ends at about 270 m on Medium, such cars are kept up to 400 m | **Confirmed and fixed in P1-15** for cars that are not asleep, with a running engine or on their roof: they fell through the street. They are now held in place until the ground is back |
 
 ## Checked and not confirmed
 

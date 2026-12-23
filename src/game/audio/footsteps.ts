@@ -148,12 +148,15 @@ export class Footsteps {
     priority: 0,
   };
   private readonly walkers = new Map<number, Walker>();
+  /** The nearest people walking, nearest first, and how far away they are (squared). */
+  private readonly near: NpcCharacter[] = [];
+  private readonly nearD2: number[] = [];
   private readonly rng = new Rng(0x5eed);
   private frame = 0;
 
   constructor(
     private readonly sink: StepSink,
-    private readonly surfaceAt: (x: number, z: number) => number,
+    private readonly surfaceAt: (x: number, y: number, z: number) => number,
     private readonly wet: () => boolean,
     private readonly tuning: FootstepTuning,
   ) {}
@@ -182,17 +185,35 @@ export class Footsteps {
       const p = presentation.interpolated;
       this.feet(PLAYER_ID, presentation.animator, player.motor.speed, p.x, p.y, p.z, false);
     }
-    const range = this.tuning.footstepRange;
-    let heard = 0;
-    for (const npc of npcs) {
-      if (heard >= this.tuning.footstepNpcs) break;
-      if (!npc.alive || npc.seat !== null || npc.ragdoll !== null || npc.knockedDown) continue;
+    this.findNear(npcs, lx, lz);
+    for (const npc of this.near) {
       const p = npc.interpolated;
-      const dx = p.x - lx;
-      const dz = p.z - lz;
-      if (dx * dx + dz * dz > range * range) continue;
-      heard++;
       this.feet(npc.entity, npc.animator, npc.motor.speed, p.x, p.y, p.z, true);
+    }
+  }
+
+  /** The nearest people on the move within earshot (those who stand still make no steps). */
+  private findNear(npcs: readonly NpcCharacter[], lx: number, lz: number): void {
+    const { near, nearD2 } = this;
+    const { footstepNpcs, footstepRange, footstepSpeeds } = this.tuning;
+    near.length = 0;
+    nearD2.length = 0;
+    for (const npc of npcs) {
+      if (npc.seat || npc.knockedDown || npc.motor.speed < footstepSpeeds.min) continue;
+      const p = npc.interpolated;
+      const d2 = (p.x - lx) ** 2 + (p.z - lz) ** 2;
+      if (d2 > footstepRange * footstepRange) continue;
+      let i = near.length;
+      if (i === footstepNpcs) {
+        if (d2 >= nearD2[i - 1]) continue;
+        i--;
+      }
+      for (; i > 0 && nearD2[i - 1] > d2; i--) {
+        near[i] = near[i - 1];
+        nearD2[i] = nearD2[i - 1];
+      }
+      near[i] = npc;
+      nearD2[i] = d2;
     }
   }
 
@@ -260,7 +281,7 @@ export class Footsteps {
     }
     w.last = pick;
     const step = this.last;
-    step.surface = swim ? 'swim' : footstepSurface(this.surfaceAt(x, z), this.wet());
+    step.surface = swim ? 'swim' : footstepSurface(this.surfaceAt(x, y, z), this.wet());
     step.gait = gait;
     step.foot = foot;
     step.variant = swim ? pick : (w.sole === 'hard' ? n : 0) + pick;

@@ -1,5 +1,6 @@
 import type { NpcCharacter, NpcManager } from '../../characters/npc/npc-character';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
+import { Arrival } from '../../core/arrival';
 import type { EventBus, GameEvents } from '../../core/events';
 import { approach, clamp, smoothstep, wrapAngle } from '../../core/math';
 import { Rng } from '../../core/rng';
@@ -250,7 +251,7 @@ export class Crowd {
   private readonly transforms: TransformStore;
   private spawnTimer = 0;
   private pathBudget = 0;
-  private fillTime = 0;
+  private readonly arrival = new Arrival(6);
   private tick = 0;
   private readonly local = { x: 0, y: 0, z: 0 };
   private readonly cars = new WeakMap<VehicleInstance, StandingCar>();
@@ -336,11 +337,6 @@ export class Crowd {
     return true;
   }
 
-  /** People (and bodies) traffic must not drive into. */
-  forEachObstacle(visit: (x: number, z: number, vx: number, vz: number) => void): void {
-    for (const p of this.peds) visit(p.pos.x, p.pos.z, p.vx, p.vz);
-  }
-
   private fixedUpdate(ctx: FixedContext): void {
     const dt = ctx.dt;
     this.tick++;
@@ -348,9 +344,9 @@ export class Crowd {
       if (this.peds.length > 0) this.clear();
       return;
     }
-    this.fillTime += dt;
     this.pathBudget = PATHS_PER_TICK;
     const view = this.deps.view();
+    if (this.arrival.update(view.x, view.z, dt)) this.spawnTimer = 0;
     for (const p of this.peds) this.hash.insertPoint(p.slot, p.pos.x, p.pos.z);
     if (this.tick % CAR_LOOK_TICKS === 0) this.noticeCars();
     const player = this.deps.player();
@@ -361,7 +357,7 @@ export class Crowd {
     this.dodgeVehicles();
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = 0.25;
+      this.spawnTimer = this.arrival.active ? 0.1 : 0.25;
       this.despawnFar(view);
       this.spawnNear(view);
       this.animationLod(view);
@@ -1135,7 +1131,7 @@ export class Crowd {
     const target = Math.min(o.maxPeds, this.deps.target());
     if (this.peds.length >= target || this.freeSlots.length < 2) return;
     const nav = this.deps.nav;
-    const initial = this.fillTime < 6;
+    const initial = this.arrival.active;
     nav.nodesNear(view.x, view.z, o.spawnMax, this.nodes);
     if (this.nodes.length === 0) return;
     let spawned = 0;

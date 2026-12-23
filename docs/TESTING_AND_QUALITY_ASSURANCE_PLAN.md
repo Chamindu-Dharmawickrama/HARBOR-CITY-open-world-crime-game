@@ -201,10 +201,10 @@ removes the mark. When a test starts to pass by accident, Vitest reports that as
 | File in `src/game/rig` | Covers |
 |---|---|
 | `vehicle-crash.int.test.ts` | REG-K01, REG-K02, REG-V01 to REG-V03, REG-V06, REG-A04 (glass) |
-| `people-and-cars.int.test.ts` | REG-K03, REG-K05 to REG-K07 |
+| `people-and-cars.int.test.ts` | REG-K03, REG-K05 to REG-K07, REG-S02 |
 | `falls.int.test.ts` | REG-K04, REG-C01 |
 | `display-rate.int.test.ts` | REG-R01, REG-R02, PV-7 |
-| `city.int.test.ts` | REG-K08, REG-K10, REG-N06, REG-W04 |
+| `city.int.test.ts` | REG-K08, REG-K10, REG-N06, REG-W04, REG-S01, REG-S08, REG-S09 |
 | `drives.int.test.ts`, `mission-ram.int.test.ts` | Taxi fares and deliveries with real physics (section 9), REG-M01 |
 | `physics-laws.int.test.ts` | PV-2 to PV-6, PV-8 |
 | `rig.int.test.ts` | REG-Q01: order of the systems, PV-1, PV-10, what we rely on in Rapier, and that the check of the rules in section 6 finds planted errors |
@@ -307,6 +307,7 @@ section 4.
 | **REG-V10** | Full braking from 80 km/h; sliding along a wall; driving on grass | A mark of at least 10 m, sparks, dust; one draw for all marks | Nothing | Browser | P3-06 |
 | **REG-V11** | A damaged car is righted; an AI car is jammed | Damage and missing wheel stay; the AI car is free within 30 s | Repaired; AI cars not covered | Rig | P3-08 |
 | **REG-V12** | A car on top of a car and of a body; a wheel over a bin | The lower one feels the weight, the wheel is lifted; the stack rests after 10 s | No force | Rig | P3-08 |
+| **REG-S09** | The player leaves a car with a running engine, or one on its roof, by 330 m and comes back | It stands where it was, ± 10 cm | Fell out of the world | City | P1-15 |
 
 ### Characters
 
@@ -336,6 +337,9 @@ section 4.
 | **REG-N08** | A crash of three cars with two injured people | One incident; drivers, onlookers and help appear; closed within five minutes; nobody left behind | No sequel | City, Browser | P5-01 to P5-04 |
 | **REG-N09** | 60 s of driving at 50 km/h, three seeds | Below 1 % of new people and parked cars appear in view; nobody is removed in view | 14 % | City | P2-10 |
 | **REG-N10** | A route on foot between the islands | It exists | Three separate networks | City | P4-07 |
+| **REG-N11** | All sidewalk nodes | At least 0.5 m from the kerb | 652 of 7,618 on the kerb | City | P4-07 |
+| **REG-S01** | The camera jumps to another district | After 2 s at least 70 % of the cars and people that are there later | 2 cars and 9 people after 1 s | City | P1-15 |
+| **REG-S08** | 25 s at a crossroads while traffic appears | No car runs a red light; new cars brake with less than 5 m/s² for it | One runs it | City | P1-12 |
 
 ### Fighting and police
 
@@ -346,6 +350,7 @@ section 4.
 | **REG-F03** | A traffic car hits an officer beside the player's car; the player pushes a car into a person | No heat in the first case, heat in the second | Heat in the first case | Rig: the cause (P1-04); heat still open | P5-05 |
 | **REG-F04** | Shots at helicopter and camera | Both are hit and can fail | No collider | Rig | P4-07 |
 | **REG-F05** | Shots at tyre, glass, wood, sheet metal and concrete | The tyre goes flat; thin materials let part of the energy through; concrete none | Everything stops the bullet | Rig | P3-03, P5-09 |
+| **REG-S02** | The player in cover behind a car that is taken away | Stands up again at once | Stayed in cover behind nothing | Rig | P1-15 |
 
 ### World
 
@@ -396,8 +401,8 @@ section 4.
 | **REG-Q02** | `npm run bench` with `crash` and `panic` | Both run and are recorded for the unchanged game | Both run (section 11) | Bench | P1-13 |
 | **REG-Q03** | The browser tests on a real graphics chip and in Firefox | They pass | Software renderer only | Browser | P7-08, P7-09 |
 
-**Suspicions.** S-01 to S-03 and S-05 to S-07 are checked in P1-15, S-08 in P1-12, S-04 in P7-08. A confirmed suspicion
-becomes a finding with a test of its own.
+**Suspicions.** What became of each is in the table of suspicions in `BUGS_AND_TECHNICAL_DEBT.md`. The confirmed ones have
+tests of their own (REG-S01, S02, S08 and S09). S-04 is open until P7-08.
 
 ## 8 Scenario catalogue
 

@@ -62,7 +62,7 @@ export const M07_CLEAN_SHOT: MissionDef = {
         ...spawn(fenn, ...detail),
         say(['teo', "He's on the steps. Grey coat. The two beside him are his."]),
         help(
-          'Select the sniper rifle and hold {aim} to look through the scope. Aim a little high at range.',
+          'Select the sniper rifle, step up to the edge of the roof and hold {aim} to look through the scope.',
           8,
         ),
       ],

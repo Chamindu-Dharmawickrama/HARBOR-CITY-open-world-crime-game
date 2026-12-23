@@ -229,18 +229,37 @@ P1-02 · **done**
   is back within 3 to 5 s and 1 % as bright as before (High, real GPU). A ram counts from about 12 km/h. The console
   command `fault` breaks things on purpose.
 
-**P1-11 · Roofs and missing colliders** · K-08, K-10 · Complexity Low · Priority High
+**P1-11 · Roofs and missing colliders** · K-08, K-10 · Complexity Low · Priority High · **done**
 
 - Hulls end at the visible roof, with thin boxes for the parapet. Colliders for cranes, water tanks, air-conditioning
   units and billboard frames.
 - *Done when* the player stands within 2 cm of the visible roof on all three mission roofs and is stopped by a crane.
+- *Result:* all 605 flat roofs carry at the drawn height, and every parapet is a low wall of its own (1.1 m), on the
+  terraces of towers as well. This makes 3,820 blocks instead of 724; the fullest chunk needs 0.8 ms for them, once.
+  Seven roofs whose sides are too short for a parapet had been drawn as a solid block 1.1 m too high, with the equipment
+  sunk into it; they are now plain flat roofs.
+- *Equipment:* cranes, water tanks, air units and billboards are solid. The boxes that are drawn are the ones that collide,
+  so the two cannot drift apart. None stands on a lane, a path, a parking spot or a place of the story (tested).
+- *Clean Shot:* a bullet left the chest and hit the parapet unless the player touched it. Through a scope it now starts at
+  the eye, where the scope is, and the hint sends the player to the edge of the roof.
 
-**P1-12 · Obstacles and surfaces** · N-05, N-06, W-04, A-06, S-08 · Complexity Low · Priority High
+**P1-12 · Obstacles and surfaces** · N-05, N-06, W-04, A-06, S-08 · Complexity Low · Priority High · **done**
 
 - Traffic gets every person on foot with the real height and ignores what is more than 2.5 m above or below. A lookup for
   "what does a foot touch" that knows roads. The nearest walkers get the footsteps. Red-light cases are logged and traced.
 - *Done when* traffic brakes for officers and mission people, does not stop in the tunnel for people above, and steps on
   roads sound like asphalt in all districts.
+- *Result:* traffic sees everybody on foot (`NpcManager.npcs`) at the height where they are, and leaves out what is more
+  than 2.5 m above or below its road. As before, it also waits in front of someone lying there.
+- *Surfaces:* `SurfaceIndex.underfoot(x, y, z)` answers for feet, and later for wheels: roads, both bridges with their
+  walkways, the tunnel, the sidewalks along the water, roofs. It is right on every lane and on 99.9 % of the sidewalk nodes.
+  `sample` stays as it is for the terrain mesh.
+- *Footsteps* belong to the nearest people who are walking; those who stand no longer take a place.
+- *Red lights:* confirmed. In 15 simulated minutes at three crossroads there were three violations, all by cars less than a
+  second old that had appeared at 11 to 13 m/s about five metres before a red light. New cars now start at a speed from
+  which they can stop at the line and behind the next car.
+- *Found on the way:* around 27 of 254 blocks people walk on the edge of the kerb (N-11). The repair changes the city
+  layout, so it belongs to P4-07.
 
 **P1-13 · Benchmarks for the worst scenes** · Q-02 · Complexity Low · Priority High · **done**
 
@@ -255,9 +274,18 @@ P1-02 · **done**
   Occlusion culling every second frame. Each step is measured on its own and kept only if it helps.
 - *Done when* the street scenario needs at least 1.2 ms less than the last build in alternating runs.
 
-**P1-15 · Check the suspicions** · S-01 to S-03, S-05 to S-07 · Complexity Low · Priority Medium
+**P1-15 · Check the suspicions** · S-01 to S-03, S-05 to S-07, S-09 · Complexity Low · Priority Medium
 
 - *Done when* each is confirmed with a number and a task, or closed.
+- *Result, fixed:* streets are full again one second after a respawn (39 people instead of 9). Cover ends when the car that
+  gave it drives away. While checking these a third fault turned up (S-09): a car left with its engine running, or on its
+  roof, fell out of the world once the player was about 270 m away. Such cars are now held until their street is back.
+- *Result, closed:* nobody gets up on or inside a moving vehicle (18 runs), and the time on the ground does not depend on the
+  slope (144 falls). It is long because the body is limp, which P2-07 changes.
+- *Found by the browser tests:* a driver who waits in a parked car stayed at the wheel when it lay on its roof or burned.
+  They now climb out like traffic drivers.
+- *Result, passed on:* 4 of 129 parked cars appeared in plain view, at 96 to 138 m. P2-10 covers them together with the
+  pedestrians.
 
 ### Acceptance criteria
 
@@ -344,7 +372,7 @@ P1-02 · **done**
 | Field | |
 |---|---|
 | Objective | Things in the city can be moved and broken, with consequences that last for a while |
-| Existing problems | W-01 to W-03, W-05, W-06, K-09, N-10, F-04, part of M-04 |
+| Existing problems | W-01 to W-03, W-05, W-06, K-09, N-10, N-11, F-04, part of M-04 |
 | Proposed solution | Props as data with stages of damage; blasts, bullets and fire act on them; broken things change the world; repair after some hours |
 | Affected systems | Props, explosions, gunfire, traffic signals, street light, rain, saves, city generator |
 | Relevant files | `src/world/props/prop-library.ts`, `src/world/props/prop-manager.ts`, `src/world/gen/props.ts`, `src/world/gen/nav.ts`, `src/combat/explosions.ts`, `src/combat/gunfire.ts`, `src/rendering/environment/light-map.ts`, `src/rendering/environment/rain.ts`, `src/ai/traffic/signals.ts`, `src/ai/density.ts`, `src/save/save-game.ts` |
@@ -363,13 +391,13 @@ P1-02 · **done**
 | **P4-04 More kinds, better places** | About 25 types: cones, crates, barriers, café tables, parking meters, mailboxes, bus shelters, fences and others; furniture near the kerb, not in the walking line; benches to sit on | W-02, W-03 | Medium | Medium | Still one draw for all props; no furniture on walking lines |
 | **P4-05 Damage that lasts** | Debris stays until it is out of view and over budget; repair after some game hours; state saved; gaps in the save closed (heat, current car) | W-02, M-04 | Medium | Medium | Save and load give the same street; a fixture of the present format still loads |
 | **P4-06 Shelter from rain** | A height mask of what is above; no rain or wet ground under bridges, awnings and in the tunnel | W-06 | Low | Low | Dry ground in the tunnel in a storm |
-| **P4-07 Missing bodies and walkways** | Colliders for pitched and sawtooth roofs, helicopter and cameras as targets, walkways on both bridges | K-09, F-04, N-10 | Medium | Low | People walk over the bridges; positions of stashes are unchanged or migrated |
+| **P4-07 Missing bodies and walkways** | Colliders for pitched and sawtooth roofs, helicopter and cameras as targets, walkways on both bridges, paths in the middle of every sidewalk | K-09, F-04, N-10, N-11 | Medium | Low | People walk over the bridges; positions of stashes are unchanged or migrated |
 | **P4-08 Weather and hour matter** | Density, routes, walking speed, umbrellas, shelter, wipers, slower traffic, lit windows by hour, trees that shake when hit | W-05 | Medium | Medium | A storm halves the number of people in the open and slows traffic |
 | **P4-09 Water in motion** (optional) | One wave function for picture, boats, swimmers and wakes | – | Medium | Low | Boats rock in a storm; the boat mission is still winnable |
 
 ### Acceptance criteria
 
-- REG tests for W-01 to W-03, W-05, W-06, K-09, F-04 and N-10 pass.
+- REG tests for W-01 to W-03, W-05, W-06, K-09, F-04, N-10 and N-11 pass.
 - At least ten types have two or more stages. Never more than about 60 loose objects, and in the crash scenario at most
   150 awake bodies.
 - All missions pass in the changed city. Old saves load, and found stashes stay found.

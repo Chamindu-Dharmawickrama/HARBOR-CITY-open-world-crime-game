@@ -66,7 +66,7 @@ export interface StreamerStats {
   failed: number;
 }
 
-/** What is solid in a chunk: the ground as a triangle mesh and a hull for each tier of its buildings. */
+/** What is solid in a chunk: the ground as a triangle mesh and the blocks of its buildings. */
 export function createChunkColliders(physics: PhysicsWorld, data: ColliderData): Collider[] {
   const { rapier, world } = physics;
   const colliders: Collider[] = [];

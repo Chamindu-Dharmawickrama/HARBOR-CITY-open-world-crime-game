@@ -159,6 +159,8 @@ export class PlayerCharacter {
   coverPeek = 0;
   coverEntries = 0;
   private coverTimer = 0;
+  /** How long there has been nothing left to hide behind (s). */
+  private goneTimer = 0;
   private leaveTimer = 0;
   private readonly coverProbe: PlayerCover;
   private readonly coverSpot: CoverSpot = { x: 0, y: 0, z: 0, nx: 0, nz: 1, low: true };
@@ -466,6 +468,7 @@ export class PlayerCharacter {
       this.coverPeek = 0;
       this.coverTimer = 0;
       this.leaveTimer = 0;
+      this.goneTimer = 0;
       this.coverEntries++;
     }
     const c = this.cover;
@@ -492,6 +495,11 @@ export class PlayerCharacter {
         this.aiming = false;
         return true;
       }
+    }
+    this.goneTimer = this.coverProbe.stands(c) ? 0 : this.goneTimer + dt;
+    if (this.goneTimer > PLAYER_COVER.gone) {
+      this.leaveCover();
+      return false;
     }
     // Along the wall: the right of facing it.
     const tx = -c.nz;

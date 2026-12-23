@@ -190,7 +190,7 @@ export function setupPopulation(
       fillObstacles: (field, trafficSet) => {
         const p = readPlayer();
         if (p?.onFoot) {
-          const y = player?.player.motor.position.y ?? 0;
+          const y = player?.player.feet.y ?? 0;
           field.add(p.x, y, p.z, 0.45, p.vx, p.vz, false);
         }
         for (const v of vw.manager.vehicles) {
@@ -209,7 +209,14 @@ export function setupPopulation(
             field.add(t.x + fx * along, t.y, t.z + fz * along, r, lv.x, lv.z, true);
           }
         }
-        crowd.forEachObstacle((x, z, vx, vz) => field.add(x, 0, z, 0.35, vx, vz, false));
+        // Everybody else on foot: pedestrians, officers, fighters, people of the story, drivers who got out.
+        for (const npc of vw.npcs.npcs) {
+          if (npc.seat) continue;
+          const { x, y, z } = npc.feet;
+          const { velocity } = npc.motor;
+          const moving = npc.knockedDown ? 0 : 1;
+          field.add(x, y, z, 0.35, velocity.x * moving, velocity.z * moving, false);
+        }
       },
     },
     {

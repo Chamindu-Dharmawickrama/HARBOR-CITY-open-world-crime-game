@@ -15,9 +15,9 @@ import type { ChunkIndex } from './chunk-index';
 import { TRENCH_CAP_WIDTH, TRENCH_WALL_OFFSET } from '../gen/road-network';
 import { emitRoadRibbon, roadFlags } from './ground-mesh';
 import { MeshBuilder, type MeshData } from './mesh-builder';
+import { WALKWAY } from './surface-index';
 
 const DECK_THICKNESS = 1.6;
-const WALKWAY = 1.4;
 const PARAPET = 1.05;
 const TUNNEL_CLEARANCE = 6.5;
 /** Bridge piers stand on the harbour bed. */

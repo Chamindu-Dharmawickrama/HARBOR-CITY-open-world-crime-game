@@ -179,10 +179,7 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
   );
   const footsteps = new Footsteps(
     audioStepSink(audio),
-    (x, z) => {
-      const district = model.terrain.districtAt(x, z);
-      return district ? surfaces.sample(x, z, district).surface : -1;
-    },
+    (x, y, z) => surfaces.underfoot(x, y, z, model.terrain),
     () => environment.weather.wetness > 0.55,
     AUDIO_TUNING,
   );

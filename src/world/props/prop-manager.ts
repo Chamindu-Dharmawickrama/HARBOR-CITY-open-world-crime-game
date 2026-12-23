@@ -1,4 +1,4 @@
-import type { Collider } from '@dimforge/rapier3d-compat';
+import type { Collider, ColliderDesc } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { Entity } from '../../ecs/entity';
 import type { FixedSystem } from '../../ecs/scheduler';
@@ -10,7 +10,13 @@ import type { PhysicsWorld } from '../../physics/physics-world';
 import { RigidBodyRef } from '../../physics/rigid-body-sync';
 import { RenderObject } from '../../rendering/render-sync';
 import type { PropSpec } from '../gen/types';
-import { CONTAINER_COLORS, farGeometryKey, PROP_PHYSICS, propGeometryKey } from './prop-library';
+import {
+  CONTAINER_COLORS,
+  farGeometryKey,
+  PROP_PHYSICS,
+  propGeometryKey,
+  type SolidPart,
+} from './prop-library';
 
 const MAX_DEBRIS = 40;
 /**
@@ -55,7 +61,7 @@ export class PropManager {
    */
   private readonly debrisMaterial: THREE.Material;
   private readonly knocked: Uint8Array;
-  private readonly colliders = new Map<number, Collider>();
+  private readonly colliders = new Map<number, readonly Collider[]>();
   /** What physics knows the props by: the same thing standing and knocked loose. */
   private readonly things = new Map<number, Thing>();
   /** Props that vehicles can break off, by grid cell. */
@@ -105,7 +111,7 @@ export class PropManager {
       const key = propGeometryKey(p.type, p.variant);
       this.geometryOf[i] = geometryIds.get(key) ?? -1;
       this.farGeometryOf[i] = geometryIds.get(farGeometryKey(key)) ?? this.geometryOf[i];
-      if (!Number.isFinite(PROP_PHYSICS[p.type]?.breakEnergy ?? Infinity)) return;
+      if (!Number.isFinite(PROP_PHYSICS[p.type].breakEnergy)) return;
       const cell = cellOf(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
       const there = this.breakable.get(cell);
       if (there) there.push(i);
@@ -201,35 +207,45 @@ export class PropManager {
   }
 
   addColliders(propIds: readonly number[]): void {
-    const rapier = this.physics.rapier;
+    const { rapier, world, contacts } = this.physics;
     for (const id of propIds) {
       if (this.colliders.has(id) || this.knocked[id] === 1) continue;
       const p = this.props[id];
       const spec = PROP_PHYSICS[p.type];
-      if (!spec) continue;
-      this.quat.setFromAxisAngle(this.up, p.rotY);
-      const desc = rapier.ColliderDesc.cuboid(spec.half[0], spec.half[1], spec.half[2])
-        .setTranslation(p.x, p.y + spec.centerY, p.z)
-        .setRotation({ x: this.quat.x, y: this.quat.y, z: this.quat.z, w: this.quat.w })
-        .setCollisionGroups(GROUPS_STATIC_PROP);
-      if (Number.isFinite(spec.knockForce)) {
-        desc
-          .setActiveEvents(rapier.ActiveEvents.CONTACT_FORCE_EVENTS)
-          .setContactForceEventThreshold(spec.knockForce);
-      }
-      const collider = this.physics.world.createCollider(desc);
-      this.colliders.set(id, collider);
       let thing = this.things.get(id);
       if (!thing) this.things.set(id, (thing = new Thing('prop', id, spec.material, Infinity)));
-      this.physics.contacts.register(thing, collider);
+      this.quat.setFromAxisAngle(this.up, p.rotY);
+      const { x, y, z, w } = this.quat;
+      const colliders: Collider[] = [];
+      for (const part of spec.parts) {
+        const at = this.pos.fromArray(part.at).applyQuaternion(this.quat);
+        const desc = this.shapeOf(part)
+          .setTranslation(p.x + at.x, p.y + at.y, p.z + at.z)
+          .setRotation({ x, y, z, w })
+          .setCollisionGroups(GROUPS_STATIC_PROP);
+        if (Number.isFinite(spec.knockForce)) {
+          desc
+            .setActiveEvents(rapier.ActiveEvents.CONTACT_FORCE_EVENTS)
+            .setContactForceEventThreshold(spec.knockForce);
+        }
+        const collider = world.createCollider(desc);
+        contacts.register(thing, collider);
+        colliders.push(collider);
+      }
+      this.colliders.set(id, colliders);
     }
+  }
+
+  private shapeOf({ half: [x, y, z], round }: SolidPart): ColliderDesc {
+    const { ColliderDesc } = this.physics.rapier;
+    return round ? ColliderDesc.cylinder(y, x) : ColliderDesc.cuboid(x, y, z);
   }
 
   removeColliders(propIds: readonly number[]): void {
     for (const id of propIds) {
-      const collider = this.colliders.get(id);
-      if (!collider) continue;
-      this.physics.removeCollider(collider);
+      const colliders = this.colliders.get(id);
+      if (!colliders) continue;
+      for (const collider of colliders) this.physics.removeCollider(collider);
       this.colliders.delete(id);
     }
   }
@@ -251,12 +267,12 @@ export class PropManager {
 
   /** Energy (J) it takes to break a prop off. */
   breakEnergy(id: number): number {
-    return PROP_PHYSICS[this.props[id].type]?.breakEnergy ?? Infinity;
+    return PROP_PHYSICS[this.props[id].type].breakEnergy;
   }
 
-  /** The collider of a prop that stands, while its chunk is near. */
+  /** The collider of a prop that stands and can be broken off, while its chunk is near. */
   colliderOf(id: number): Collider | undefined {
-    return this.colliders.get(id);
+    return this.colliders.get(id)?.[0];
   }
 
   /** Converts a prop into a loose dynamic body. Returns false if it cannot be knocked. */
@@ -265,7 +281,7 @@ export class PropManager {
     if (!p || this.knocked[id] === 1) return false;
     const spec = PROP_PHYSICS[p.type];
     const geometry = this.library.get(propGeometryKey(p.type, p.variant));
-    if (!spec || !Number.isFinite(spec.knockForce) || !geometry) return false;
+    if (!Number.isFinite(spec.knockForce) || !geometry) return false;
     this.knocked[id] = 1;
     this.removeColliders([id]);
     const instance = this.instanceOf[id];
@@ -282,10 +298,11 @@ export class PropManager {
         .setRotation({ x: this.quat.x, y: this.quat.y, z: this.quat.z, w: this.quat.w })
         .setCcdEnabled(true),
     );
-    const volume = 8 * spec.half[0] * spec.half[1] * spec.half[2];
+    const [part] = spec.parts;
+    const volume = 8 * part.half[0] * part.half[1] * part.half[2];
     const collider = this.physics.world.createCollider(
-      this.physics.rapier.ColliderDesc.cuboid(spec.half[0], spec.half[1], spec.half[2])
-        .setTranslation(0, spec.centerY, 0)
+      this.shapeOf(part)
+        .setTranslation(...part.at)
         .setDensity(spec.mass / Math.max(1e-3, volume))
         .setFriction(0.8)
         // Without a bounce it stays on the bumper until it goes under the car.
@@ -343,7 +360,7 @@ export class PropManager {
     // What the blow of a vehicle breaks has come off before (`Breakaway`): the rest withstands it.
     if (touch.impact && other.kind === 'vehicle') return;
     const force = touch.impulse / dt;
-    if (force >= (PROP_PHYSICS[this.props[id].type]?.knockForce ?? Infinity)) this.knock(id);
+    if (force >= PROP_PHYSICS[this.props[id].type].knockForce) this.knock(id);
   }
 
   /** Nearest knockable prop within `radius` of (x, z) (used by tests and the dev console). */
@@ -351,7 +368,7 @@ export class PropManager {
     let best = -1;
     let bestD = radius * radius;
     this.props.forEach((p, i) => {
-      if (this.knocked[i] === 1 || !Number.isFinite(PROP_PHYSICS[p.type]?.knockForce ?? Infinity)) return;
+      if (this.knocked[i] === 1 || !Number.isFinite(PROP_PHYSICS[p.type].knockForce)) return;
       const d = (p.x - x) ** 2 + (p.z - z) ** 2;
       if (d < bestD) {
         bestD = d;

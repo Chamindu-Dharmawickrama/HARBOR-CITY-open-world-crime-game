@@ -44,6 +44,8 @@ export const PLACES = {
   /** Roofs: the place keeps this far inside the roof edge (m); default building height range. */
   roofInset: 3,
   roofHeight: [8, 400] as readonly [number, number],
+  /** Air units, tanks and billboards on a roof stay this far from the place on it (m). */
+  roofClear: 1.8,
   /** Water: grid step of the search (m) and the default shore clearance (m). */
   waterStep: 6,
   waterClearance: 25,
@@ -217,7 +219,7 @@ function nearestSpot(
 
 /**
  * Middle of the top tier of the flat-roofed building nearest `near` (houses have pitched roofs),
- * kept `roofInset` inside the edge, within the height range.
+ * kept `roofInset` inside the edge, within the height range, with nothing standing on the spot.
  */
 function nearestRoof(
   def: PlaceDef,
@@ -227,6 +229,10 @@ function nearestRoof(
   const [lo, hi] = def.height ?? PLACES.roofHeight;
   let best: Candidate | null = null;
   let bestD = Infinity;
+  const clear = (x: number, y: number, z: number): boolean =>
+    city.layout.props.every(
+      (p) => Math.abs(p.y - y) > 0.5 || (p.x - x) ** 2 + (p.z - z) ** 2 > PLACES.roofClear ** 2,
+    );
   for (const b of city.layout.buildings) {
     if (b.roof !== 'flat' || b.style === 'house' || b.height < lo || b.height > hi) continue;
     const top = b.tiers[b.tiers.length - 1];
@@ -236,11 +242,12 @@ function nearestRoof(
     const c = centroid(usable);
     if (!pointInPolygon(c, usable)) continue;
     const d = (c.x - def.near.x) ** 2 + (c.z - def.near.z) ** 2;
-    if (d >= bestD || !ok(c.x, c.z)) continue;
+    const y = b.baseY + top.top;
+    if (d >= bestD || !ok(c.x, c.z) || !clear(c.x, y, c.z)) continue;
     bestD = d;
     // Facing along the roof's long side: forward offsets run the length of it.
     const box = minAreaRect(usable);
-    best = { x: c.x, y: b.baseY + top.top, z: c.z, yaw: Math.atan2(box.axis.x, box.axis.z) };
+    best = { x: c.x, y, z: c.z, yaw: Math.atan2(box.axis.x, box.axis.z) };
   }
   return best;
 }

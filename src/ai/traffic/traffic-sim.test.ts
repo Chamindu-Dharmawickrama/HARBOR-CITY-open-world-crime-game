@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CITY } from '../../content/city';
 import { Rng } from '../../core/rng';
-import { given, knownBug } from '../../core/testing/known-bug';
+import { given } from '../../core/testing/known-bug';
 import { generateCity } from '../../world/gen/city-layout';
 import { LaneNetwork } from './lane-network';
 import { ObstacleField } from './obstacles';
@@ -145,7 +145,7 @@ describe('traffic simulation (headless, whole city)', () => {
     expect(speedPast(0)).toBeLessThan(0.3);
   });
 
-  knownBug('REG-N05: drives on when the person is on a bridge above or in the tunnel below', () => {
+  it('REG-N05: drives on when the person is on a bridge above or in the tunnel below', () => {
     expect(speedPast(8), 'above').toBeGreaterThan(5);
     expect(speedPast(-8), 'below').toBeGreaterThan(5);
   });

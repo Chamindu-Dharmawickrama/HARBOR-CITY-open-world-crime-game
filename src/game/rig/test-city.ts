@@ -1,3 +1,4 @@
+import type { Collider } from '@dimforge/rapier3d-compat';
 import { LaneNetwork } from '../../ai/traffic/lane-network';
 import { CITY } from '../../content/city';
 import type { JobCity } from '../../missions/activities/job-city';
@@ -69,7 +70,7 @@ export function testCity(seed = CITY_SEED): TestCity {
 
 /** Makes parts of the city solid in one physics world, as the streamer does around the player. */
 export class CityGround {
-  private readonly done = new Set<ChunkKey>();
+  private readonly done = new Map<ChunkKey, Collider[]>();
 
   constructor(
     private readonly city: TestCity,
@@ -91,10 +92,21 @@ export class CityGround {
     for (const chunk of index.chunks.values()) {
       if (this.done.has(chunk.key) || chunkDistance(chunk.cx, chunk.cz, index.chunkSize, x, z) > radius)
         continue;
-      this.done.add(chunk.key);
       const data = this.city.collidersOf(chunk.key);
-      if (data) createChunkColliders(this.physics, data);
+      this.done.set(chunk.key, data ? createChunkColliders(this.physics, data) : []);
       this.props.addColliders(chunk.props);
+    }
+  }
+
+  /** What is farther than `radius` from a point is solid no longer. */
+  leave(x: number, z: number, radius: number): void {
+    const { index } = this.city.factory;
+    for (const chunk of index.chunks.values()) {
+      const colliders = this.done.get(chunk.key);
+      if (!colliders || chunkDistance(chunk.cx, chunk.cz, index.chunkSize, x, z) <= radius) continue;
+      this.done.delete(chunk.key);
+      for (const collider of colliders) this.physics.removeCollider(collider);
+      this.props.removeColliders(chunk.props);
     }
   }
 }

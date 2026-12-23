@@ -92,12 +92,14 @@ export function setupVehicles(
     manager,
     physics,
     npcs,
+    exits,
     params.seed,
     randomAppearance,
     {
       maxVehicles: parkedBudget(gfx.settings),
       spawnRadius: Math.min(140, gfx.settings.nearRing * 0.7),
       despawnRadius: Math.min(200, gfx.settings.nearRing * 0.95),
+      solidRadius: gfx.settings.nearRing,
       minSpawnDistance: 45,
     },
   );

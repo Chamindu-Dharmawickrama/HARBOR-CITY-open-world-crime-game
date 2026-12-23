@@ -25,6 +25,7 @@ import type { CityLayout, PropSpec, PropType } from '../../world/gen/types';
 import { SEA_FLOOR } from '../../world/gen/islands';
 import { buildPropLibrary } from '../../world/props/prop-library';
 import { Breakaway } from '../../vehicles/damage/breakaway';
+import type { ParkingSpot } from '../../world/gen/parking';
 import { PropManager } from '../../world/props/prop-manager';
 import type { Engine } from '../engine';
 import { setupCombatCore, type CombatCore } from '../scenes/combat-setup';
@@ -72,6 +73,8 @@ export interface RigOptions extends HeadlessOptions {
   ground?: Ground;
   solids?: readonly Solid[];
   props?: readonly { type: PropType; x: number; z: number; rotY?: number }[];
+  /** Places at the kerb where the game parks its cars. */
+  parking?: readonly ParkingSpot[];
   crowd?: CrowdLine;
   /** Traffic and pedestrians of the city around the camera (needs the ground `city`). */
   population?: boolean;
@@ -145,7 +148,7 @@ export class CollisionRig {
     if (ground.kind === 'city') this.city?.around(ground.x, ground.z, ground.radius ?? 160);
     else this.props.addColliders(specs.map((p) => p.id));
     engine.scheduler.addFixed(this.props.createSystem());
-    this.vehicles = setupVehicles(engine, water, [], () => engine.gfx.camera.position);
+    this.vehicles = setupVehicles(engine, water, options.parking ?? [], () => engine.gfx.camera.position);
     engine.scheduler.addFixed(new Breakaway(this.vehicles.manager, this.props).createFixedSystem());
     const body = options.player ? this.createPlayer(engine, water, options.player) : null;
     this.player = body?.player ?? null;

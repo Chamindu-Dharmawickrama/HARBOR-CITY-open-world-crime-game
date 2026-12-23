@@ -1,4 +1,6 @@
 import { bounds, pointInPolygon, pointSegmentDistance, type Bounds2, type Vec2 } from '../gen/geometry2d';
+import type { TerrainModel } from '../gen/islands';
+import { edgeHeight } from '../gen/nav';
 import type { GraphEdge, PlanarGraph } from '../gen/planar-graph';
 import {
   GroundSurface,
@@ -9,6 +11,11 @@ import {
 } from '../gen/types';
 
 const CELL = 32;
+/** The terrain is sunk a little beyond the edges of a road (m). */
+const ROAD_MARGIN = 0.6;
+
+/** Bridges and the tunnel: roads that do not lie on the ground. */
+const isCrossing = ({ isolated, attrs }: GraphEdge): boolean => isolated || attrs.cls === 'bridge';
 
 interface Indexed {
   id: number;
@@ -52,6 +59,17 @@ export interface GroundSample {
   surface: number;
 }
 
+/** Width of the sidewalk along roads that no block borders (waterfront, spurs, approaches) (m). */
+export const VERGE_WIDTH = 3.5;
+/** Width of the walkways of the bridges (m). */
+export const WALKWAY = 1.4;
+/** Someone stands on a deck this far above or below it (kerbs, steps, a body lying there) (m). */
+const ON_DECK = 1.5;
+/** On the edge of a road one stands on the kerb (m). */
+const KERB = 0.1;
+/** Someone this far above the ground stands on something else: a roof, a container (m). */
+const OFF_GROUND = 2;
+
 /** Height offsets applied to terrain vertices so roads/sidewalks never z-fight with it. */
 export const ROAD_SINK = 0.25;
 export const BLOCK_RAISE = 0.13;
@@ -66,25 +84,28 @@ export class SurfaceIndex {
   private readonly junctions = new Grid();
   private readonly blocks = new Grid();
   private readonly lots = new Grid();
+  private readonly crossings = new Grid();
   private readonly segments: { a: Vec2; b: Vec2; half: number }[] = [];
 
   constructor(
     private readonly layout: CityLayout,
-    graph: PlanarGraph,
+    private readonly graph: PlanarGraph,
   ) {
-    graph.edges.forEach((edge: GraphEdge) => {
-      if (edge.isolated || edge.attrs.cls === 'bridge') return;
+    graph.edges.forEach((edge: GraphEdge, e) => {
       const a = graph.nodes[edge.a] as Vec2;
       const b = graph.nodes[edge.b] as Vec2;
-      const half = edge.attrs.width / 2 + 0.6;
-      const id = this.segments.length;
-      this.segments.push({ a, b, half });
-      this.roads.add(id, {
-        minX: Math.min(a.x, b.x) - half,
-        minZ: Math.min(a.z, b.z) - half,
-        maxX: Math.max(a.x, b.x) + half,
-        maxZ: Math.max(a.z, b.z) + half,
+      const half = edge.attrs.width / 2;
+      const around = (reach: number): Bounds2 => ({
+        minX: Math.min(a.x, b.x) - reach,
+        minZ: Math.min(a.z, b.z) - reach,
+        maxX: Math.max(a.x, b.x) + reach,
+        maxZ: Math.max(a.z, b.z) + reach,
       });
+      if (isCrossing(edge)) this.crossings.add(e, around(half + WALKWAY));
+      else {
+        this.roads.add(this.segments.length, around(half + VERGE_WIDTH));
+        this.segments.push({ a, b, half });
+      }
     });
     layout.junctions.forEach((j, i) => this.junctions.add(i, bounds(j.polygon)));
     layout.blocks.forEach((block, i) => this.blocks.add(i, bounds(block.curb)));
@@ -95,12 +116,42 @@ export class SurfaceIndex {
     const p = { x, z };
     for (const item of this.roads.at(x, z)) {
       const s = this.segments[item.id];
-      if (pointSegmentDistance(p, s.a, s.b).distance <= s.half) return true;
+      if (pointSegmentDistance(p, s.a, s.b).distance <= s.half + ROAD_MARGIN) return true;
     }
-    for (const item of this.junctions.at(x, z)) {
-      if (pointInPolygon(p, (this.layout.junctions[item.id] as { polygon: Vec2[] }).polygon)) return true;
+    return this.inJunction(p);
+  }
+
+  private inJunction(p: Vec2): boolean {
+    return this.junctions.at(p.x, p.z).some(({ id }) => pointInPolygon(p, this.layout.junctions[id].polygon));
+  }
+
+  /**
+   * What someone at (x, y, z) has under their feet (a GroundSurface; −1: open water). Unlike `sample`, from
+   * which the terrain is made, it knows roads, bridges, the tunnel and what lies above the ground.
+   */
+  underfoot(x: number, y: number, z: number, terrain: TerrainModel): number {
+    const p = { x, z };
+    for (const { id } of this.crossings.at(x, z)) {
+      const { a, b, attrs } = this.graph.edges[id];
+      const { distance, t } = pointSegmentDistance(p, this.graph.nodes[a], this.graph.nodes[b]);
+      const beside = distance - attrs.width / 2;
+      if (beside > WALKWAY || Math.abs(y - edgeHeight(this.graph, id, a, t)) > ON_DECK) continue;
+      return attrs.cls === 'bridge' && beside > 0 ? GroundSurface.sidewalk : GroundSurface.asphalt;
     }
-    return false;
+    const district = terrain.districtAt(x, z);
+    if (!district) return -1;
+    if (y > terrain.heightAt(x, z) + OFF_GROUND) return GroundSurface.concrete;
+    // Roads first: a dead end or a ramp runs through the middle of a block.
+    let beside = Infinity;
+    for (const { id } of this.roads.at(x, z)) {
+      const { a, b, half } = this.segments[id];
+      beside = Math.min(beside, pointSegmentDistance(p, a, b).distance - half);
+    }
+    if (beside < -KERB) return GroundSurface.asphalt;
+    const { offset, surface } = this.sample(x, z, district);
+    if (offset > 0 || surface === GroundSurface.sidewalk) return surface;
+    if (this.inJunction(p)) return GroundSurface.asphalt;
+    return beside <= VERGE_WIDTH ? GroundSurface.sidewalk : surface;
   }
 
   sample(x: number, z: number, district: DistrictId): GroundSample {

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { given } from '../../core/testing/known-bug';
 import { loadRapier, type Rapier } from '../../physics/rapier';
 import { DRIVE } from '../../vehicles/player/player-vehicle-controller';
+import type { VehicleInstance } from '../../vehicles/vehicle-manager';
 import { CollisionRig, vehicleModel, type Solid } from './collision-rig';
 import { crash, crowdPast, KMH, noseOf, stateOf, type CrashReport, type Obstacle } from './scenarios';
 
@@ -54,6 +55,34 @@ describe('REG-K03: people cannot push vehicles', () => {
     expect(player.motor.grounded).toBe(true);
     expect(player.motor.position.y).toBeGreaterThan(roof - 0.25);
     expect(stateOf(car).speed).toBeLessThan(0.05);
+  });
+
+  it('REG-S02: whoever hides behind a car stands in the open once it has driven away', () => {
+    const half = vehicleModel('meridian').width / 2;
+    const rig = new CollisionRig(rapier, { player: { x: 0, z: -half - 1.2 } });
+    // It stands across the view of the player, who looks toward +Z.
+    const car = rig.park('meridian', { x: 0, z: 0, yaw: Math.PI / 2 });
+    rig.run(1);
+    const { player, engine } = rig;
+    given(player !== null, 'the rig has a player');
+    const tap = (): void => {
+      engine.virtualInput.keyDown('KeyQ');
+      rig.run(0.1);
+      engine.virtualInput.keyUp('KeyQ');
+    };
+    tap();
+    rig.run(4);
+    expect(player.cover, 'in cover for as long as the car stands there').not.toBeNull();
+    given(player.motor.crouched, 'the player crouches behind it');
+    const drivesOff = car.sim.body.translation();
+    for (let i = 0; i < 90; i++) {
+      drivesOff.x += 0.1;
+      car.sim.body.setTranslation(drivesOff, true);
+      rig.run(1 / 60);
+    }
+    rig.run(0.5);
+    expect(player.cover).toBeNull();
+    expect(player.motor.crouched).toBe(false);
   });
 
   it('the side of a car stops the player', () => {
@@ -175,6 +204,47 @@ describe('REG-K06: a car that moves away hurts nobody', () => {
     rig.run(2);
     expect(npc.health).toBe(100);
     expect(rig.eventsOf('combat:hit')).toHaveLength(0);
+  });
+});
+
+describe('drivers who wait in a parked car', () => {
+  const waiting = (): { rig: CollisionRig; car: VehicleInstance } => {
+    const parking = Array.from({ length: 60 }, (_, index) => ({
+      index,
+      kind: 'curb' as const,
+      district: 'meridian' as const,
+      x: (index % 12) * 8 - 44,
+      y: 0,
+      z: Math.floor(index / 12) * 8 - 16,
+      yaw: 0,
+    }));
+    const rig = new CollisionRig(rapier, { parking });
+    rig.run(4);
+    const car = rig.vehicles.manager.vehicles.find((v) => v.occupant !== null);
+    given(car !== undefined, 'somebody waits at the wheel');
+    return { rig, car };
+  };
+
+  it('climb out when it lies on its roof', () => {
+    const { rig, car } = waiting();
+    const who = car.occupant;
+    const { x, y, z } = car.sim.body.translation();
+    car.sim.body.setTranslation({ x, y: y + 1.8, z }, true);
+    car.sim.body.setRotation({ x: 0, y: 0, z: 1, w: 0 }, true);
+    rig.runUntil(6, () => car.occupant === null);
+    expect(car.occupant).toBeNull();
+    expect(car.attitude).toBe('roof');
+    rig.run(1);
+    expect(who?.alive).toBe(true);
+    expect(who?.seat).toBeNull();
+  });
+
+  it('get out when it burns', () => {
+    const { rig, car } = waiting();
+    car.onFire = true;
+    rig.runUntil(2, () => car.occupant === null);
+    expect(car.occupant).toBeNull();
+    expect(car.driver).toBe('none');
   });
 });
 
