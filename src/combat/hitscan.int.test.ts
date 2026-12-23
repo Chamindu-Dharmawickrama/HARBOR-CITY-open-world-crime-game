@@ -152,9 +152,9 @@ describe('hitscan', () => {
   it('a killing body shot: the body jolts, crumples, then falls and lies in view', () => {
     const { target, npcs, physics, render } = setup();
     const npc = target.npc;
-    const hips = npc.view.rig.bones[BONE_INDEX.hips];
     const at = new THREE.Vector3();
-    const standing = hips.getWorldPosition(at).y;
+    const hips = (): THREE.Vector3 => npc.view.bonePosition(BONE_INDEX.hips, at);
+    const standing = hips().y;
     const hit = emptyHit();
     hit.kind = 'bullet';
     hit.zone = 'torso';
@@ -177,7 +177,7 @@ describe('hitscan', () => {
     let lowest = standing;
     while (npc.state === 'dying' && n < 120) {
       tick(n++);
-      if (npc.state === 'dying') lowest = Math.min(lowest, hips.getWorldPosition(at).y);
+      if (npc.state === 'dying') lowest = Math.min(lowest, hips().y);
       expect(npc.view.root.parent).not.toBeNull();
     }
     expect(n / 60).toBeGreaterThan(0.3);
@@ -186,11 +186,11 @@ describe('hitscan', () => {
     expect(npc.motor.position.z).toBeGreaterThan(10.05);
     // The ragdoll takes over where the slump left off: the bones do not jump.
     expect(npc.state).toBe('ragdoll');
-    const before = npc.view.rig.bones.map((b) => b.getWorldPosition(new THREE.Vector3()));
+    const before = npc.view.rig.bones.map((_, i) => npc.view.bonePosition(i, new THREE.Vector3()));
     tick(n++);
     let jump = 0;
     npc.view.rig.bones.forEach(
-      (b, i) => (jump = Math.max(jump, b.getWorldPosition(at).distanceTo(before[i]))),
+      (_, i) => (jump = Math.max(jump, npc.view.bonePosition(i, at).distanceTo(before[i]))),
     );
     expect(jump).toBeLessThan(0.08);
     // It falls, settles and stays: lying on the ground, in the scene, its bounds around the body.
@@ -198,7 +198,7 @@ describe('hitscan', () => {
     expect(npc.state).toBe('dead');
     render();
     expect(npc.view.root.parent).not.toBeNull();
-    expect(hips.getWorldPosition(at).y).toBeLessThan(0.45);
+    expect(hips().y).toBeLessThan(0.45);
     const sphere = npc.view.rig.mesh.boundingSphere;
     expect(sphere).not.toBeNull();
     if (sphere) {

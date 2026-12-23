@@ -343,16 +343,13 @@ export class ChunkStreamer {
       }
       if (chunk.shownGround && chunk.shownGround !== groundMesh) chunk.shownGround.visible = false;
       if (chunk.shownBuildings && chunk.shownBuildings !== buildingMesh) chunk.shownBuildings.visible = false;
+      // From then on the occlusion culler decides.
+      if (groundMesh && chunk.shownGround !== groundMesh) groundMesh.visible = true;
+      if (buildingMesh && chunk.shownBuildings !== buildingMesh) buildingMesh.visible = true;
       chunk.shownGround = groundMesh;
       chunk.shownBuildings = buildingMesh;
-      if (groundMesh) {
-        groundMesh.visible = true;
-        this.visible.push(groundMesh);
-      }
-      if (buildingMesh) {
-        buildingMesh.visible = true;
-        this.visible.push(buildingMesh);
-      }
+      if (groundMesh) this.visible.push(groundMesh);
+      if (buildingMesh) this.visible.push(buildingMesh);
     }
   }
 

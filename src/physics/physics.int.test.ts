@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Profiler } from '../core/profiler';
 import { entityIndex } from '../ecs/entity';
 import { Scheduler } from '../ecs/scheduler';
@@ -63,6 +63,21 @@ describe('PhysicsWorld (Rapier in Node)', () => {
     expect(p.y).toBeLessThan(0.56);
     expect(physics.bodyCount).toBe(1);
     expect(physics.colliderCount).toBe(2);
+    physics.dispose();
+  });
+
+  it('a step does not go through all bodies when there is nothing soft', () => {
+    const physics = new PhysicsWorld(rapier);
+    const early = physics.createDynamicBox({ halfExtents: [0.5, 0.5, 0.5], position: [0, 10, 0] });
+    const lookForPieces = vi.spyOn(physics.world.softBodies, 'mapNewSoftBodies');
+    physics.step();
+    const late = physics.createDynamicBox({ halfExtents: [0.5, 0.5, 0.5], position: [5, 10, 0] });
+    physics.step();
+    physics.removeBody(early);
+    physics.step();
+    expect(lookForPieces).not.toHaveBeenCalled();
+    expect(physics.world.getRigidBody(late.handle)).toBe(late);
+    expect(physics.bodyCount).toBe(1);
     physics.dispose();
   });
 

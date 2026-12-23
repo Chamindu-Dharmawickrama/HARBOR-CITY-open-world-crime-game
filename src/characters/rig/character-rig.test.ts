@@ -74,16 +74,20 @@ describe('procedural character mesh', () => {
     const rng = new Rng('appearance-timing');
     const looks = Array.from({ length: 12 }, () => randomAppearance(rng));
     for (const look of looks.slice(0, 4)) buildCharacter(look, material); // warm the head caches
-    let start = performance.now();
-    for (const look of looks) buildCharacter(look, material);
-    const each = (performance.now() - start) / looks.length;
-    // About 6 ms on the dev machine when idle; generous for parallel test runs under load.
-    expect(each).toBeLessThan(60);
-    // Out-of-view spawns build only the far mesh.
-    start = performance.now();
-    for (const look of looks) buildCharacter(look, material, { lazyNear: true });
-    const lazy = (performance.now() - start) / looks.length;
-    expect(lazy).toBeLessThan(each * 0.6);
+    // The quickest of twelve: an average would measure what else the computer is doing.
+    const quickest = (lazyNear: boolean): number =>
+      Math.min(
+        ...looks.map((look) => {
+          const start = performance.now();
+          buildCharacter(look, material, { lazyNear });
+          return performance.now() - start;
+        }),
+      );
+    const whole = quickest(false);
+    // About 6 ms on the dev machine when idle.
+    expect(whole).toBeLessThan(30);
+    // Somebody who appears starts with the far mesh only.
+    expect(quickest(true)).toBeLessThan(whole * 0.6);
   });
 
   it('a lazy build shows the far mesh until the near one is built', () => {
@@ -120,7 +124,7 @@ describe('procedural character mesh', () => {
 
 describe('CharacterView', () => {
   const footWorld = (view: CharacterView, bone: 'footL' | 'footR'): THREE.Vector3 =>
-    view.rig.bones[BONE_INDEX[bone]].getWorldPosition(new THREE.Vector3());
+    view.bonePosition(BONE_INDEX[bone], new THREE.Vector3());
 
   it('places and faces the rig, and applies poses to the bones', () => {
     const view = new CharacterView(buildCharacter(PLAYER_APPEARANCE, material), PLAYER_APPEARANCE.body);
@@ -129,8 +133,7 @@ describe('CharacterView', () => {
     pose.setEuler(BONE_INDEX.upperLegL, -40, 0, 0);
     pose.hips[1] = -0.1;
     view.applyPose(pose);
-    view.root.updateMatrixWorld(true);
-    const hips = view.rig.bones[BONE_INDEX.hips].getWorldPosition(new THREE.Vector3());
+    const hips = view.bonePosition(BONE_INDEX.hips, new THREE.Vector3());
     expect(hips.x).toBeCloseTo(10, 5);
     expect(hips.y).toBeCloseTo(2 + view.rig.rest[BONE_INDEX.hips].y - 0.1, 5);
     // Facing +X (yaw 90°): the forward-swung left foot is ahead in +X.
@@ -148,7 +151,6 @@ describe('CharacterView', () => {
       view.applyPose(pose);
       view.plantFeet(ground, 1, 1 / 60);
     }
-    view.root.updateMatrixWorld(true);
     const ankle = ankleHeight(body);
     expect(footWorld(view, 'footL').y).toBeCloseTo(0 + ankle, 2);
     expect(footWorld(view, 'footR').y).toBeCloseTo(0.15 + ankle, 2);
@@ -159,10 +161,8 @@ describe('CharacterView', () => {
     view.setTransform(0, 1, 0, 0);
     const pose = new Pose();
     view.applyPose(pose);
-    view.root.updateMatrixWorld(true);
     const before = footWorld(view, 'footL');
     view.plantFeet({ groundHeight: () => 0 }, 0, 1 / 60);
-    view.root.updateMatrixWorld(true);
     expect(footWorld(view, 'footL').distanceTo(before)).toBeLessThan(1e-6);
   });
 });

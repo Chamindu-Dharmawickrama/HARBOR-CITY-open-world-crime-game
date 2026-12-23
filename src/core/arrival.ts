@@ -2,10 +2,15 @@
 const JUMP = 60;
 /** Seconds of quick filling after a jump, while the picture still fades in. */
 const AFTER_JUMP = 2;
+/** While a street fills, somebody or something new comes every so many seconds: every second step. */
+export const ARRIVAL_PACE = 1 / 30;
 
 /**
  * When may a street be filled at once, even where one can see it? In the first seconds of a session, and
- * again when the camera has jumped to another place. Otherwise things appear one by one and out of view.
+ * again when the camera has jumped to another place. Otherwise things appear now and then and out of view.
+ *
+ * Each arrival costs a few milliseconds (a body, a mesh, the first drawing of it). So a street fills with one
+ * after the other at `ARRIVAL_PACE`, not with a handful in one frame that is then late.
  */
 export class Arrival {
   private x = Number.NaN;

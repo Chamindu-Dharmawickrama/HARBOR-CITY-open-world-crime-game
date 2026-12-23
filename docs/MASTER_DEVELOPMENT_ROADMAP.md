@@ -268,13 +268,28 @@ P1-02 · **done**
 - *Result:* `npm run bench -- --scenario=crash` and `--scenario=panic`. The unchanged game needs 17.6 and 16.4 ms on the
   main thread (PT-6 and PT-7 in the test plan).
 
-**P1-14 · Free frame time** · R-05 · Complexity Medium · Priority High · after P1-13
+**P1-14 · Free frame time** · R-05 · Complexity Medium · Priority High · after P1-13 · **done**
 
 - Bones outside the scene graph, computed only for a new pose. The far shadow cascade every second or third frame.
   Occlusion culling every second frame. Each step is measured on its own and kept only if it helps.
 - *Done when* the street scenario needs at least 1.2 ms less than the last build in alternating runs.
+- *Result:* measured on the reference laptop at Medium, builds in turn, with other programs keeping the processor busy.
+  Average of three rounds: 13.1 ms on the main thread instead of 17.7 ms for the build before this task and 16.4 ms for the build
+  before Phase 1. The load changes from run to run. Compared with the systems that no step touched, the new build needs
+  about 18 % less than the one before this task. Draws fell from about 190 to 155, triangles from 405,000 to 325,000.
+- *Kept, each measured on its own:* bones outside the scene graph (`src/rendering/body-skeleton.ts`), about 10 % of the main
+  thread; occlusion culling every second frame, 3 % more; the far shadow cascade every second frame
+  (`src/rendering/environment/far-cascade.ts`), 4 % more. After a cut or a quick turn both are drawn at once.
+  `farshadows off` in the console draws every shadow in every frame, to compare.
+- *Found with the profiler:* after each step the physics library looked through every body and collider for torn soft bodies,
+  which the game does not have (5 %). Three.js worked out Euler angles for every bone that nobody read (3 %), and matrices for
+  city meshes that never move. Wheels of parked cars were placed again in every frame. All four are gone.
+- *Found with the crash benchmark:* the quick filling of streets from P1-15 put up to a dozen people and cars into one frame.
+  That made 17 to 22 frames above 50 ms in 70 seconds with seven cuts, instead of 0 to 5. Now one arrives after the other, and
+  detailed bodies are built one per frame, the nearest first: 4 to 8 such frames remain, all within a second of a cut. Before
+  Phase 1 there were fewer because the streets stayed empty for a while. A person has to become cheaper for more (P7-03).
 
-**P1-15 · Check the suspicions** · S-01 to S-03, S-05 to S-07, S-09 · Complexity Low · Priority Medium
+**P1-15 · Check the suspicions** · S-01 to S-03, S-05 to S-07, S-09 · Complexity Low · Priority Medium · **done**
 
 - *Done when* each is confirmed with a number and a task, or closed.
 - *Result, fixed:* streets are full again one second after a respawn (39 people instead of 9). Cover ends when the car that
@@ -285,7 +300,7 @@ P1-02 · **done**
 - *Found by the browser tests:* a driver who waits in a parked car stayed at the wheel when it lay on its roof or burned.
   They now climb out like traffic drivers.
 - *Result, passed on:* 4 of 129 parked cars appeared in plain view, at 96 to 138 m. P2-10 covers them together with the
-  pedestrians.
+  pedestrians. Single long frames at street level (S-05) come from outside the script; P7-08 looks at them on a quiet machine.
 
 ### Acceptance criteria
 

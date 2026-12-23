@@ -227,7 +227,6 @@ export class Ragdoll {
     const s = this.scale;
     this.earlyCap = Math.hypot(vx, vy, vz) * 1.5 + 3;
     const bones = view.rig.bones;
-    view.root.updateMatrixWorld(true);
     for (let b = 0; b < BONES.length; b++) {
       const q = bones[b].quaternion;
       this.frozen[b * 4] = q.x;
@@ -237,9 +236,8 @@ export class Ragdoll {
     }
     for (let i = 0; i < PARTS.length; i++) {
       const part = PARTS[i];
-      const bone = bones[BONE_INDEX[part.bone]];
-      bone.getWorldPosition(v1);
-      bone.getWorldQuaternion(q1);
+      view.bonePosition(BONE_INDEX[part.bone], v1);
+      view.boneRotation(BONE_INDEX[part.bone], q1);
       const body = world.createRigidBody(
         rapier.RigidBodyDesc.dynamic()
           .setTranslation(v1.x, v1.y, v1.z)

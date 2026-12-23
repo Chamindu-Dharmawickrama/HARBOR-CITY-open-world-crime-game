@@ -6,6 +6,7 @@ import { weaponModel, type WeaponModel } from './weapon-models';
 
 const handPos = new THREE.Vector3();
 const handQuat = new THREE.Quaternion();
+const bodyQuat = new THREE.Quaternion();
 const carryQuat = new THREE.Quaternion();
 const aimQuat = new THREE.Quaternion();
 const palm = new THREE.Vector3();
@@ -58,10 +59,8 @@ export class HeldWeapon {
     const model = this.model;
     if (!model) return;
     const bones = view.rig.bones;
-    const hand = bones[BONE_INDEX.handR];
-    view.root.updateMatrixWorld(true);
-    hand.getWorldPosition(handPos);
-    hand.getWorldQuaternion(handQuat);
+    view.bonePosition(BONE_INDEX.handR, handPos);
+    view.boneRotation(BONE_INDEX.handR, handQuat);
     // Palm centre: a little past the wrist along the hand.
     palm
       .set(0, -0.075 * scale, 0.012 * scale)
@@ -83,6 +82,9 @@ export class HeldWeapon {
       target.copy(model.support).applyMatrix4(this.mesh.matrixWorld);
       // Elbow down and out to the character's left.
       pole.set(Math.cos(yaw) * 0.6, -1, -Math.sin(yaw) * 0.6);
+      // The arm is solved in the axes of the body.
+      view.root.worldToLocal(target);
+      pole.applyQuaternion(view.root.getWorldQuaternion(bodyQuat).invert());
       solveTwoBoneIK(
         bones[BONE_INDEX.upperArmL],
         bones[BONE_INDEX.lowerArmL],

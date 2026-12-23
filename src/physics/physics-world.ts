@@ -61,6 +61,13 @@ export class PhysicsWorld {
   ) {
     this.world = new rapier.World({ x: 0, y: gravityY, z: 0 });
     this.world.timestep = stepSeconds;
+    // After every step the wrapper goes through all bodies and colliders for pieces torn off soft bodies.
+    // The game has none, and with a city of colliders that took 5 % of the main thread.
+    const { world } = this;
+    const mapPieces = world.mapNewSoftBodies.bind(world);
+    world.mapNewSoftBodies = () => {
+      if (world.softBodies.len() > 0) mapPieces();
+    };
     this.ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     this.events = new rapier.EventQueue(true);
     this.contacts = new Contacts(this.world, stepSeconds);

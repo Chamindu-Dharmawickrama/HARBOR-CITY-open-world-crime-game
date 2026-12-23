@@ -104,7 +104,6 @@ function auditPerson(
       out.push({ rule: 'INV-9', who, amount: deep, text: `${who} stands ${deep.toFixed(2)} m too deep` });
     return;
   }
-  view.root.updateMatrixWorld(true);
   boneAt(view, 'hips');
   const deep = depthAt(physics, point.x, point.y, point.z) + HIP_RADIUS;
   if (deep > HIP_RADIUS + 1e-6 && deep > AUDIT.overlap)
@@ -120,7 +119,7 @@ function auditPerson(
 }
 
 function boneAt(view: CharacterView, bone: BoneName): void {
-  view.rig.bones[BONE_INDEX[bone]].getWorldPosition(point);
+  view.bonePosition(BONE_INDEX[bone], point);
 }
 
 /** How deep a point is inside something solid or below the ground (m), 0 if it is free. */

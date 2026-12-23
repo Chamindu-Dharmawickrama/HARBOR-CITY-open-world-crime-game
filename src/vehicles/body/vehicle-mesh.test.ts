@@ -144,6 +144,19 @@ describe('procedural vehicle bodies', () => {
     const steering = model.steering;
     if (!steering) throw new Error('steering');
     expect(a.bones[steering.bone].quaternion.w).toBeLessThan(0.99);
+    // Whatever changes is drawn, also when it is only one thing: straight ahead again, a flat tyre, no wheel.
+    const draw = (): void =>
+      a.updateWheels(wheels as unknown as Parameters<VehicleView['updateWheels']>[0], 1);
+    wheels[0].steer = 0;
+    draw();
+    expect(hub.quaternion.y).toBeCloseTo(0, 5);
+    expect(a.bones[steering.bone].quaternion.w).toBeCloseTo(1, 5);
+    wheels[0].flat = true;
+    draw();
+    expect(spin.scale.x).toBeCloseTo(0.86, 5);
+    wheels[0].detached = true;
+    draw();
+    expect(spin.scale.x).toBeLessThan(0.001);
     a.dispose();
     b.dispose();
   });

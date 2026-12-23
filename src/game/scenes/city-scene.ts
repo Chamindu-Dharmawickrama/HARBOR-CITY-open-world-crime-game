@@ -64,6 +64,9 @@ const COURSE_NEAR = { x: -930, z: 760 };
  */
 const SHADOW_RANGE = { people: 0.3, vehicles: 0.5 } as const;
 
+/** Hidden meshes are looked for in every frame once the camera moves (m) or turns (3.5°) this much per frame. */
+const CULLING = { move: 1, turnCos: Math.cos(0.061) } as const;
+
 /** GPU upload volume per frame while streaming (keeps the command buffer from stalling). */
 const UPLOAD_BYTES_PER_FRAME = 768 * 1024;
 
@@ -202,6 +205,10 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   let propTimer = 0;
   const candidates: { o: Occluder; score: number }[] = [];
   const forward = new THREE.Vector3();
+  /** Where the camera stood and looked when hidden meshes were last looked for. */
+  const culledFrom = new THREE.Vector3(Infinity, 0, 0);
+  const culledToward = new THREE.Vector3();
+  let cullTurn = 0;
   const cityWorld: RenderSystem = {
     name: 'cityWorld',
     phase: 'ui',
@@ -214,10 +221,19 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
         lastPropUpdate.copy(camera.position);
         props.updateVisibility(camera.position.x, camera.position.z, gfx.settings.propDistance);
       }
-      if (occlusionEnabled) runOcclusion();
+      // Every second frame is enough: the occluders are smaller than the buildings by more than the
+      // camera moves in between. After a jump or a quick turn it cannot wait. The far shadows (`FarCascade`)
+      // are drawn in the other frames.
+      cullTurn = 1 - cullTurn;
+      const calm =
+        culledFrom.distanceToSquared(camera.position) < CULLING.move ** 2 &&
+        culledToward.dot(forward) > CULLING.turnCos;
+      if (occlusionEnabled && (cullTurn === 1 || !calm)) runOcclusion();
     },
   };
   function runOcclusion(): void {
+    culledFrom.copy(camera.position);
+    culledToward.copy(forward);
     camera.updateMatrixWorld();
     viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     culler.begin(viewProjection.elements);
@@ -587,6 +603,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     help: 'Toggle software occlusion culling',
     run: (args) => {
       occlusionEnabled = toggleArg(args, 0, occlusionEnabled);
+      for (const mesh of streamer.shownMeshes) mesh.visible = true;
       return `Occlusion culling ${occlusionEnabled ? 'on' : 'off'}.`;
     },
   });

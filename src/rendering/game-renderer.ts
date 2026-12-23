@@ -112,6 +112,8 @@ export class GameRenderer {
     // Shadow maps are drawn once per frame (render() asks for it): three would otherwise redraw
     // every cascade on each renderer.render() call, also for extra scene passes and probes.
     this.renderer.shadowMap.autoUpdate = false;
+    // The scene stays where it is. Otherwise three takes it as moved in every frame, and all that is in it.
+    this.scene.matrixAutoUpdate = false;
     // Stats are reset once per frame by beginFrame() so multi-pass frames are counted in full.
     this.renderer.info.autoReset = false;
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, quality.drawDistance);

@@ -1,6 +1,6 @@
 import type { NpcManager } from '../../characters/npc/npc-character';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
-import { Arrival } from '../../core/arrival';
+import { Arrival, ARRIVAL_PACE } from '../../core/arrival';
 import type { EventBus, GameEvents } from '../../core/events';
 import { Rng } from '../../core/rng';
 import type { FixedContext, FixedSystem } from '../../ecs/scheduler';
@@ -189,7 +189,8 @@ export class TrafficManager {
       return;
     }
     const view = this.deps.view();
-    if (this.arrival.update(view.x, view.z, dt)) this.spawnTimer = 0;
+    // In the steps between those of the crowd: a car and a person in one step would be two costs in one frame.
+    if (this.arrival.update(view.x, view.z, dt)) this.spawnTimer = ARRIVAL_PACE;
     // 1) Measure physics cars, apply holds and reactions.
     for (let i = this.entries.length - 1; i >= 0; i--) {
       const e = this.entries[i];
@@ -247,7 +248,7 @@ export class TrafficManager {
     }
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = this.arrival.active ? 0.05 : 0.5;
+      this.spawnTimer = this.arrival.active ? ARRIVAL_PACE : 0.5;
       this.despawnFar(view);
       this.spawnNear(view);
     }
@@ -367,7 +368,8 @@ export class TrafficManager {
     const net = this.deps.net;
     const arriving = this.arrival.active;
     let spawned = 0;
-    for (let attempt = 0; attempt < 12 && spawned < 2 && this.entries.length < target; attempt++) {
+    const [attempts, most] = arriving ? [6, 1] : [12, 2];
+    for (let attempt = 0; attempt < attempts && spawned < most && this.entries.length < target; attempt++) {
       const angle = this.rng.range(0, Math.PI * 2);
       const min = arriving ? 25 : o.spawnMin;
       const radius = this.rng.range(min, o.spawnMax);

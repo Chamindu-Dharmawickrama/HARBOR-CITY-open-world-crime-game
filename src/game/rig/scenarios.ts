@@ -288,8 +288,7 @@ export function throwOver(
     for (const f of falls) {
       const { who } = f;
       if (who.state === 'down' && !f.lay) {
-        who.view.root.updateMatrixWorld(true);
-        const hips = who.view.rig.bones[BONE_INDEX.hips].getWorldPosition(new THREE.Vector3());
+        const hips = who.view.bonePosition(BONE_INDEX.hips, new THREE.Vector3());
         f.lay = { x: hips.x, y: hips.y, z: hips.z };
       }
       // Whoever owns a person (crowd, fight, police) lets them get up when their time has come.

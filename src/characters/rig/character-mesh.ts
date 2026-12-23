@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import { createCharacterMaterial as createMaterial } from '../../rendering/materials/character-material';
-import { skipUnchangedBones } from '../../rendering/lazy-skeleton';
+import { bindToBody, bodySkeleton } from '../../rendering/body-skeleton';
 import type { CharacterAppearance } from './appearance';
 import { buildBodyGeometry } from './body/build-body';
 import { BONE_INDEX, BONE_PARENT, BONES, restOffsets } from './skeleton-def';
 
 export interface CharacterRig {
-  /** Near (detailed) mesh; it carries the bones. */
+  /** Near (detailed) mesh. */
   readonly mesh: THREE.SkinnedMesh;
   /** Far mesh (about a quarter of the vertices), same skeleton; hidden while `mesh` shows. */
   readonly far: THREE.SkinnedMesh;
-  /** Bones in skeleton-def order (index = BONE_INDEX). */
+  /** Bones in skeleton-def order (index = BONE_INDEX), in the axes of the body: see `CharacterView.bonePosition`. */
   readonly bones: readonly THREE.Bone[];
   /** Rest-pose local positions per bone (scaled to the body). */
   readonly rest: readonly THREE.Vector3[];
@@ -57,16 +57,11 @@ export function buildCharacter(
     material,
   );
   mesh.name = 'character';
-  mesh.add(bones[0]);
-  // Bones are never drawn: hidden, three's render and shadow passes skip the whole subtree (their
-  // world matrices are still updated, so skinning and hitboxes are unaffected).
-  bones[0].visible = false;
-  const skeleton = new THREE.Skeleton(bones);
-  mesh.bind(skeleton);
-  skipUnchangedBones(mesh.skeleton);
+  const skeleton = bodySkeleton(bones);
+  bindToBody(mesh, skeleton);
   const far = new THREE.SkinnedMesh(buildBodyGeometry(appearance, 1), material);
   far.name = 'character:far';
-  far.bind(skeleton, mesh.bindMatrix);
+  bindToBody(far, skeleton);
   far.visible = lazy;
   mesh.visible = !lazy;
   for (const m of [mesh, far]) {

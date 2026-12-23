@@ -1,6 +1,6 @@
 import type { NpcManager } from '../../characters/npc/npc-character';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
-import { Arrival } from '../../core/arrival';
+import { Arrival, ARRIVAL_PACE } from '../../core/arrival';
 import { Rng } from '../../core/rng';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
@@ -163,7 +163,7 @@ export class ParkedVehicles {
     // After a jump the ground out there is gone before the next step.
     if (this.arrival.update(x, z, dt)) this.timer = 0;
     if (this.timer > 0) return;
-    this.timer = this.arrival.active ? 0.1 : 0.25;
+    this.timer = this.arrival.active ? ARRIVAL_PACE : 0.25;
     this.despawnFar(x, z);
     this.spawnNear(x, z);
   }
@@ -251,8 +251,9 @@ export class ParkedVehicles {
     }
     this.candidates.sort((a, b) => a.d2 - b.d2);
     let spawned = 0;
+    const most = this.arrival.active ? 1 : SPAWNS_PER_UPDATE;
     for (const { spot } of this.candidates) {
-      if (this.bySpot.size >= maxVehicles || spawned >= SPAWNS_PER_UPDATE) break;
+      if (this.bySpot.size >= maxVehicles || spawned >= most) break;
       const plan = this.plan(spot);
       if (!plan) {
         this.vacated.add(spot.index);

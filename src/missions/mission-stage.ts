@@ -5,6 +5,7 @@ import type { Enemy } from '../ai/combat/enemy';
 import type { EnemyManager, Squad } from '../ai/combat/enemy-manager';
 import type { ActionClip, Animator } from '../characters/anim/animator';
 import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
+import { BONE_INDEX } from '../characters/rig/skeleton-def';
 import type { PlayerCharacter } from '../characters/player/player-character';
 import type { CharacterAppearance } from '../characters/rig/appearance';
 import { headingOf } from '../core/attitude';
@@ -692,7 +693,7 @@ export class MissionStage implements MissionWorld {
       out.face = a.npc.appearance.body.height * FACE_SHARE;
       if (a.npc.knockedDown) {
         // Lying or getting up: the camera stays on the head.
-        a.npc.view.headPosition(local);
+        a.npc.view.bonePosition(BONE_INDEX.head, local);
         out.x = local.x;
         out.z = local.z;
         out.face = local.y - out.y;

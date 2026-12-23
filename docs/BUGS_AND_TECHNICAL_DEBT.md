@@ -95,7 +95,7 @@ finding is fixed; its text below still describes the state at the audit.
 | R-02 | Rules read the drawn pose | Medium | code | P1-09, done |
 | R-03 | One exception in any system stops the game for good | High | code | P1-10, done |
 | R-04 | A crashed mesh worker leaves holes in the city | Medium | code | P1-10, done |
-| R-05 | Half of the main thread goes into draw submission; street level has little reserve | High | measured | P1-14, P7-01 |
+| R-05 | Half of the main thread goes into draw submission; street level has little reserve | High | measured | P1-14, done; P7-01 |
 | R-06 | Quality never adapts to the machine | Medium | code | P7-02 |
 | R-07 | Crashes and blasts do not move the camera or the controller | Medium | code | P3-07 |
 | R-08 | Every person has a unique mesh | Medium | code | P7-03 |
@@ -1050,8 +1050,8 @@ Confirmed (code) · Fix: P7-03 · Test: REG-R08
 **What happens.** Each pedestrian costs about 6 ms to build and holds its own near (9,500 triangles) and far (2,100
 triangles) mesh. That limits how many people the city can show and how fast it can fill a street. **Why.**
 `buildCharacter()` bakes shape, clothes and colours into one geometry. **Responsible.**
-`src/characters/rig/character-mesh.ts`, `rig/body/*`. **Also affected.** Memory, spawn hitches (limited today to one near
-build per frame). **Fix.** A pool of shared body shapes with colours and proportions as attributes or bone scales.
+`src/characters/rig/character-mesh.ts`, `rig/body/*`. **Also affected.** Memory, spawn hitches (limited to one near build
+per frame; with other programs busy that one took 12 to 33 ms in P1-14). **Fix.** A pool of shared body shapes with colours and proportions as attributes or bone scales.
 **Risk.** Less variety if the pool is too small.
 
 ### R-10 · A lost graphics context leaves a white screen while the game runs on
@@ -1125,7 +1125,7 @@ run per phase. **Risk.** The reference laptop often has background load; compare
 | S-02 | A player in cover behind a car stays in cover when the car drives away | `PlayerCharacter.cover` keeps the spot; no test was run | **Confirmed and fixed in P1-15:** the player stayed crouched behind nothing. Cover now ends 0.3 s after whatever stood there is gone |
 | S-03 | Bodies on a moving vehicle get up in its path or inside it | Follows from K-04, only standing cars were tested | **Closed in P1-15:** after the repairs of P1-05 nobody got up on or inside a moving vehicle in 18 runs (bus, van and sedan at 3, 8 and 15 m/s). Whoever lies on a vehicle that drives on stays limp and rides along |
 | S-04 | Long sessions grow in memory | Benchmarks last about a minute; maps such as the crash-sound map only grow | A 60-minute automatic drive with memory samples (P7-08) |
-| S-05 | Single frames of 60 to 200 ms at street level | Seen in the benchmark of 23 December with only 17 to 21 ms of main-thread work, so the cause is outside the script: GPU, driver or the machine | A Chrome trace on an idle machine |
+| S-05 | Single frames of 60 to 200 ms at street level | Seen in the benchmark of 23 December with only 17 to 21 ms of main-thread work, so the cause is outside the script: GPU, driver or the machine | **Passed on to P7-08.** In 29 street runs of 70 s there were 0 to 4 frames above 50 ms each, in old and new builds alike. The longest took 121 ms, of which the game's script needed 17 ms. With vsync they came in one of two runs of the old build and in none of the new one. Other programs were busy during all of them, so the machine itself cannot be ruled out |
 | S-06 | The player lies limp longer in the real game than in the test (7.6 and 8.8 s against a median of 3.3 s) | Two samples on a slope beside a rolling car | **Closed in P1-15:** 144 falls on 0, 5 and 10 % slopes at 4 to 18 m/s. The median is 2.7 to 4.2 s, the longest 6.9 s, and the slope makes no difference to the median. That is long because the body is limp, which is C-02 (P2-07) |
 | S-07 | Parked cars visibly appear on long straight streets | The code has no view test (N-09); the moment was not filmed | **Confirmed, small:** in 160 s of driving at 50 km/h, 4 of 129 parked cars appeared in view with no building in between, at 96 to 138 m. It belongs to N-09 (P2-10) |
 | S-08 | Physical traffic cars sometimes run a red light | The counter showed 1 to 3 violations in four play sessions, the headless run with kinematic cars has none. `TrafficSim.track()` takes the position from the body, which can brake later than planned; the single case was not traced | **Confirmed and fixed in P1-12:** cars appeared at full speed a few metres before a red light |

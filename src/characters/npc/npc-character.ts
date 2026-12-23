@@ -742,11 +742,6 @@ export class NpcManager {
   detailDistance = 24;
   /** Someone NPCs glance at when close (the player), or null. */
   attention: { x: number; z: number } | null = null;
-  /**
-   * NPCs spawned beyond `detailDistance` build their near mesh only when they first come within
-   * it, at most this many per frame (a near build takes a few milliseconds).
-   */
-  nearBuildsPerFrame = 1;
   private readonly transforms: TransformStore;
   private readonly ragdolls: NpcCharacter[] = [];
   private readonly probe = { x: 0, y: 0, z: 0 };
@@ -771,12 +766,11 @@ export class NpcManager {
     return this.ragdolls.length;
   }
 
+  /**
+   * With somebody watching, a person starts with the far mesh. The near one takes several milliseconds, so the
+   * render system builds one per frame, for the nearest who comes within `detailDistance` without it.
+   */
   spawn(appearance: CharacterAppearance, x: number, y: number, z: number): NpcCharacter {
-    const viewer = this.shadowViewer;
-    const lazy =
-      viewer !== null &&
-      (x - viewer.position.x) ** 2 + (y - viewer.position.y) ** 2 + (z - viewer.position.z) ** 2 >
-        this.detailDistance * this.detailDistance;
     const npc = new NpcCharacter(
       this.physics,
       this.env,
@@ -787,7 +781,7 @@ export class NpcManager {
       x,
       y,
       z,
-      lazy,
+      this.shadowViewer !== null,
     );
     this.scene.add(npc.view.root);
     this.npcs.push(npc);
@@ -935,18 +929,24 @@ export class NpcManager {
         const vx = viewer.position.x;
         const vy = viewer.position.y;
         const vz = viewer.position.z;
-        let builds = this.nearBuildsPerFrame;
+        let next: NpcCharacter | null = null;
+        let nextD2 = near2;
         for (const npc of this.npcs) {
           const p = npc.view.root.position;
           const d2 = (p.x - vx) ** 2 + (p.z - vz) ** 2;
           npc.view.setCastShadow(d2 < r2);
-          const near = d2 + (p.y - vy) ** 2 < near2;
-          if (near && !npc.view.rig.nearBuilt && builds > 0) {
-            builds--;
-            buildNearDetail(npc.view.rig);
+          const away2 = d2 + (p.y - vy) ** 2;
+          const near = away2 < near2;
+          if (away2 < nextD2 && !npc.view.rig.nearBuilt) {
+            next = npc;
+            nextD2 = away2;
           }
           npc.view.setDetail(near);
           npc.updateGaze(ctx.frameSeconds, near ? this.attention : null);
+        }
+        if (next) {
+          buildNearDetail(next.view.rig);
+          next.view.setDetail(true);
         }
       },
     };

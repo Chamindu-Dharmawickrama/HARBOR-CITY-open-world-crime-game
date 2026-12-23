@@ -569,7 +569,7 @@ export function setupCombat(
           finite: Number.isFinite(q.x + q.y + q.z),
           // Still drawn, and where the body is (a body must not vanish or sink through the ground).
           inScene: t.view.root.parent !== null && t.view.root.visible,
-          hipsY: t.view.rig.bones[BONE_INDEX.hips].getWorldPosition(hipsWorld).y,
+          hipsY: t.view.bonePosition(BONE_INDEX.hips, hipsWorld).y,
         };
       })
       .sort((a, b) => a.d - b.d)

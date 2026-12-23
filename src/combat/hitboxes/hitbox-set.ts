@@ -84,24 +84,28 @@ export class HitboxSet {
     this.wideScale = this.scale * (0.8 + 0.2 * build);
   }
 
-  /** Recomputes every capsule from the skeleton (updates the view's world matrices). */
+  /** Recomputes every capsule from the skeleton. */
   update(): void {
     this.poseNow();
-    const bones = this.view.rig.bones;
-    this.view.root.updateMatrixWorld(true);
+    const { rig, root } = this.view;
+    const { bones } = rig;
+    bones[0].updateMatrixWorld(true);
+    root.updateWorldMatrix(true, false);
     const s = this.scale;
     for (let i = 0; i < SPECS.length; i++) {
       const spec = SPECS[i];
       const o = i * STRIDE;
       tmp
         .set(spec.ao[0] * s, spec.ao[1] * s, spec.ao[2] * s)
-        .applyMatrix4(bones[BONE_INDEX[spec.a]].matrixWorld);
+        .applyMatrix4(bones[BONE_INDEX[spec.a]].matrixWorld)
+        .applyMatrix4(root.matrixWorld);
       this.data[o] = tmp.x;
       this.data[o + 1] = tmp.y;
       this.data[o + 2] = tmp.z;
       tmp
         .set(spec.bo[0] * s, spec.bo[1] * s, spec.bo[2] * s)
-        .applyMatrix4(bones[BONE_INDEX[spec.b]].matrixWorld);
+        .applyMatrix4(bones[BONE_INDEX[spec.b]].matrixWorld)
+        .applyMatrix4(root.matrixWorld);
       this.data[o + 3] = tmp.x;
       this.data[o + 4] = tmp.y;
       this.data[o + 5] = tmp.z;

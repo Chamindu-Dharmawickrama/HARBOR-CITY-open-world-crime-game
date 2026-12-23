@@ -78,7 +78,7 @@ describe('REG-R01: movement is as smooth as the screen', () => {
           const p = ragdoll.bodies[0].translation();
           return [p.x, p.y, p.z];
         },
-        () => npc.view.rig.bones[BONE_INDEX.hips].getWorldPosition(point).toArray(),
+        () => npc.view.bonePosition(BONE_INDEX.hips, point).toArray(),
       );
       expect(error).toBeLessThan(0.01);
     });
@@ -209,5 +209,23 @@ describe('REG-R02: the result does not depend on the display', () => {
     const normal = end({});
     for (const hz of [30, 90, 144]) expect(end({ hz }), `${hz} Hz`).toEqual(normal);
     expect(end({ timeScale: 0.25 }), 'slow motion').toEqual(normal);
+  });
+});
+
+describe('several people appearing at once', () => {
+  it('get their detailed bodies one per frame, the nearest first', () => {
+    const rig = new CollisionRig(rapier, { hz: 60 });
+    const { npcs } = rig.vehicles;
+    npcs.shadowViewer = rig.engine.gfx.camera;
+    rig.engine.gfx.camera.position.set(0, 1.7, 0);
+    const people = [12, 4, 8, npcs.detailDistance + 5].map((z) => rig.person({ x: 0, z }));
+    const detailed = (): boolean[] => people.map((p) => p.view.near);
+    expect(detailed()).toEqual([false, false, false, false]);
+    rig.run(1 / 60);
+    expect(detailed()).toEqual([false, true, false, false]);
+    rig.run(1 / 60);
+    expect(detailed()).toEqual([false, true, true, false]);
+    rig.run(0.5);
+    expect(detailed()).toEqual([true, true, true, false]);
   });
 });

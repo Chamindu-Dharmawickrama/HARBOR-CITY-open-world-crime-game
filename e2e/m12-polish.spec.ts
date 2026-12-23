@@ -11,8 +11,6 @@ interface SceneGraphProbe {
   objects: number;
   casters: number;
   byType: Record<string, number>;
-  rigs: number;
-  hiddenRigs: number;
   sharedDepth: number;
 }
 
@@ -68,16 +66,15 @@ test.describe('M12 polish', () => {
     expect(errors).toEqual([]);
   });
 
-  test('bones stay out of the render traversals and casters share depth materials', async ({ page }) => {
+  test('bones stay out of the scene and casters share depth materials', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
     await settle(page);
     await waitTicks(page, 60);
     await drawnNow(page);
     const graph = await probe<SceneGraphProbe>(page, 'sceneGraph');
     expect(graph.byType['SkinnedMesh'] ?? 0).toBeGreaterThan(0);
-    // Every rig's root bone is hidden: the render and shadow passes skip the whole bone subtree.
-    expect(graph.rigs).toBeGreaterThan(0);
-    expect(graph.hiddenRigs).toBe(graph.rigs);
+    // Nothing walks through bones: they are computed when their body is drawn.
+    expect(graph.byType['Bone'] ?? 0).toBe(0);
     // Shadow casters get a shared depth material per variant (no program switches between draws).
     expect(graph.sharedDepth).toBeGreaterThan(0);
     expect(errors).toEqual([]);

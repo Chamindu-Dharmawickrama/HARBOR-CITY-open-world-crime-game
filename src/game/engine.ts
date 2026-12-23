@@ -399,24 +399,17 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     let visible = 0;
     let casters = 0;
     let autoMatrix = 0;
-    let rigs = 0;
-    let hiddenRigs = 0;
     let sharedDepth = 0;
     gfx.scene.traverse((o) => {
       objects++;
-      const bone = (o as THREE.Bone).isBone;
-      const type = bone ? 'Bone' : o.type;
+      const type = (o as THREE.Bone).isBone ? 'Bone' : o.type;
       byType[type] = (byType[type] ?? 0) + 1;
       if (o.visible) visible++;
       if (o.castShadow) casters++;
       if (o.matrixAutoUpdate) autoMatrix++;
-      if (bone && !(o.parent as THREE.Bone | null)?.isBone) {
-        rigs++;
-        if (!o.visible) hiddenRigs++;
-      }
       if ((o as THREE.Mesh).customDepthMaterial?.name.startsWith('shadowDepth:')) sharedDepth++;
     });
-    return { objects, visible, casters, autoMatrix, byType, rigs, hiddenRigs, sharedDepth };
+    return { objects, visible, casters, autoMatrix, byType, sharedDepth };
   });
   probes.register('programs', () => gfx.programKeys());
   probes.register('camera', () => ({

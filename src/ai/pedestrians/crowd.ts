@@ -1,6 +1,6 @@
 import type { NpcCharacter, NpcManager } from '../../characters/npc/npc-character';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
-import { Arrival } from '../../core/arrival';
+import { Arrival, ARRIVAL_PACE } from '../../core/arrival';
 import type { EventBus, GameEvents } from '../../core/events';
 import { approach, clamp, smoothstep, wrapAngle } from '../../core/math';
 import { Rng } from '../../core/rng';
@@ -357,7 +357,7 @@ export class Crowd {
     this.dodgeVehicles();
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = this.arrival.active ? 0.1 : 0.25;
+      this.spawnTimer = this.arrival.active ? ARRIVAL_PACE : 0.25;
       this.despawnFar(view);
       this.spawnNear(view);
       this.animationLod(view);
@@ -1135,7 +1135,7 @@ export class Crowd {
     nav.nodesNear(view.x, view.z, o.spawnMax, this.nodes);
     if (this.nodes.length === 0) return;
     let spawned = 0;
-    for (let attempt = 0; attempt < 10 && spawned < (initial ? 4 : 2); attempt++) {
+    for (let attempt = 0; attempt < 10 && spawned < (initial ? 1 : 2); attempt++) {
       if (this.peds.length >= target) break;
       const node = this.nodes[this.rng.int(0, this.nodes.length)];
       const dx = nav.x[node] - view.x;
