@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
-import { given, knownBug } from '../../core/testing/known-bug';
+import { given } from '../../core/testing/known-bug';
 import { Rng } from '../../core/rng';
 import { loadRapier, type Rapier } from '../../physics/rapier';
 import { CollisionRig, heightAt, vehicleModel, type Ground, type Solid } from './collision-rig';
@@ -14,13 +14,14 @@ beforeAll(async () => {
 
 type Throw = { who: NpcCharacter; velocity: readonly [number, number, number] };
 
-/** Everybody was thrown, lay down and stood up again. */
-function completed(falls: readonly Fall[]): readonly Fall[] {
+/** Everybody was thrown, lay down on something and stood up again, all on real ground with room around them. */
+function expectGoodFalls(falls: readonly Fall[]): void {
   given(
     falls.every((f) => f.stood),
     'everybody gets up again',
   );
-  return falls;
+  expect(worst(falls, 'INV-9'), 'deepest in the ground or in something').toBeLessThanOrEqual(AUDIT.overlap);
+  expect(worst(falls, 'INV-10'), 'highest without support').toBeLessThanOrEqual(AUDIT.gap);
 }
 
 describe('REG-K04: nobody gets up under the ground or inside something', () => {
@@ -37,18 +38,12 @@ describe('REG-K04: nobody gets up under the ground or inside something', () => {
       };
     });
     rig.run(0.3);
-    return completed(throwOver(rig, people));
+    return throwOver(rig, people);
   };
 
-  it('on level ground', () => {
-    const falls = slope(0);
-    expect(worst(falls, 'INV-9')).toBe(0);
-    expect(worst(falls, 'INV-10')).toBe(0);
-  });
-
-  for (const percent of [5, 10]) {
-    knownBug(`on a slope of ${percent} %`, () => {
-      expect(worst(slope(percent), 'INV-9')).toBeLessThanOrEqual(AUDIT.overlap);
+  for (const percent of [0, 5, 10]) {
+    it(`on a slope of ${percent} %`, () => {
+      expectGoodFalls(slope(percent));
     });
   }
 
@@ -67,7 +62,52 @@ describe('REG-K04: nobody gets up under the ground or inside something', () => {
       };
     });
     rig.run(1);
-    expect(worst(completed(throwOver(rig, people)), 'INV-9')).toBeLessThanOrEqual(AUDIT.overlap);
+    const falls = throwOver(rig, people);
+    given(falls.filter((f) => (f.lay?.y ?? 0) > 0.9).length > 5, 'some lie on top of a car');
+    expectGoodFalls(falls);
+    for (const { lay, up } of falls) {
+      given(lay !== null && up !== null, 'they lay and stood');
+      expect(up.y, 'they stand on the street').toBeLessThan(0.1);
+      expect(Math.hypot(up.x - lay.x, up.z - lay.z), 'way to where they stand').toBeLessThan(3.3);
+    }
+  });
+
+  it('whoever lies on a car falls off when it drives away', () => {
+    const rig = new CollisionRig(rapier);
+    const car = rig.park('brakker', { x: 0, z: 0 });
+    const who = rig.person({ x: 0, y: 3, z: -0.3 });
+    who.health = 0;
+    rig.vehicles.npcs.knockDown(who, 0, 0, 0);
+    given(
+      rig.runUntil(12, () => who.state === 'dead'),
+      'the body comes to rest',
+    );
+    given(who.downRoot.y > 0.8, 'it lies on the car');
+    car.sim.body.setLinvel({ x: 0, y: 0, z: 6 }, true);
+    rig.run(0.5);
+    expect(who.ragdoll).not.toBeNull();
+    rig.runUntil(12, () => who.state === 'dead');
+    const audit = auditWorld({
+      physics: rig.engine.physics,
+      npcs: rig.vehicles.npcs,
+      manager: rig.vehicles.manager,
+    });
+    expect(audit.filter((f) => f.rule === 'INV-10')).toEqual([]);
+  });
+
+  it('with no room to stand they stay down until there is', () => {
+    // Under a low roof, wide enough on all sides.
+    const roof: Solid = { at: [0, 1.4, 0], half: [6, 0.2, 6] };
+    const rig = new CollisionRig(rapier, { solids: [roof] });
+    const who = rig.person({ x: 0, z: 0 });
+    rig.vehicles.npcs.knockDown(who, 0, 0, 1);
+    given(
+      rig.runUntil(10, () => who.state === 'down' && who.timer <= 0),
+      'they lie',
+    );
+    who.getUp();
+    expect(who.state).toBe('down');
+    expect(who.timer).toBeGreaterThan(0);
   });
 
   it('beside a wall', () => {
@@ -79,7 +119,7 @@ describe('REG-K04: nobody gets up under the ground or inside something', () => {
       velocity: [rng.range(-3, 3), rng.range(1, 4), rng.range(3, 9)],
     }));
     rig.run(0.3);
-    expect(worst(completed(throwOver(rig, people)), 'INV-9')).toBeLessThanOrEqual(AUDIT.overlap);
+    expectGoodFalls(throwOver(rig, people));
   });
 
   it('on a roof and over its edge', () => {
@@ -91,12 +131,12 @@ describe('REG-K04: nobody gets up under the ground or inside something', () => {
       velocity: [0, rng.range(1, 3), rng.range(-4, 6)],
     }));
     rig.run(0.3);
-    const falls = completed(throwOver(rig, people));
+    const falls = throwOver(rig, people);
     given(
       falls.some((f) => (f.up?.y ?? 9) < 1) && falls.some((f) => (f.up?.y ?? 0) > 3),
       'some fall over the edge and some stay on the roof',
     );
-    expect(worst(falls, 'INV-9')).toBeLessThanOrEqual(AUDIT.overlap);
+    expectGoodFalls(falls);
   });
 
   /** The deepest the player stands after being thrown in eight directions. */
@@ -126,7 +166,7 @@ describe('REG-K04: nobody gets up under the ground or inside something', () => {
     expect(playerFalls({ kind: 'flat' })).toBeLessThanOrEqual(AUDIT.overlap);
   });
 
-  knownBug('the player on a slope of 10 %', () => {
+  it('the player on a slope of 10 %', () => {
     expect(playerFalls({ kind: 'slope', percent: 10 })).toBeLessThanOrEqual(AUDIT.overlap);
   });
 
@@ -145,6 +185,9 @@ describe('REG-K04: nobody gets up under the ground or inside something', () => {
       moved = Math.max(moved, Math.hypot(x - start.x, y - start.y, z - start.z));
     });
     given(!player.placing, 'the player is back');
+    const { physics } = rig.engine;
+    const { npcs, manager } = rig.vehicles;
+    expect(auditWorld({ physics, npcs, manager, player, playerView: rig.playerView })).toEqual([]);
     return { moved, engine: stateOf(vehicle).engine };
   };
 
@@ -160,7 +203,7 @@ describe('REG-K04: nobody gets up under the ground or inside something', () => {
 });
 
 describe('REG-C01: nobody hangs in the air', () => {
-  knownBug('when twelve people are thrown at once', () => {
+  it('when twelve people are thrown at once', () => {
     const rig = new CollisionRig(rapier);
     const { npcs } = rig.vehicles;
     const people = Array.from({ length: 12 }, (_, i) => rig.person({ x: (i - 6) * 1.2, z: 0 }));
@@ -179,5 +222,81 @@ describe('REG-C01: nobody hangs in the air', () => {
       'all twelve are thrown',
     );
     expect(hanging, 'people without support at the same time').toBe(0);
+  });
+
+  it('one more than there are ragdolls sinks down first, then gets the first that is free', () => {
+    const rig = new CollisionRig(rapier);
+    const { npcs } = rig.vehicles;
+    npcs.maxRagdolls = 3;
+    const people = Array.from({ length: 4 }, (_, i) => rig.person({ x: i * 2, z: 0 }));
+    rig.run(0.3);
+    for (const who of people) npcs.knockDown(who, 0, 5, 4);
+    const last = people[3];
+    expect(last.state).toBe('dying');
+    expect(last.alive).toBe(true);
+    given(
+      rig.runUntil(8, () => last.ragdoll !== null),
+      'a ragdoll is free',
+    );
+    expect(npcs.activeRagdolls).toBeLessThanOrEqual(3);
+    given(
+      rig.runUntil(12, () => last.state === 'down' && last.timer <= 0),
+      'they lie',
+    );
+    last.getUp();
+    rig.run(1.5);
+    expect(last.state).toBe('idle');
+    expect(last.animator.collapse).toBe(0);
+  });
+
+  it('whoever loses the car under them falls as soon as a ragdoll is free', () => {
+    const rig = new CollisionRig(rapier);
+    const { npcs } = rig.vehicles;
+    const car = rig.park('brakker', { x: 0, z: 0 });
+    const who = rig.person({ x: 0, y: 3, z: -0.3 });
+    who.health = 0;
+    npcs.knockDown(who, 0, 0, 0);
+    given(
+      rig.runUntil(12, () => who.state === 'dead'),
+      'the body lies',
+    );
+    given(who.downRoot.y > 0.8, 'it lies on the car');
+    // The only ragdoll is taken by someone in the air.
+    npcs.maxRagdolls = 1;
+    const other = rig.person({ x: 8, z: 0 });
+    npcs.knockDown(other, 0, 6, 0);
+    car.sim.body.setLinvel({ x: 0, y: 0, z: 6 }, true);
+    rig.run(0.2);
+    given(who.ragdoll === null, 'none is free yet');
+    expect(
+      rig.runUntil(6, () => who.ragdoll !== null),
+      'the body falls',
+    ).toBe(true);
+    given(
+      rig.runUntil(12, () => who.state === 'dead'),
+      'the body lies again',
+    );
+    expect(who.downRoot.y).toBeLessThan(0.1);
+  });
+
+  it('a body in the air that nobody sees is set down at once for the next one', () => {
+    const rig = new CollisionRig(rapier);
+    const { npcs } = rig.vehicles;
+    npcs.maxRagdolls = 1;
+    const { camera } = rig.engine.gfx;
+    npcs.shadowViewer = camera;
+    // The camera looks north, both are thrown behind it.
+    camera.position.set(0, 1.7, 0);
+    camera.quaternion.identity();
+    const [first, second] = [rig.person({ x: 0, z: 12 }), rig.person({ x: 3, z: 8 })];
+    rig.run(0.3);
+    npcs.knockDown(first, 0, 6, 3);
+    rig.run(0.4);
+    npcs.knockDown(second, 0, 5, 3);
+    expect(second.ragdoll).not.toBeNull();
+    expect(first.state).toBe('down');
+    rig.run(0.1);
+    const audit = auditWorld({ physics: rig.engine.physics, npcs, manager: rig.vehicles.manager });
+    expect(audit).toEqual([]);
   });
 });

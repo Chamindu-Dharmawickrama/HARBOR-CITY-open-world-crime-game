@@ -4,6 +4,7 @@ import { Crowd } from '../../ai/pedestrians/crowd';
 import { SidewalkNav } from '../../ai/pedestrians/sidewalk-nav';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
 import type { PlayerCharacter } from '../../characters/player/player-character';
+import type { CharacterView } from '../../characters/rig/character-view';
 import { PLAYER_APPEARANCE, randomAppearance } from '../../characters/rig/appearance';
 import { PlayerTarget } from '../../combat/target-adapters';
 import { CITY } from '../../content/city';
@@ -105,6 +106,7 @@ export class CollisionRig {
   readonly crowd: Crowd | null;
   readonly population: Population | null;
   readonly player: PlayerCharacter | null;
+  readonly playerView: CharacterView | null;
   /** The solid parts of the city (ground `city`): more can be added on the way. */
   readonly city: CityGround | null;
   private readonly headless: HeadlessEngine;
@@ -147,6 +149,7 @@ export class CollisionRig {
     engine.scheduler.addFixed(new Breakaway(this.vehicles.manager, this.props).createFixedSystem());
     const body = options.player ? this.createPlayer(engine, water, options.player) : null;
     this.player = body?.player ?? null;
+    this.playerView = body?.presentation.view ?? null;
     this.crowd = options.crowd ? this.createCrowd(engine, options.crowd) : null;
     this.population =
       site && options.population
@@ -155,9 +158,7 @@ export class CollisionRig {
     this.combat = setupCombatCore(engine, this.vehicles, water);
     if (body) {
       const { player, presentation, entity } = body;
-      this.combat.addPlayer(
-        new PlayerTarget(player, presentation.view, entity, PLAYER_APPEARANCE.body, () => -1),
-      );
+      this.combat.addPlayer(new PlayerTarget(player, presentation.view, entity, PLAYER_APPEARANCE.body, () => -1));
     }
     // Rays and shape tests see new colliders after one step.
     engine.physics.world.step();

@@ -35,7 +35,7 @@ finding is fixed; its text below still describes the state at the audit.
 | K-01 | A contact reaches the game as two handles and one number | **Critical** | code, test | P1-02, done; P5-08 |
 | K-02 | A litter bin stops a car dead | **Critical** | test, play | P1-07, done |
 | K-03 | People on foot stop, push and wreck cars | **Critical** | test, play | P1-03, done; P2-03 |
-| K-04 | People get up under the road or inside a car | High | test, play | P1-05 |
+| K-04 | People get up under the road or inside a car | High | test, play | P1-05, done |
 | K-05 | Two different systems decide what happens when a car hits a person | High | code | P1-04, done |
 | K-06 | One of them has its approach test reversed | Medium | test | P1-04, done |
 | K-07 | Hitting a person does nothing to the vehicle | Medium | test | P1-04, done |
@@ -54,7 +54,7 @@ finding is fixed; its text below still describes the state at the audit.
 | V-10 | No tyre marks, tyre smoke, dust, spray or scrape sparks | Medium | code | P3-06 |
 | V-11 | Recovery repairs wheels; only the player's car can be "stuck" | Low | code | P3-08 |
 | V-12 | Wheels push nothing and do not feel props | Low | code | P3-08 |
-| C-01 | The ragdoll limit freezes people in mid-air | High | test | P1-06 |
+| C-01 | The ragdoll limit freezes people in mid-air | High | test | P1-06, done |
 | C-02 | Ragdolls are limp and their ball joints have no limits | Medium | code | P2-07 |
 | C-03 | Locomotion knows the speed but not the direction | High | code | P2-05 |
 | C-04 | No turning on the spot, starting or stopping | Medium | code | P2-06 |

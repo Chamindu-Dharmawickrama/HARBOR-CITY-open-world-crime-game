@@ -141,17 +141,26 @@ P1-03 · **done**
   person, the vehicle and the vehicle that caused it. The police go by that cause and no longer by distance (F-03), and
   civilians killed by a car now drop money like all others. Cost with 60 vehicles and 60 people: 0.02 to 0.04 ms.
 
-**P1-05 · Getting up on real ground** · K-04 · Complexity Medium · Priority High · after P1-01
+**P1-05 · Getting up on real ground** · K-04 · Complexity Medium · Priority High · after P1-01 · **done**
 
 - A ray from the pelvis finds the support, including vehicles. A capsule test checks the free space. If there is none, a
   free place in a ring around the body is searched, as `ExitSpots.find()` does.
 - For NPCs and the player.
 - *Done when* none of 200 falls on slopes, on cars, beside walls and on roofs ends below the ground or inside something.
+- *Result:* `LyingBody` in `src/characters/ragdoll`, for NPCs and the player. Whoever lies still rests on what is below
+  the hips. To get up they need ground that is not a vehicle and room for a standing body: where they lie, else the
+  nearest free place within 3.2 m that no wall separates from them. They glide there during the movement of getting up;
+  without room they stay down and try again. A body on the roof of a car falls off when the car drives away. In
+  240 falls of NPCs and 16 of the player nobody ends below the ground, inside something or in the air.
 
-**P1-06 · Ragdoll budget** · C-01 · Complexity Low · Priority High · after P1-01
+**P1-06 · Ragdoll budget** · C-01 · Complexity Low · Priority High · after P1-01 · **done**
 
 - Reuse a body that lies still, then the farthest one out of view. Otherwise the new victim falls by animation.
 - *Done when* twelve people thrown at once never leave anybody hanging in the air.
+- *Result:* when all eight ragdolls are in use, the body that has lain still for longest gives way, then the farthest one
+  the camera does not see (it is set down on the ground). If neither exists, the new victim sinks to the ground by
+  animation and gets the next ragdoll that is free. A body that keeps tumbling is no longer frozen in the air after 9 s;
+  it has 20 s to come to rest.
 
 **P1-07 · Street furniture breaks away** · K-02 · Complexity Medium · Priority **Critical** · after P1-01 · **done**
 

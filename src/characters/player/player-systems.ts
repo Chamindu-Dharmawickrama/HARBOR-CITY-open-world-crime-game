@@ -172,23 +172,25 @@ export class PlayerPresentation implements RenderSystem {
     if (ragdoll) {
       ragdoll.pelvis(this.pelvis);
       this.yaw = ragdoll.heading();
-      ragdoll.writePose(this.pose, this.pelvis.x, player.ragdollGroundY, this.pelvis.z, this.yaw);
-      this.view.setTransform(this.pelvis.x, player.ragdollGroundY, this.pelvis.z, this.yaw);
+      // Under the pelvis, so that the bounds of the view follow the body wherever it falls.
+      const y = this.pelvis.y - 0.8 * this.view.scale;
+      ragdoll.writePose(this.pose, this.pelvis.x, y, this.pelvis.z, this.yaw);
+      this.view.setTransform(this.pelvis.x, y, this.pelvis.z, this.yaw);
       this.view.setVisible(!this.cameraTooClose);
       this.view.applyPose(this.pose);
       return;
     }
     if (player.downState === 'down') {
-      const r = player.downRoot;
+      const r = player.lying.root;
       this.yaw = r.yaw;
       this.view.setTransform(r.x, r.y, r.z, r.yaw);
       this.view.setVisible(!this.cameraTooClose);
-      this.view.applyPose(player.downPose);
+      this.view.applyPose(player.lying.pose);
       return;
     }
     if (player.getUps !== this.lastGetUps) {
       this.lastGetUps = player.getUps;
-      this.animator.snapFrom(player.downPose, PLAYER.getUpTime);
+      this.animator.snapFrom(player.lying.pose, PLAYER.getUpTime);
     }
     this.yaw = yawOf(pose);
     this.view.setTransform(pose.x, pose.y, pose.z, this.yaw);
