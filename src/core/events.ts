@@ -135,8 +135,18 @@ export interface GameEvents {
 
 export type EventHandler<P> = (payload: P) => void;
 type AnyHandler = (payload: unknown) => void;
+/** What a handler threw (which can be anything, also null). */
+interface Failure {
+  readonly error: unknown;
+}
 
+/**
+ * Typed events, queued until the end of the step. A handler that throws keeps the event from nobody: the
+ * others still get it, and what follows it in the queue is still sent.
+ */
 export class EventBus<M extends object = GameEvents> {
+  /** Told about a handler that threw. Without it the first error is thrown once everything is delivered. */
+  onFault: ((type: keyof M, error: unknown) => void) | null = null;
   private readonly handlers = new Map<keyof M, readonly AnyHandler[]>();
   private readonly queueTypes: (keyof M)[] = [];
   private readonly queuePayloads: unknown[] = [];
@@ -166,9 +176,8 @@ export class EventBus<M extends object = GameEvents> {
 
   /** Dispatches immediately. */
   emitNow<K extends keyof M>(type: K, payload: M[K]): void {
-    const list = this.handlers.get(type);
-    if (!list) return;
-    for (const handler of list) handler(payload);
+    const failure = this.dispatch(type, payload);
+    if (failure) throw failure.error;
   }
 
   /**
@@ -177,19 +186,40 @@ export class EventBus<M extends object = GameEvents> {
    */
   flush(maxEvents = 10_000): number {
     let processed = 0;
+    let failure: Failure | null = null;
     for (let i = 0; i < this.queueLength; i++) {
       if (++processed > maxEvents) {
+        const error = new Error(`EventBus.flush: more than ${maxEvents} events — handler feedback loop?`);
         this.clear();
-        throw new Error(`EventBus.flush: more than ${maxEvents} events — handler feedback loop?`);
+        if (!this.onFault) throw error;
+        this.onFault(this.queueTypes[i], error);
+        return processed;
       }
       const type = this.queueTypes[i];
       const payload = this.queuePayloads[i];
       this.queuePayloads[i] = undefined;
-      const list = this.handlers.get(type);
-      if (list) for (const handler of list) handler(payload);
+      const failed = this.dispatch(type, payload);
+      failure ??= failed;
     }
     this.queueLength = 0;
+    if (failure) throw failure.error;
     return processed;
+  }
+
+  /** Hands an event to all its handlers. Returns the first error unless `onFault` took it. */
+  private dispatch(type: keyof M, payload: unknown): Failure | null {
+    const list = this.handlers.get(type);
+    if (!list) return null;
+    let failure: Failure | null = null;
+    for (const handler of list) {
+      try {
+        handler(payload);
+      } catch (error) {
+        if (this.onFault) this.onFault(type, error);
+        else failure ??= { error };
+      }
+    }
+    return failure;
   }
 
   get pending(): number {

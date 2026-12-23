@@ -46,6 +46,7 @@ export function createPlayerFixedSystem(player: PlayerCharacter, world: World, e
   return {
     name: 'player',
     phase: 'prePhysics',
+    critical: true,
     fixedUpdate(ctx): void {
       // Being placed (spawn, respawn, teleport) is a jump, not a movement: blended with the old pose,
       // the first frame showed a facing in between, and the camera snaps behind the player just then.

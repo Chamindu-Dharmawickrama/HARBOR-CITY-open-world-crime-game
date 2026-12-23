@@ -129,6 +129,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   const workers = clamp((navigator.hardwareConcurrency || 4) - 2, 1, 4);
   const pool = new WorkerPool(workers, city, params.seed);
   await pool.ready();
+  pool.onFailure = (error) => engine.reportFault('world worker', error);
   const landmarks = await pool.landmarks();
   const landmarkSolid = meshFromData(landmarks.solid, groundMaterial, 'landmarks:solid');
   const landmarkDetail = meshFromData(landmarks.detail, groundMaterial, 'landmarks:detail');

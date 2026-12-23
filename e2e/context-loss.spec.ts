@@ -35,13 +35,11 @@ test('REG-R10: a lost graphics context pauses the game with a message and comes 
   const from = await tick();
   await page.waitForTimeout(1500);
   const steps = (await tick()) - from;
-
-  // Known, not fixed yet (P1-10). From here on the test is expected to fail; everything above must work.
-  test.fail();
   expect(steps, 'steps while the picture is gone').toBe(0);
-  await expect(page.getByText(/graphics/i)).toBeVisible();
+  const cover = page.getByTestId('graphics-lost');
+  await expect(cover).toContainText('The game is paused');
   await setLost(page, false);
-  await expect(page.getByText(/graphics/i)).toBeHidden();
+  await expect(cover).toBeHidden();
   await waitTicks(page, 60);
   expect(Math.abs((await brightness(page)) / before - 1), 'change of brightness').toBeLessThan(0.03);
 });

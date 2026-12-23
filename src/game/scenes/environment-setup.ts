@@ -281,6 +281,9 @@ export function setupEnvironment(
   // Before the first frame: evaluate the look, then build a full environment map from it.
   update(0);
   scene.environment = env.buildNow();
+  engine.gfx.redrawAfterLoss.push(() => {
+    scene.environment = env.buildNow();
+  });
 
   // ---- debug surface -----------------------------------------------------------------------------
   commands.register({

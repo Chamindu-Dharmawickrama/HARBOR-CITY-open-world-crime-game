@@ -184,6 +184,8 @@ export function setupSaves(engine: Engine, deps: SaveSceneDeps): SaveHandle {
       if (status === 'Autosaved.') autosaves++;
     });
   };
+  // Something broke: write down what there is, unless it would be gone after a reload anyway.
+  engine.rescue = async () => !saves.volatile && (await saves.save('auto', true)) === 'Autosaved.';
   bus.on('mission:checkpoint', ({ job }) => {
     if (!job) autosave(false);
   });

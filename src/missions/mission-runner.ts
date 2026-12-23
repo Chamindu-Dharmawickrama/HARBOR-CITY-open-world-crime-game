@@ -173,6 +173,8 @@ export class MissionRunner {
   private readonly target = { x: 0, y: 0, z: 0 };
   private readonly destination = { x: 0, y: 0, z: 0, radius: 0 };
   private player: MissionPlayer | null = null;
+  /** A place the mission asked for and the city does not have. */
+  private lostPlace: string | null = null;
 
   /** `voiceSeconds`: length of a line's rendered voice (subtitles stay up until it is heard out). */
   constructor(
@@ -218,6 +220,7 @@ export class MissionRunner {
     this.choices.clear();
     this.spawned.clear();
     this.dialogue.clear();
+    this.lostPlace = null;
     this.missionFailTimers.length = 0;
     for (let i = 0; i < (def.fail?.length ?? 0); i++) this.missionFailTimers.push(0);
     this.bus.emit('mission:started', { mission: def.id, title: def.title, job: def.job !== undefined });
@@ -229,7 +232,7 @@ export class MissionRunner {
     this.dialogue.step(dt);
     const def = this.def;
     const step = this.step;
-    if (this.state !== 'running' || !def || !step) return;
+    if (this.state !== 'running' || !def || !step || this.isLost()) return;
     this.stepTime += dt;
     this.time += dt;
     const player = this.world.player();
@@ -253,11 +256,14 @@ export class MissionRunner {
       }
       this.triggerTimers[i] += dt;
       if (this.triggerTimers[i] < (t.for ?? 0)) continue;
+      if (this.isLost()) return;
       this.fired[i] = true;
       this.run(t.do);
       if (this.state !== 'running') return;
     }
-    if (this.complete(step, player)) {
+    const done = this.complete(step, player);
+    if (this.isLost()) return;
+    if (done) {
       this.finishStep(step);
       return;
     }
@@ -287,6 +293,7 @@ export class MissionRunner {
     this.state = 'running';
     this.failReason = '';
     this.retries++;
+    this.lostPlace = null;
     this.missionFailTimers.fill(0);
     const at = this.checkpoint;
     // Choices made before the checkpoint stand; later ones are open again.
@@ -1204,8 +1211,19 @@ export class MissionRunner {
 
   private place(id: string): NonNullable<ReturnType<MissionWorld['place']>> {
     const p = this.world.place(id);
-    if (!p) throw new Error(`MissionRunner: unknown place "${id}" in ${this.def?.id ?? '?'}`);
-    return p;
+    if (p) return p;
+    this.lostPlace ??= id;
+    const { x, y, z } = this.world.player();
+    return { id, name: id, x, y, z, yaw: 0 };
+  }
+
+  /** A place that this city does not have fails the mission (the validator finds these in the tests). */
+  private isLost(): boolean {
+    if (this.lostPlace === null) return false;
+    console.error(`MissionRunner: unknown place "${this.lostPlace}" in ${this.def?.id ?? '?'}`);
+    this.lostPlace = null;
+    this.fail('This job leads nowhere.');
+    return true;
   }
 
   /** The frame of a mark: a place, or where an actor stands and faces. */

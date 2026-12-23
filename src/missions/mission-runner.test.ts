@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EventBus, type GameEvents } from '../core/events';
-import { knownBug } from '../core/testing/known-bug';
 import type { ActorDef, MissionDef, StepDef } from './mission-def';
 import { MissionRunner, RUNNER } from './mission-runner';
 import type { MissionPlace } from './mission-world';
@@ -1283,7 +1282,7 @@ describe('MissionRunner — cutscenes, choices and pursuits', () => {
 });
 
 describe('REG-M02: a mistake in a mission does not end the game', () => {
-  knownBug('a place that does not exist fails the mission with a message', () => {
+  it('a place that does not exist fails the mission with a message', () => {
     const r = rig();
     let error: unknown = null;
     try {

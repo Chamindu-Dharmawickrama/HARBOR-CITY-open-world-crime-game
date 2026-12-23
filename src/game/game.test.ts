@@ -17,6 +17,7 @@ describe('parseUrlParams', () => {
       weather: null,
       title: false,
       load: null,
+      faults: null,
     });
   });
 

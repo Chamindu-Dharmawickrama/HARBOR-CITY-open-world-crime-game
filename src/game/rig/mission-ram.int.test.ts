@@ -1,9 +1,9 @@
-import { beforeAll, describe, expect } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { EnemyManager } from '../../ai/combat/enemy-manager';
 import type { PlayerCharacter } from '../../characters/player/player-character';
 import { randomAppearance } from '../../characters/rig/appearance';
 import { Rng } from '../../core/rng';
-import { given, knownBug } from '../../core/testing/known-bug';
+import { given } from '../../core/testing/known-bug';
 import type { StepDef } from '../../missions/mission-def';
 import { MissionRunner } from '../../missions/mission-runner';
 import { MissionStage } from '../../missions/mission-stage';
@@ -135,7 +135,7 @@ function ramsAt(faster: number): number {
 }
 
 describe('REG-M01: a ram is a hard hit', () => {
-  knownBug('a touch at 5 km/h does not count, a hit at 40 km/h does', () => {
+  it('a touch at 5 km/h does not count, a hit at 40 km/h does', () => {
     given(ramsAt(40 * KMH) >= 1, 'a hard hit counts');
     expect(ramsAt(5 * KMH)).toBe(0);
   });

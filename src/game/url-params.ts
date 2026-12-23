@@ -29,6 +29,11 @@ export interface UrlParams {
   title: boolean;
   /** Load this save slot at boot (set when a save from another city seed reloads the page). */
   load: SaveSlot | null;
+  /**
+   * What an exception in a system or an event handler does: `contain` reports it and the game goes on,
+   * `stop` ends the game at once. Null: contain for players, stop in tests and development.
+   */
+  faults: 'contain' | 'stop' | null;
 }
 
 function flag(params: URLSearchParams, name: string): boolean {
@@ -46,6 +51,7 @@ export function parseUrlParams(search: string): UrlParams {
   const timeRaw = params.get('time');
   const weatherRaw = (params.get('weather') ?? '').toLowerCase();
   const loadRaw = params.get('load') ?? '';
+  const faults = params.get('faults');
   return {
     debug: flag(params, 'debug'),
     test: flag(params, 'test'),
@@ -63,5 +69,6 @@ export function parseUrlParams(search: string): UrlParams {
     weather: isWeatherKind(weatherRaw) ? weatherRaw : null,
     title: flag(params, 'title'),
     load: isSaveSlot(loadRaw) ? loadRaw : null,
+    faults: faults === 'contain' || faults === 'stop' ? faults : null,
   };
 }

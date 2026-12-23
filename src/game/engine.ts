@@ -15,6 +15,7 @@ import { CommandRegistry } from '../debug/command-registry';
 import { DevConsole } from '../debug/dev-console';
 import { FreeFlyCamera } from '../debug/free-fly-camera';
 import { installDebugHotkeys } from '../debug/hotkeys';
+import { registerFaultCommand } from '../debug/fault-command';
 import { DebugOverlay, type OverlaySnapshot } from '../debug/overlay';
 import { PhysicsDebugDraw } from '../debug/physics-debug-draw';
 import { ProbeRegistry } from '../debug/probe-registry';
@@ -29,6 +30,7 @@ import { GameRenderer, type RenderStats } from '../rendering/game-renderer';
 import { getQuality, isQualityPresetName, scaleQuality, type QualityPresetName } from '../rendering/quality';
 import { createInstanceSyncSystem, createRenderObjectSyncSystem } from '../rendering/render-sync';
 import { showFatalError } from '../ui/fatal-error';
+import { showGraphicsLost, showNotice } from '../ui/notice';
 import { LoadingScreen } from '../ui/loading-screen';
 import { installScreenMode } from '../ui/screen-mode';
 import { BenchRecorder, type BenchResult } from './bench';
@@ -82,6 +84,10 @@ export interface Engine {
   pauseAction: (() => void) | null;
   /** True while the developer console has focus. */
   readonly consoleOpen: boolean;
+  /** Writes the progress down before the game stops or loses a part (set by the saves); true if it did. */
+  rescue: (() => Promise<boolean>) | null;
+  /** A part of the game failed and the rest goes on. `off`: that part does not run any more. */
+  reportFault(part: string, error: unknown, off?: boolean): void;
   setPaused(paused: boolean): void;
   /** Re-applies the quality preset with the player's resolution scale and view distance. */
   applyGraphics(): void;
@@ -145,7 +151,12 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     .addRender(createInstanceSyncSystem(world))
     .addRender(flyCamera)
     .addRender(physicsLines)
-    .addRender({ name: 'render', phase: 'render', renderUpdate: (ctx) => gfx.render(ctx.frameSeconds) });
+    .addRender({
+      name: 'render',
+      phase: 'render',
+      critical: true,
+      renderUpdate: (ctx) => gfx.render(ctx.frameSeconds),
+    });
 
   const frameTimes = new RingBuffer(120);
   const cpuTimes = new RingBuffer(120);
@@ -293,9 +304,51 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     },
     onError: (error) => {
       console.error(error);
-      showFatalError(root, error);
+      showFatalError(root, error, rescue());
     },
   });
+
+  async function rescue(): Promise<boolean> {
+    try {
+      return (await engine.rescue?.()) ?? false;
+    } catch (error) {
+      console.warn('The progress could not be saved:', error);
+      return false;
+    }
+  }
+
+  // ---- faults: one broken part must not end the game ----------------------------------------------
+  /** Parts that failed, how often that was reported, and whether they still run. */
+  const faults = new Map<string, { reports: number; off: boolean }>();
+  const reportFault = (part: string, error: unknown, off = false): void => {
+    const before = faults.get(part);
+    faults.set(part, { reports: (before?.reports ?? 0) + 1, off });
+    if (!before || off) console.error(`[fault] ${part}${off ? ', switched off' : ''}:`, error);
+    if (!off) return;
+    void rescue().then((saved) =>
+      showNotice(
+        root,
+        `Part of the game stopped working (${part}). The rest goes on.` +
+          (saved ? ' Your progress is saved.' : ''),
+      ),
+    );
+  };
+  // Tests and development stop at the first exception, so that it is not overlooked.
+  const contained = params.faults ? params.faults === 'contain' : !params.test && !import.meta.env.DEV;
+  if (contained) {
+    scheduler.onFault = reportFault;
+    bus.onFault = (type, error) => reportFault(`event ${type}`, error);
+  }
+
+  // ---- a lost graphics context (driver reset, sleep, too little memory) ------------------------------
+  let uncover: (() => void) | null = null;
+  gfx.onContextLost = (lost) => {
+    loop.setSuspended(lost);
+    input.clearPending();
+    bus.emitNow('game:pauseChanged', { paused: lost || loop.isPaused });
+    uncover?.();
+    uncover = lost ? showGraphicsLost(root, rescue()) : null;
+  };
 
   function setPaused(paused: boolean): void {
     if (paused === loop.isPaused) return;
@@ -381,6 +434,8 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     enabled: input.enabled,
   }));
   probes.register('scheduler', () => scheduler.describe());
+  registerFaultCommand(commands, { scheduler, bus, onFrame: (hook) => void frameHooks.push(hook) });
+  probes.register('faults', () => ({ contained, parts: Object.fromEntries(faults) }));
 
   if (params.test || benchMode || import.meta.env.DEV) {
     api = installTestApi({
@@ -431,6 +486,8 @@ export async function createEngine(root: HTMLElement, params: UrlParams): Promis
     overlayLines,
     frameHooks,
     pauseAction: null,
+    rescue: null,
+    reportFault,
     get consoleOpen() {
       return devConsole.isOpen;
     },

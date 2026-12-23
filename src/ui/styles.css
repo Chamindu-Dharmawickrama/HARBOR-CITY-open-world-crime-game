@@ -161,6 +161,40 @@ body {
   pointer-events: none;
 }
 
+.hc-notice {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  max-width: min(560px, 80vw);
+  padding: 10px 16px;
+  border-left: 3px solid #e0a030;
+  background: var(--hc-panel);
+  color: var(--hc-fg);
+  font: 14px/1.4 var(--hc-sans);
+  pointer-events: none;
+}
+
+.hc-graphics-lost {
+  position: absolute;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  background: #0b1016;
+  color: var(--hc-fg);
+  font: 16px/1.5 var(--hc-sans);
+  text-align: center;
+}
+
+.hc-graphics-lost p {
+  max-width: 520px;
+}
+
 /* ---- HUD -------------------------------------------------------------------------------- */
 
 .hc-hud-vitals {

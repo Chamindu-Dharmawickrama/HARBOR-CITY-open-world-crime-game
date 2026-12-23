@@ -159,13 +159,17 @@ P1-03
   frame. `CombatTarget` offers the simulation position; rules no longer read the view.
 - *Done when* at 90 and 144 Hz the steps of a flying body differ by less than 1 cm from a smooth path.
 
-**P1-10 · Faults stay small** · R-03, R-04, R-10, M-01, M-02 · Complexity Medium · Priority High
+**P1-10 · Faults stay small** · R-03, R-04, R-10, M-01, M-02 · Complexity Medium · Priority High · **done**
 
 - Catch per system and per event handler; report once; switch off after repeated failures. Physics and player remain
   fatal, but the game is saved first. Development builds and tests still stop at once.
 - A worker that dies is replaced and its requests are repeated. A lost graphics context pauses the game with a message and
   rebuilds the sky light afterwards. Unknown mission places fail the mission. The ram threshold compares speeds.
 - *Done when* a test system that throws, a killed worker and a lost context each leave a playable game.
+- *Result:* a system that throws misses that step and is switched off after five faults close together; the player gets a
+  notice and an autosave. Physics, the player and the picture stay fatal, after a save. After a lost context the picture
+  is back within 3 to 5 s and 1 % as bright as before (High, real GPU). A ram counts from about 12 km/h. The console
+  command `fault` breaks things on purpose.
 
 **P1-11 · Roofs and missing colliders** · K-08, K-10 · Complexity Low · Priority High
 

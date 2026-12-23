@@ -9,6 +9,7 @@ import type { PlayerCharacter } from '../characters/player/player-character';
 import type { CharacterAppearance } from '../characters/rig/appearance';
 import { headingOf } from '../core/attitude';
 import type { EventBus, GameEvents } from '../core/events';
+import { FIXED_STEP_SECONDS } from '../core/loop';
 import { Group, GROUPS_STATIC_PROP, interactionGroups } from '../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
 import { createHeliMaterials, HeliFlight, HeliView, type HeliMaterials } from '../police/helicopter';
@@ -54,9 +55,12 @@ export const STAGE = {
   faceDistance: 10,
   /** Pickups are collected on foot within this distance (m). */
   pickupRadius: 1.6,
-  /** Ramming a fleeing car: extra engine damage per hit (fraction of durability), cooldown (s). */
+  /**
+   * Ramming a fleeing car: extra engine damage per hit (fraction of durability) once the hit changes its
+   * speed by this much in one step (m/s; between equal cars about 12 km/h faster than it), cooldown (s).
+   */
   ramDamage: 0.06,
-  ramForce: 8,
+  ramSpeed: 1.5,
   ramCooldown: 0.6,
   ramDistance: 8,
   /** Seconds a vehicle actor waits for its own spot before trying beside it. */
@@ -1657,7 +1661,7 @@ export class MissionStage implements MissionWorld {
       !v ||
       (a.order?.style !== 'flee' && a.hunt <= 0) ||
       a.ramCooldown > 0 ||
-      force < STAGE.ramForce ||
+      force * FIXED_STEP_SECONDS < STAGE.ramSpeed * v.def.mass ||
       v.wrecked
     )
       return;

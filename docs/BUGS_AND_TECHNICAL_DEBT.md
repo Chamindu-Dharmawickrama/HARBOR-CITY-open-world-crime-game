@@ -25,7 +25,8 @@ fix. Suspicions that still need a runtime test are kept apart, and so are suspic
 IDs: **K** collisions, **V** vehicles, **C** characters, **N** people and traffic behaviour, **F** fighting and police,
 **W** world, **A** audio, **R** rendering, loop and performance, **M** missions, saves and structure, **Q** quality
 assurance. `P1-07` is a task in `MASTER_DEVELOPMENT_ROADMAP.md`. `REG-K02` is the regression test for finding K-02 in
-`TESTING_AND_QUALITY_ASSURANCE_PLAN.md`; every finding has one with the same number.
+`TESTING_AND_QUALITY_ASSURANCE_PLAN.md`; every finding has one with the same number. "Done" behind a task means that the
+finding is fixed; its text below still describes the state at the audit.
 
 ## Overview
 
@@ -90,20 +91,20 @@ assurance. `P1-07` is a task in `MASTER_DEVELOPMENT_ROADMAP.md`. `REG-K02` is th
 | A-06 | Footsteps come from the first six walkers in a list, not the nearest | Low | code | P1-12 |
 | R-01 | Wheels, ragdolls and thrown objects are drawn at the raw 60 Hz pose | High | test | P1-09 |
 | R-02 | Rules read the drawn pose | Medium | code | P1-09 |
-| R-03 | One exception in any system stops the game for good | High | code | P1-10 |
-| R-04 | A crashed mesh worker leaves holes in the city | Medium | code | P1-10 |
+| R-03 | One exception in any system stops the game for good | High | code | P1-10, done |
+| R-04 | A crashed mesh worker leaves holes in the city | Medium | code | P1-10, done |
 | R-05 | Half of the main thread goes into draw submission; street level has little reserve | High | measured | P1-14, P7-01 |
 | R-06 | Quality never adapts to the machine | Medium | code | P7-02 |
 | R-07 | Crashes and blasts do not move the camera or the controller | Medium | code | P3-07 |
 | R-08 | Every person has a unique mesh | Medium | code | P7-03 |
 | R-09 | Small avoidable costs | Low | code | P7-04 |
-| R-10 | A lost graphics context leaves a white screen while the game runs on | Medium | play | P1-10 |
-| M-01 | The ram threshold in missions never matters | Low | code | P1-10, P5-08 |
-| M-02 | An unknown place ID throws inside the loop | Low | code | P1-10 |
+| R-10 | A lost graphics context leaves a white screen while the game runs on | Medium | play | P1-10, done |
+| M-01 | The ram threshold in missions never matters | Low | code | P1-10, done; P5-08 |
+| M-02 | An unknown place ID throws inside the loop | Low | code | P1-10, done |
 | M-03 | Seven files between 1,000 and 1,800 lines carry most of the wiring | Medium | measured | P7-05 |
 | M-04 | Gaps in saves and statistics | Low | code | P4-05, P5-05 |
-| Q-01 | No tests where the worst bugs are | High | code | P1-01 |
-| Q-02 | No benchmark for crashes, panic or cutscenes | Medium | code | P1-13 |
+| Q-01 | No tests where the worst bugs are | High | code | P1-01, done |
+| Q-02 | No benchmark for crashes, panic or cutscenes | Medium | code | P1-13, done |
 | Q-03 | Browser tests run only on a software renderer at Low | Low | code | P7-08, P7-09 |
 
 3 Critical, 22 High, 33 Medium, 16 Low.
