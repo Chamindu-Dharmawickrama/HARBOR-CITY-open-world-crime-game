@@ -180,10 +180,12 @@ P1-03
 - *Done when* traffic brakes for officers and mission people, does not stop in the tunnel for people above, and steps on
   roads sound like asphalt in all districts.
 
-**P1-13 · Benchmarks for the worst scenes** · Q-02 · Complexity Low · Priority High
+**P1-13 · Benchmarks for the worst scenes** · Q-02 · Complexity Low · Priority High · **done**
 
 - `crash`: a pile-up of ten cars with props and people. `panic`: shots in a full street.
 - *Done when* both run through `npm run bench` and their values are recorded for the unchanged game.
+- *Result:* `npm run bench -- --scenario=crash` and `--scenario=panic`. The unchanged game needs 17.6 and 16.4 ms on the
+  main thread (PT-6 and PT-7 in the test plan).
 
 **P1-14 · Free frame time** · R-05 · Complexity Medium · Priority High · after P1-13
 

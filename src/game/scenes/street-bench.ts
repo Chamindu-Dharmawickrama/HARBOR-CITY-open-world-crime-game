@@ -15,13 +15,25 @@ const GOALS: readonly (readonly [number, number])[] = [
 const REACH = 2.5;
 /** Turn rate of the steering camera (1/s). */
 const TURN_RATE = 5;
+/** `panic`: a burst of this length every few seconds (s). */
+const BURST = 0.4;
+const BURST_EVERY = 3;
 
 /**
  * Benchmark driver for the `street` scenario: free roam at street level downtown at midday. The
  * invulnerable player sprints along sidewalk routes between downtown corners (through the normal
  * input path; the camera turns to steer), with traffic, pedestrians, the HUD and minimap active.
+ *
+ * With `shooting` it is the `panic` scenario: the same walk with bursts from a submachine gun along the
+ * street. People flee, are hit and fall, drivers flee or leave their cars. The police stay away: they
+ * have a scenario of their own.
  */
-export function createStreetBench(engine: Engine, handle: PlayerHandle, nav: SidewalkNav): RenderSystem {
+export function createStreetBench(
+  engine: Engine,
+  handle: PlayerHandle,
+  nav: SidewalkNav,
+  shooting: boolean,
+): RenderSystem {
   const { commands, virtualInput } = engine;
   const route: number[] = [];
   let time = 0;
@@ -29,6 +41,16 @@ export function createStreetBench(engine: Engine, handle: PlayerHandle, nav: Sid
   let goal = 0;
   let step = 0;
   let stuck = 0;
+  let burst = 0;
+  let firing = false;
+
+  /** Holds the trigger for `BURST` seconds every `BURST_EVERY`. */
+  function shoot(seconds: number): void {
+    burst = (burst + seconds) % BURST_EVERY;
+    const fire = burst > BURST_EVERY - BURST;
+    if (fire !== firing) virtualInput.mouseButton(0, fire);
+    firing = fire;
+  }
 
   function plan(): void {
     const p = handle.player.motor.position;
@@ -50,11 +72,17 @@ export function createStreetBench(engine: Engine, handle: PlayerHandle, nav: Sid
         started = true;
         commands.execute('god on');
         commands.execute('time 12:30 0');
+        if (shooting) {
+          commands.execute('police off');
+          commands.execute('give smg 999');
+          commands.execute('weapon smg');
+        }
         plan();
         virtualInput.keyDown('KeyW');
         virtualInput.keyDown('ShiftLeft');
       }
       if (!started) return;
+      if (shooting) shoot(ctx.frameSeconds);
       const motor = handle.player.motor;
       const p = motor.position;
       // Skip nodes already passed; a stall (a lamp post, a person) skips ahead too.

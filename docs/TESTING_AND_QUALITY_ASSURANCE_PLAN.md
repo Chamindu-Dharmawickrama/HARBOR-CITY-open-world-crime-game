@@ -392,7 +392,7 @@ section 4.
 | **REG-M03** | Lint rule for file length | No file above 1,000 lines without a stated reason | Seven files | Lint | P7-05 |
 | **REG-M04** | A pedestrian is killed by a car; a car explodes without the player; save and load with heat and a damaged car | Counted; not credited; everything is there again | Three gaps | Unit, Browser | P4-05, P5-05 |
 | **REG-Q01** | The rig itself | Runs in under 2 min and contains a test for each finding of Phase 1 | Does not exist | Rig | P1-01 |
-| **REG-Q02** | `npm run bench` with `crash` and `panic` | Both run and are recorded for the unchanged game | Do not exist | Bench | P1-13 |
+| **REG-Q02** | `npm run bench` with `crash` and `panic` | Both run and are recorded for the unchanged game | Both run (section 11) | Bench | P1-13 |
 | **REG-Q03** | The browser tests on a real graphics chip and in Firefox | They pass | Software renderer only | Browser | P7-08, P7-09 |
 
 **Suspicions.** S-01 to S-03 and S-05 to S-07 are checked in P1-15, S-08 in P1-12, S-04 in P7-08. A confirmed suspicion
@@ -587,8 +587,8 @@ Five layers protect them:
 | PT-3 | `combat`, arena | Fighters and effects | 4.4 ms, 62 draws | Not above today | 6 ms |
 | PT-4 | `police`, heat 5 at night | Heaviest ordinary scene | 13.8 ms, 295 draws | Not above today | 12 ms |
 | PT-5 | `flythrough` | Streaming | Not measured in this audit | No frame above 50 ms | Same |
-| PT-6 | `crash`: ten cars, props, people (new) | Contacts, bodies, damage, sound | – | No frame above 50 ms, at most 150 awake bodies | Same |
-| PT-7 | `panic`: shots in a full street (new) | Senses, choice, animation | – | Recorded | 16 ms |
+| PT-6 | `crash`: ten cars, props, people | Contacts, bodies, damage, sound | 17.6 ms, 277 draws, one frame of 50.2 ms, 90 awake bodies (machine 65 % busy) | No frame above 50 ms, at most 150 awake bodies | Same |
+| PT-7 | `panic`: shots in a full street | Senses, choice, animation | 16.4 ms, 201 draws (machine 65 % busy) | Recorded | 16 ms |
 | PT-8 | `street` with `--time=22:00 --weather=storm` | Rain, wet ground, lamps | Not measured in this audit | Recorded | 2 ms above PT-1 |
 | PT-9 | One hour of automatic play (new) | Memory, growing lists | – | – | Less than 50 MB of growth after ten minutes |
 | PT-10 | Start | Time until the player can move | 7.4 s on a quiet machine | Not above today | At most 0.5 s more |

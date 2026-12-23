@@ -44,6 +44,7 @@ import { setupSaves, type SaveHandle } from './save-setup';
 import { MenuHost } from '../menu-host';
 import { SaveService } from '../save-service';
 import { createCombatBench } from './combat-bench';
+import { createCrashBench } from './crash-bench';
 import { createPoliceBench } from './police-bench';
 import { createStreetBench } from './street-bench';
 import { addStyleSamples } from '../../ui/style-warm-up';
@@ -458,8 +459,9 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     });
     if (params.bench === 'combat') scheduler.addRender(createCombatBench(engine));
     if (params.bench === 'police') scheduler.addRender(createPoliceBench(engine));
-    if (params.bench === 'street')
-      scheduler.addRender(createStreetBench(engine, playerHandle, population.nav));
+    if (params.bench === 'street' || params.bench === 'panic')
+      scheduler.addRender(createStreetBench(engine, playerHandle, population.nav, params.bench === 'panic'));
+    if (params.bench === 'crash') scheduler.addRender(createCrashBench(engine, vehicleWorld, population.net));
   }
   if (params.bench === 'traffic') scheduler.addRender(createTrafficChaseCamera(camera, population.traffic));
   setupAudio(engine, audio, {
