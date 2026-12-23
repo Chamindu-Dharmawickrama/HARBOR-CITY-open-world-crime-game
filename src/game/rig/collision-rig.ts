@@ -12,6 +12,7 @@ import { ALL_VEHICLES } from '../../content/vehicles';
 import type { EventBus, GameEvents } from '../../core/events';
 import { Rng } from '../../core/rng';
 import { GROUPS_SEABED, GROUPS_STATIC_WORLD } from '../../physics/collision-groups';
+import { GROUND } from '../../physics/contacts';
 import type { Rapier } from '../../physics/rapier';
 import { RigidBodyRef } from '../../physics/rigid-body-sync';
 import { RenderObject } from '../../rendering/render-sync';
@@ -343,11 +344,12 @@ function buildGround(engine: Engine, ground: Ground, solids: readonly Solid[]): 
       const a = r * n + c;
       indices.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
     }
-  world.createCollider(
+  const mesh = world.createCollider(
     rapier.ColliderDesc.trimesh(new Float32Array(vertices), new Uint32Array(indices))
       .setCollisionGroups(GROUPS_STATIC_WORLD)
       .setFriction(0.9),
   );
+  physics.contacts.register(GROUND, mesh);
   if (ground.kind === 'quay') {
     // The quay wall, and the bed of the harbour.
     physics.createFixedBox({ halfExtents: [100, 6, 0.5], position: [0, -6, ground.edge - 0.5] });

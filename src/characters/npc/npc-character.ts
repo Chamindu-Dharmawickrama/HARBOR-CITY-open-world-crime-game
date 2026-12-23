@@ -13,6 +13,7 @@ import {
 } from '../../ecs/transform';
 import type { World } from '../../ecs/world';
 import { Group, interactionGroups } from '../../physics/collision-groups';
+import { Thing } from '../../physics/contacts';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import {
   Animator,
@@ -33,7 +34,7 @@ import {
   type MotorEnvironment,
 } from '../controller/character-motor';
 import type { SeatOverride } from '../player/player-systems';
-import { Ragdoll } from '../ragdoll/ragdoll';
+import { BODY_MASS, Ragdoll } from '../ragdoll/ragdoll';
 import type { CharacterAppearance } from '../rig/appearance';
 import { buildCharacter, buildNearDetail, disposeCharacter } from '../rig/character-mesh';
 import { CharacterView } from '../rig/character-view';
@@ -144,6 +145,8 @@ export class NpcCharacter {
   readonly view: CharacterView;
   readonly animator: Animator;
   readonly entity: Entity;
+  /** What physics knows it by (its capsule and, thrown, its limbs). */
+  private readonly thing: Thing;
   state: NpcState = 'idle';
   /** Seated in / being pulled out of a vehicle. */
   seat: SeatOverride | null = null;
@@ -225,6 +228,8 @@ export class NpcCharacter {
     this.entity = world.create();
     world.add(this.entity, Transform);
     teleport(world.soa(Transform), this.entity, x, y, z);
+    this.thing = new Thing('person', this.entity, 'flesh', BODY_MASS);
+    physics.contacts.register(this.thing, this.motor.collider);
   }
 
   /** Head turned toward someone (a glance), rad; 0 = looking ahead. */
@@ -397,7 +402,7 @@ export class NpcCharacter {
     this.vehicleId = -1;
     this.pendingKnock = null;
     this.motor.collider.setEnabled(false);
-    this.ragdoll = new Ragdoll(physics, this.view, this.appearance.body.height, vx, vy, vz);
+    this.ragdoll = new Ragdoll(physics, this.view, this.appearance.body.height, vx, vy, vz, this.thing);
     this.ragdoll.water = this.env;
     this.state = 'ragdoll';
     this.knockdowns++;

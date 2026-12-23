@@ -6,6 +6,7 @@ import { emptyControls, type VehicleControls } from './vehicle-controls';
 import {
   createTelemetry,
   createWaterContact,
+  FELT,
   type VehicleSim,
   type VehicleTelemetry,
   type WaterContact,
@@ -90,7 +91,7 @@ export class BoatSim implements VehicleSim {
       .setCollisionGroups(VEHICLE_GROUPS)
       .setFriction(0.3)
       .setActiveEvents(rapier.ActiveEvents.CONTACT_FORCE_EVENTS)
-      .setContactForceEventThreshold(def.mass * 6);
+      .setContactForceEventThreshold(def.mass * FELT);
     const m = def.mass;
     hull.setMassProperties(
       m,

@@ -127,24 +127,28 @@ describe('abilities of the physics engine that the game relies on', () => {
   it('PV-1: contact points and impulses explain the change of speed', () => {
     const rig = new CollisionRig(rapier, { solids: [{ at: [0, 2, 10], half: [10, 2, 1] }] });
     const car = rig.roll('meridian', { x: 0, z: 0 }, 14);
-    const { physics } = rig.engine;
+    const { world, contacts } = rig.engine.physics;
     const { body } = car.sim;
     let speed = 0;
     let impulse = 0;
     let change = 0;
     let points = 0;
     let normalZ = 0;
-    physics.onContactForce((h1, h2) => {
-      if (points > 0) return;
-      change = speed - body.linvel().z;
-      const [a, b] = [physics.world.getCollider(h1), physics.world.getCollider(h2)];
-      physics.world.contactPair(a, b, (manifold) => {
-        normalZ = manifold.normal().z;
-        points += manifold.numContacts();
-        for (let i = 0; i < manifold.numContacts(); i++) impulse += manifold.contactImpulse(i);
-      });
+    rig.run(1, () => {
+      const [touch] = contacts.touches;
+      if (touch && points === 0) {
+        change = speed - body.linvel().z;
+        world.contactPairsWith(body.collider(0), (other) =>
+          world.contactPair(body.collider(0), other, (manifold) => {
+            normalZ = manifold.normal().z;
+            points += manifold.numContacts();
+            for (let i = 0; i < manifold.numContacts(); i++) impulse += manifold.contactImpulse(i);
+          }),
+        );
+        expect(touch.impulse).toBeCloseTo(impulse, 0);
+      }
+      speed = body.linvel().z;
     });
-    rig.run(1, () => (speed = body.linvel().z));
     expect(points).toBeGreaterThanOrEqual(2);
     expect(Math.abs(normalZ)).toBeCloseTo(1, 2);
     expect(impulse / (body.mass() * change)).toBeGreaterThan(0.95);

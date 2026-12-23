@@ -9,7 +9,6 @@ import type { PlayerCharacter } from '../characters/player/player-character';
 import type { CharacterAppearance } from '../characters/rig/appearance';
 import { headingOf } from '../core/attitude';
 import type { EventBus, GameEvents } from '../core/events';
-import { FIXED_STEP_SECONDS } from '../core/loop';
 import { Group, GROUPS_STATIC_PROP, interactionGroups } from '../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
 import { createHeliMaterials, HeliFlight, HeliView, type HeliMaterials } from '../police/helicopter';
@@ -57,7 +56,7 @@ export const STAGE = {
   pickupRadius: 1.6,
   /**
    * Ramming a fleeing car: extra engine damage per hit (fraction of durability) once the hit changes its
-   * speed by this much in one step (m/s; between equal cars about 12 km/h faster than it), cooldown (s).
+   * speed by this much (m/s; between equal cars about 12 km/h faster than it), cooldown (s).
    */
   ramDamage: 0.06,
   ramSpeed: 1.5,
@@ -332,7 +331,7 @@ export class MissionStage implements MissionWorld {
         }
       }
     });
-    host.bus.on('vehicle:impact', ({ vehicle, force }) => this.rammed(vehicle, force));
+    host.bus.on('vehicle:impact', ({ vehicle, dv }) => this.rammed(vehicle, dv));
   }
 
   setPlaces(places: Iterable<MissionPlace>): void {
@@ -1653,7 +1652,7 @@ export class MissionStage implements MissionWorld {
   }
 
   /** Extra engine damage when the player's car rams a fleeing mission car. */
-  private rammed(vehicle: number, force: number): void {
+  private rammed(vehicle: number, dv: number): void {
     const a = this.byVehicle.get(vehicle);
     const v = a?.vehicle;
     if (
@@ -1661,7 +1660,7 @@ export class MissionStage implements MissionWorld {
       !v ||
       (a.order?.style !== 'flee' && a.hunt <= 0) ||
       a.ramCooldown > 0 ||
-      force * FIXED_STEP_SECONDS < STAGE.ramSpeed * v.def.mass ||
+      dv < STAGE.ramSpeed ||
       v.wrecked
     )
       return;

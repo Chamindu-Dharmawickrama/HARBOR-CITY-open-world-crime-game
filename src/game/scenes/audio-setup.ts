@@ -108,6 +108,9 @@ export function audioPanelModel(engine: Engine, audio: AudioEngine): AudioPanelM
   };
 }
 
+/** Change of speed at which a crash is heard at all, and what it takes from there to the loudest (m/s). */
+const CRASH_SOUND = { from: 0.37, range: 2 } as const;
+
 export interface AudioSceneDeps {
   readonly model: CityModel;
   readonly environment: EnvironmentHandle;
@@ -415,8 +418,8 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
   bus.on('vehicle:impact', (e) => {
     const v = vehicleById(vehicles, e.vehicle);
     if (!v) return;
-    const accel = e.force / v.def.mass;
-    const intensity = Math.min(1, Math.max(0, (accel - 22) / 120));
+    if (e.dv < CRASH_SOUND.from) return;
+    const intensity = Math.min(1, (e.dv - CRASH_SOUND.from) / CRASH_SOUND.range);
     const last = lastCrash.get(v.id) ?? -1;
     if (clock.time - last < 0.25) return;
     lastCrash.set(v.id, clock.time);

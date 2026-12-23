@@ -2,6 +2,9 @@ import type { RigidBody } from '@dimforge/rapier3d-compat';
 import type { VehicleDef } from '../vehicle-def';
 import type { VehicleControls } from './vehicle-controls';
 
+/** A push that would speed the vehicle up by this much (m/s²) counts as a contact: also scraping along a wall. */
+export const FELT = 0.5;
+
 /** Live readout for HUD/telemetry/audio. */
 export interface VehicleTelemetry {
   speed: number;

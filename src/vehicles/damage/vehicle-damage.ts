@@ -4,6 +4,7 @@ import type { EventBus, GameEvents } from '../../core/events';
 import type { Rng } from '../../core/rng';
 import type { FixedSystem, RenderContext, RenderSystem } from '../../ecs/scheduler';
 import { Group, interactionGroups } from '../../physics/collision-groups';
+import { Thing, type Side, type Touch } from '../../physics/contacts';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import { PARTICLES, type ParticleSystem } from '../../rendering/particles/particle-system';
 import type { VehicleModel } from '../body/vehicle-mesh';
@@ -82,8 +83,6 @@ function rigidBones(model: VehicleModel): Uint8Array {
  * explosion with a radial impulse, chain reactions and a burnt-out wreck.
  */
 export class VehicleDamage {
-  private readonly pending: { vehicle: VehicleInstance; other: number; collider: number; accel: number }[] =
-    [];
   private readonly dents = new Map<VehicleInstance, Dents>();
   /** Per vehicle: strongest hit (m/s²) of the current crash, and seconds left in its window. */
   private readonly crashes = new Map<VehicleInstance, { peak: number; left: number }>();
@@ -111,12 +110,6 @@ export class VehicleDamage {
   ) {
     this.wheelGeometry = new THREE.CylinderGeometry(1, 1, 1, 14).rotateZ(Math.PI / 2);
     scene.add(this.flash);
-    physics.onContactForce((h1, h2, magnitude) => {
-      const a = vehicles.byCollider(h1);
-      const b = vehicles.byCollider(h2);
-      if (a) this.pending.push({ vehicle: a, other: h2, collider: h1, accel: magnitude / a.def.mass });
-      if (b) this.pending.push({ vehicle: b, other: h1, collider: h2, accel: magnitude / b.def.mass });
-    });
     vehicles.listeners.removed.push((v) => {
       this.dents.delete(v);
       this.crashes.delete(v);
@@ -132,8 +125,10 @@ export class VehicleDamage {
           crash.left -= ctx.dt;
           if (crash.left <= 0) this.crashes.delete(v);
         }
-        for (const hit of this.pending) this.applyImpact(hit.vehicle, hit.collider, hit.other, hit.accel);
-        this.pending.length = 0;
+        for (const touch of this.physics.contacts.touches) {
+          this.feel(touch, touch.a, touch.b, -1, ctx.dt);
+          this.feel(touch, touch.b, touch.a, 1, ctx.dt);
+        }
         const list = this.vehicles.vehicles;
         for (let i = 0; i < list.length; i++) this.stepEngine(list[i], ctx.dt);
         for (let i = this.looseWheels.length - 1; i >= 0; i--) {
@@ -370,31 +365,43 @@ export class VehicleDamage {
     } else if (v.fireTime > 9) v.onFire = false;
   }
 
-  private applyImpact(v: VehicleInstance, colliderHandle: number, otherHandle: number, accel: number): void {
-    if (accel < DAMAGE.minAccel || v.spawnGrace > 0) return;
-    const excess = accel - DAMAGE.minAccel;
-    const t = v.sim.body.translation();
-    // Contact point from the contact manifold (falls back to the vehicle's front).
-    const world = this.physics.world;
-    const self = world.getCollider(colliderHandle);
-    const other = world.getCollider(otherHandle);
-    point.set(t.x, t.y + v.def.height * 0.4, t.z);
-    if (self && other) {
-      world.contactPair(self, other, (manifold) => {
-        if (manifold.numSolverContacts() > 0) {
-          const p = manifold.solverContactPoint(0);
-          if (p) point.set(p.x, p.y, p.z);
-        }
+  /** One side of a touch, if it is a vehicle: tells the game about crashes and scrapes, and does the damage. */
+  private feel(touch: Touch, self: Side, other: Side, push: 1 | -1, dt: number): void {
+    if (self.thing.kind !== 'vehicle') return;
+    const { impact, scrape } = touch;
+    if (!impact && scrape !== 'starts' && scrape !== 'ended') return;
+    const v = this.vehicles.byId(self.thing.id);
+    if (!v || v.spawnGrace > 0) return;
+    const { kind, id, material } = other.thing;
+    const { x, y, z } = touch;
+    const met = { vehicle: v.id, other: kind, otherId: id, material, x, y, z };
+    if (impact) {
+      this.bus.emit('vehicle:impact', {
+        ...met,
+        speed: touch.speed,
+        slide: touch.slide,
+        dv: self.dv,
+        nx: touch.nx * push,
+        ny: touch.ny * push,
+        nz: touch.nz * push,
       });
+      point.set(x, y, z);
+      this.applyImpact(v, self.dv / dt);
     }
-    this.bus.emit('vehicle:impact', {
-      vehicle: v.id,
-      force: accel * v.def.mass,
-      x: point.x,
-      y: point.y,
-      z: point.z,
-    });
-    // One crash spans several contact steps: only a harder hit than its peak adds damage.
+    if (scrape === 'starts' || scrape === 'ended')
+      this.bus.emit('vehicle:scrape', {
+        ...met,
+        on: scrape === 'starts',
+        speed: touch.slide,
+        seconds: touch.scrapeSeconds,
+      });
+  }
+
+  /** Damage of a hit at `point`. */
+  private applyImpact(v: VehicleInstance, accel: number): void {
+    if (accel < DAMAGE.minAccel) return;
+    const excess = accel - DAMAGE.minAccel;
+    // A crash into several things at once: only a harder hit than its peak adds damage.
     const crash = this.crashes.get(v);
     const previous = crash ? crash.peak - DAMAGE.minAccel : 0;
     if (crash) {
@@ -508,13 +515,14 @@ export class VehicleDamage {
         .setAngvel({ x: this.rng.range(-8, 8), y: 0, z: 0 }),
     );
     // Cylinder axis along local X like the wheel.
-    world.createCollider(
+    const collider = world.createCollider(
       rapier.ColliderDesc.cylinder(v.def.wheelWidth / 2, v.def.wheelRadius)
         .setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 })
         .setDensity(120)
         .setCollisionGroups(DEBRIS_GROUPS),
       body,
     );
+    this.physics.contacts.register(new Thing('debris', -1, 'rubber', body.mass()), collider);
     const mesh = new THREE.Mesh(this.wheelGeometry, this.wheelMaterial);
     mesh.scale.set(v.def.wheelWidth, v.def.wheelRadius, v.def.wheelRadius);
     mesh.castShadow = true;

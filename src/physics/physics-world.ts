@@ -9,6 +9,7 @@ import type {
 } from '@dimforge/rapier3d-compat';
 import { FIXED_STEP_SECONDS } from '../core/loop';
 import { GROUPS_DYNAMIC_PROP, GROUPS_STATIC_WORLD } from './collision-groups';
+import { Contacts } from './contacts';
 import type { Rapier } from './rapier';
 
 export interface RayHit {
@@ -27,9 +28,6 @@ export function createRayHit(): RayHit {
   return { hit: false, distance: 0, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, collider: null };
 }
 
-/** Contact-force event: collider handles and total force magnitude (N). */
-export type ContactForceListener = (collider1: number, collider2: number, magnitude: number) => void;
-
 export interface BoxBodyOptions {
   halfExtents: readonly [number, number, number];
   position: readonly [number, number, number];
@@ -45,6 +43,8 @@ export interface BoxBodyOptions {
 /** Thin wrapper around a Rapier world: fixed timestep, body helpers, allocation-free ray casts. */
 export class PhysicsWorld {
   readonly world: RapierWorld;
+  /** What touched what in the last step (colliders with CONTACT_FORCE_EVENTS, above their threshold). */
+  readonly contacts: Contacts;
   private readonly ray: Ray;
   private readonly events: EventQueue;
   private readonly balls = new Map<number, Ball>();
@@ -61,37 +61,19 @@ export class PhysicsWorld {
     this.world.timestep = stepSeconds;
     this.ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     this.events = new rapier.EventQueue(true);
+    this.contacts = new Contacts(this.world, stepSeconds);
   }
-
-  private readonly contactListeners: ContactForceListener[] = [];
 
   /** Fixed steps taken so far (lets a body's controller tell consecutive steps apart). */
   stepCount = 0;
 
-  /** Advances one fixed step and dispatches its contact-force events to every listener. */
+  /** Advances one fixed step and works out what touched what (`contacts`). */
   step(): void {
     this.stepCount++;
     this.events.clear();
+    this.contacts.beforeStep();
     this.world.step(this.events);
-    if (this.contactListeners.length === 0) return;
-    this.events.drainContactForceEvents((event) => {
-      const h1 = event.collider1();
-      const h2 = event.collider2();
-      const magnitude = event.totalForceMagnitude();
-      for (const listener of this.contactListeners) listener(h1, h2, magnitude);
-    });
-  }
-
-  /**
-   * Subscribes to contact-force events (only colliders created with CONTACT_FORCE_EVENTS and a
-   * force threshold produce them). Listeners run right after each step; returns an unsubscribe.
-   */
-  onContactForce(listener: ContactForceListener): () => void {
-    this.contactListeners.push(listener);
-    return () => {
-      const i = this.contactListeners.indexOf(listener);
-      if (i >= 0) this.contactListeners.splice(i, 1);
-    };
+    this.contacts.afterStep(this.events);
   }
 
   get bodyCount(): number {
@@ -153,10 +135,12 @@ export class PhysicsWorld {
   }
 
   removeBody(body: RigidBody): void {
+    this.contacts.forgetBody(body);
     this.world.removeRigidBody(body);
   }
 
   removeCollider(collider: Collider): void {
+    this.contacts.forget(collider);
     this.world.removeCollider(collider, false);
   }
 

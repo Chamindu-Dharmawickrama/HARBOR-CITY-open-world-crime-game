@@ -102,7 +102,8 @@ export interface TrafficCounters {
 
 const GROUND = interactionGroups(0xffff, Group.WORLD);
 const BLOCKERS = interactionGroups(0xffff, Group.VEHICLE | Group.CHARACTER | Group.RAGDOLL);
-const KNOCK_ACCEL = 30;
+/** A hit that changes a car's speed by this much shakes its driver (m/s). */
+const KNOCK = 0.5;
 
 /**
  * City traffic: keeps a density-driven number of AI cars around the camera, driven by the
@@ -154,7 +155,7 @@ export class TrafficManager {
       const e = this.byVehicle.get(v);
       if (e) this.forget(e);
     });
-    deps.bus.on('vehicle:impact', ({ vehicle, force }) => this.onImpact(vehicle, force));
+    deps.bus.on('vehicle:impact', ({ vehicle, dv }) => this.onImpact(vehicle, dv));
     deps.bus.on('combat:shot', ({ x, z }) => this.onShot(x, z));
     deps.bus.on('vehicle:exploded', ({ x, z }) => this.onShot(x, z));
   }
@@ -595,15 +596,14 @@ export class TrafficManager {
 
   // ---- reactions ------------------------------------------------------------------------------
 
-  private onImpact(vehicleId: number, force: number): void {
+  private onImpact(vehicleId: number, dv: number): void {
     for (const e of this.entries) {
       if (e.vehicle.id !== vehicleId) continue;
-      const accel = force / e.vehicle.def.mass;
-      if (accel < KNOCK_ACCEL) return;
+      if (dv < KNOCK) return;
       const v = e.vehicle;
       // Badly hurt or burning: the driver bails out. Otherwise stop for a moment, hazards on.
       if (v.onFire || v.engineHealth < v.def.durability * 0.35) this.release(e, true);
-      else e.shaken = Math.max(e.shaken, 2.5 + Math.min(3, accel / 40));
+      else e.shaken = Math.max(e.shaken, 2.5 + Math.min(3, dv * 1.5));
       return;
     }
   }

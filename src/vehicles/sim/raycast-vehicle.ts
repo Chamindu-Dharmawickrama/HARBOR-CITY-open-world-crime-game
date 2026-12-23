@@ -23,6 +23,7 @@ import { emptyControls, type VehicleControls } from './vehicle-controls';
 import {
   createTelemetry,
   createWaterContact,
+  FELT,
   type VehicleSim,
   type VehicleTelemetry,
   type WaterContact,
@@ -290,7 +291,7 @@ export class RaycastVehicle implements VehicleSim {
       .setFriction(0.45)
       .setRestitution(0.05)
       .setActiveEvents(rapier.ActiveEvents.CONTACT_FORCE_EVENTS)
-      .setContactForceEventThreshold(d.mass * 6);
+      .setContactForceEventThreshold(d.mass * FELT);
     // Inertia of a solid box, slightly reduced (mass is concentrated low and central).
     const ix = (d.mass / 12) * (d.height * d.height + d.length * d.length) * 0.8;
     const iy = yawInertiaOf(d);

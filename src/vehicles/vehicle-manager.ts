@@ -6,6 +6,7 @@ import type { Entity } from '../ecs/entity';
 import type { FixedSystem, RenderContext, RenderSystem } from '../ecs/scheduler';
 import { interpolatePose, teleport, Transform, type PoseOut, type TransformStore } from '../ecs/transform';
 import type { World } from '../ecs/world';
+import { Thing } from '../physics/contacts';
 import type { PhysicsWorld } from '../physics/physics-world';
 import { RigidBodyRef } from '../physics/rigid-body-sync';
 import { buildVehicleModel } from './body/vehicle-mesh';
@@ -95,6 +96,7 @@ export class VehicleManager {
   readonly vehicles: VehicleInstance[] = [];
   private readonly byBodyHandle = new Map<number, VehicleInstance>();
   private readonly byColliderHandle = new Map<number, VehicleInstance>();
+  private readonly byIdentity = new Map<number, VehicleInstance>();
   private readonly transforms: TransformStore;
   private nextId = 1;
   private barPhase = 0;
@@ -180,8 +182,13 @@ export class VehicleManager {
     };
     this.vehicles.push(instance);
     this.byBodyHandle.set(sim.body.handle, instance);
-    for (let i = 0; i < sim.body.numColliders(); i++)
-      this.byColliderHandle.set(sim.body.collider(i).handle, instance);
+    this.byIdentity.set(instance.id, instance);
+    const thing = new Thing('vehicle', instance.id, 'metal', def.mass);
+    for (let i = 0; i < sim.body.numColliders(); i++) {
+      const collider = sim.body.collider(i);
+      this.byColliderHandle.set(collider.handle, instance);
+      this.physics.contacts.register(thing, collider, i === 0 ? 'body' : 'cabin');
+    }
     view.setTransform(x, y, z, 0, Math.sin(half), 0, Math.cos(half));
     for (const listener of this.listeners.spawned) listener(instance);
     return instance;
@@ -192,6 +199,7 @@ export class VehicleManager {
     if (i < 0) return;
     this.vehicles.splice(i, 1);
     this.byBodyHandle.delete(v.sim.body.handle);
+    this.byIdentity.delete(v.id);
     for (let c = 0; c < v.sim.body.numColliders(); c++)
       this.byColliderHandle.delete(v.sim.body.collider(c).handle);
     for (const listener of this.listeners.removed) listener(v);
@@ -220,6 +228,10 @@ export class VehicleManager {
 
   byCollider(handle: number): VehicleInstance | undefined {
     return this.byColliderHandle.get(handle);
+  }
+
+  byId(id: number): VehicleInstance | undefined {
+    return this.byIdentity.get(id);
   }
 
   byBody(handle: number): VehicleInstance | undefined {

@@ -1,6 +1,7 @@
 import type { Collider } from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
 import { GROUPS_STATIC_WORLD } from '../../physics/collision-groups';
+import { GROUND } from '../../physics/contacts';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import type { ChunkContents, ChunkIndex, ChunkKey } from '../mesh/chunk-index';
 import type { ChunkPiece, ColliderData, PieceResult } from '../mesh/world-mesh-factory';
@@ -73,7 +74,9 @@ export function createChunkColliders(physics: PhysicsWorld, data: ColliderData):
     const desc = rapier.ColliderDesc.trimesh(data.groundVertices, data.groundIndices)
       .setCollisionGroups(GROUPS_STATIC_WORLD)
       .setFriction(0.9);
-    colliders.push(world.createCollider(desc));
+    const ground = world.createCollider(desc);
+    physics.contacts.register(GROUND, ground);
+    colliders.push(ground);
   }
   for (const hull of data.hulls) {
     const desc = rapier.ColliderDesc.convexHull(hull);

@@ -280,7 +280,7 @@ section 4.
 
 | Test | Set-up | Passes when | Today | Level | Task |
 |---|---|---|---|---|---|
-| **REG-K01** | Sedan against a wall, frontal and at 20°; ten cars in a pile-up | One impact per pair of bodies; normal within 10°, speed within 5 %; a scrape as long as the contact | 1 to 11 events, no direction | Rig | P1-02, P5-08 |
+| **REG-K01** | Every road vehicle against a wall, a sedan also at 70° to 20°; ten cars in a pile-up; the resolver alone (`src/physics/contacts.int.test.ts`) | One impact per pair of bodies; normal within 10°, speed within 5 %; a scrape as long as the contact | 1 to 11 events, no direction | Rig | P1-02, P5-08 |
 | **REG-K02** | Sedan at 50 and 80 km/h into bin, bench, lamp, traffic light, hydrant | At most 12 % of the speed lost (bin 10 %), engine above 90 %; the prop flies off; passing at 0.3 m knocks nothing over; trees and bollards still stop the car | Standstill in one step | Rig, Browser | P1-07 |
 | **REG-K03** | 24 people, a car across the sidewalk, 60 s; a car at 11 km/h into a person; the player on a car roof | Car moves less than 5 cm, no damage; the person is pushed aside; the player stands and is blocked by the side of the car | Up to 10 m, engine destroyed in 4 of 6 runs | Rig, Browser | P1-03, P2-03 |
 | **REG-K04** | 200 falls: slopes of 5 and 10 %, on cars, beside walls, on roofs; NPC and player | Nobody ends more than 5 cm below the ground or inside something | 0.51 and 0.94 m too deep; 30 of 40 inside the car | Rig, Browser | P1-05 |

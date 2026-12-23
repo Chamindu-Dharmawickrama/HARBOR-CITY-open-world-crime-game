@@ -98,7 +98,7 @@ frame time (14).
 - *Result:* `src/game/rig`, described in section 5 of the test plan. 70 tests in Vitest and one in the browser show
   the findings of this phase; the rig needs about half a minute.
 
-**P1-02 · Impact pipeline** · K-01 · Complexity High · Priority **Critical** · after P1-01
+**P1-02 · Impact pipeline** · K-01 · Complexity High · Priority **Critical** · after P1-01 · **done**
 
 - `PhysicsWorld.step()` passes on collider pair, force direction and contact points.
 - A registry tells for every collider: kind, ID, material, part, and who set it in motion.
@@ -107,6 +107,11 @@ frame time (14).
 - `vehicle:impact` stays as an event derived from it.
 - *Done when* one crash gives one impact per pair of bodies, the normal is right within 10° and the speed within 5 %, and
   the pile-up scenario needs less than 0.2 ms for it.
+- *Result:* `src/physics/contacts.ts`. After each step the systems read `PhysicsWorld.contacts.touches`: who met whom,
+  where, how fast, how hard, and whether they scrape. `vehicle:impact` comes once per crash and vehicle and carries
+  direction, speed, change of speed and the other body; `vehicle:scrape` tells begin and end. Every road vehicle passes at
+  50 km/h, a sedan also at 70°, 45° and 30°. Ten cars in a pile-up cost 0.03 ms on average and 0.1 ms in the 95th
+  percentile. Listeners use the change of speed instead of a force; the amount of damage is unchanged until P1-08.
 
 **P1-03 · People cannot push vehicles** · K-03 · Complexity Medium · Priority **Critical** · after P1-01
 

@@ -32,7 +32,7 @@ finding is fixed; its text below still describes the state at the audit.
 
 | ID | Finding | Severity | Status | Task |
 |---|---|---|---|---|
-| K-01 | A contact reaches the game as two handles and one number | **Critical** | code, test | P1-02, P5-08 |
+| K-01 | A contact reaches the game as two handles and one number | **Critical** | code, test | P1-02, done; P5-08 |
 | K-02 | A litter bin stops a car dead | **Critical** | test, play | P1-07 |
 | K-03 | People on foot stop, push and wreck cars | **Critical** | test, play | P1-03, P2-03 |
 | K-04 | People get up under the road or inside a car | High | test, play | P1-05 |
@@ -176,6 +176,11 @@ tangent impulses read zero although friction acts, so the slide speed has to com
 
 **Risk.** Every damage number changes its meaning, so the change must land together with the calibration in V-02. Keep
 `vehicle:impact` as a derived event until the last listener has moved.
+
+**Added in P1-02.** The first step of a crash carries 95 % or more of the change of speed, so the impact can be reported
+at first contact. Against triangle meshes (the ground, bridges) Rapier solves joined manifolds: their points come
+without impulses, and only the force event knows the force. The resolver therefore takes the force from the event and
+the points from the manifolds.
 
 ### K-02 · A litter bin stops a car dead
 

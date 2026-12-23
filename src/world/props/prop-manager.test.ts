@@ -6,7 +6,7 @@ import type { PropSpec } from '../gen/types';
 import { buildPropLibrary } from './prop-library';
 import { PropManager } from './prop-manager';
 
-const physics = { onContactForce: () => () => undefined } as unknown as PhysicsWorld;
+const physics = {} as PhysicsWorld;
 
 function manager(props: PropSpec[]): PropManager {
   return new PropManager(

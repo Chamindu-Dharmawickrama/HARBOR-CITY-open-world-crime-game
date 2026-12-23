@@ -146,7 +146,7 @@ describe('REG-K07: the vehicle feels a person', () => {
   knownBug('a motorbike at 50 km/h is hit hard enough to throw its rider', () => {
     const { hit } = lost('sprint', { kind: 'person' });
     given(hit.struck?.fell === true, 'the person is hit');
-    const force = Math.max(0, ...hit.eventsOf('vehicle:impact').map((e) => e.data.force));
-    expect(force).toBeGreaterThan(vehicleModel('sprint').mass * DRIVE.bikeThrowForce);
+    const dv = Math.max(0, ...hit.eventsOf('vehicle:impact').map((e) => e.data.dv));
+    expect(dv).toBeGreaterThan(DRIVE.bikeThrow);
   });
 });

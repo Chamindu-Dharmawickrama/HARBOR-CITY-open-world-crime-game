@@ -27,12 +27,12 @@ function wall(kmh: number, model = 'meridian'): CrashReport {
 }
 
 describe('REG-K01: one impact per crash, with direction', () => {
-  knownBug('a frontal crash into a wall is one impact at any speed', () => {
+  it('a frontal crash into a wall is one impact at any speed', () => {
     for (const kmh of [20, 50, 80, 120])
       expect(wall(kmh).eventsOf('vehicle:impact'), `${kmh} km/h`).toHaveLength(1);
   });
 
-  knownBug('the impact tells the direction and the speed of approach', () => {
+  it('the impact tells the direction and the speed of approach', () => {
     const r = wall(50);
     // The wall pushes back toward −Z.
     expect(r.eventsOf('vehicle:impact')[0].data).toMatchObject({
@@ -42,14 +42,35 @@ describe('REG-K01: one impact per crash, with direction', () => {
     });
   });
 
-  knownBug('sliding along a wall at 20° is one impact and a scrape as long as the contact', () => {
+  it('for every road vehicle and angle: one impact, its normal within 10° and its speed within 5 %', () => {
+    const angled = [70, 45, 30].map((angle) => ({ id: 'meridian', angle }));
+    for (const { id, angle } of [...ROAD.map(({ id }) => ({ id, angle: 90 })), ...angled]) {
+      const r = crash(rapier, { model: id, speed: 50 * KMH, into: { kind: 'wall', angle } });
+      const what = `${id} at ${angle}°`;
+      const impacts = r.eventsOf('vehicle:impact');
+      expect(impacts, what).toHaveLength(1);
+      const { nx, ny, nz, speed, dv } = impacts[0].data;
+      const face = (angle * Math.PI) / 180;
+      const along = Math.abs(nx * Math.cos(face)) + Math.abs(nz * Math.sin(face));
+      expect(Math.acos(Math.min(1, along)) * (180 / Math.PI), what).toBeLessThan(10);
+      expect(Math.abs(ny), what).toBeLessThan(0.1);
+      const approach = r.before.speed * Math.sin(face);
+      expect(Math.abs(speed / approach - 1), what).toBeLessThan(0.05);
+      // Head-on into a wall the vehicle loses what it had.
+      if (angle === 90) expect(Math.abs(dv / approach - 1), what).toBeLessThan(0.15);
+    }
+  });
+
+  it('sliding along a wall at 20° is one impact and a scrape as long as the contact', () => {
     const r = crash(rapier, { speed: 50 * KMH, into: { kind: 'wall', angle: 20 }, seconds: 2 });
     given(r.felt, 'the car touches the wall');
     expect(r.eventsOf('vehicle:impact')).toHaveLength(1);
-    expect(r.events.map((e) => e.type)).toContain('vehicle:scrape');
+    const scrapes = r.eventsOf('vehicle:scrape');
+    expect(scrapes.map((s) => s.data.on)).toEqual([true, false]);
+    expect(scrapes[1].data.seconds).toBeGreaterThan(0.3);
   });
 
-  knownBug('in a pile-up of ten cars no car reports the same neighbour twice', () => {
+  it('in a pile-up of ten cars no car reports the same neighbour twice', () => {
     const rig = new CollisionRig(rapier);
     const { length } = vehicleModel('meridian');
     const cars = Array.from({ length: 10 }, (_, i) =>
@@ -60,10 +81,10 @@ describe('REG-K01: one impact per crash, with direction', () => {
     rig.run(4);
     const impacts = rig.eventsOf('vehicle:impact');
     given(stateOf(cars[5]).position.z > 4 * (length + 0.6) + 0.1, 'the push reaches the sixth car');
-    for (const car of cars) {
-      const own = impacts.filter((e) => e.data.vehicle === car.id).length;
-      expect(own, `impacts of car ${cars.indexOf(car) + 1}`).toBeLessThanOrEqual(2);
-    }
+    cars.forEach((car, i) => {
+      const met = impacts.filter((e) => e.data.vehicle === car.id).map((e) => e.data.otherId);
+      expect(met, `neighbours of car ${i + 1}`).toEqual([...new Set(met)]);
+    });
   });
 });
 

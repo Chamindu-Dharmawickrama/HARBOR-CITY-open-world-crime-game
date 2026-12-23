@@ -2,9 +2,10 @@ import type { EventBus, GameEvents } from '../../core/events';
 import type { InputSystem } from '../../core/input/input-system';
 import { wrapAngle } from '../../core/math';
 import { Group, interactionGroups } from '../../physics/collision-groups';
+import { Thing } from '../../physics/contacts';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import { Pose } from '../anim/pose';
-import { Ragdoll } from '../ragdoll/ragdoll';
+import { BODY_MASS, Ragdoll } from '../ragdoll/ragdoll';
 import type { CharacterView } from '../rig/character-view';
 import { PLAYER_COVER, PlayerCover, type CoverSpot } from './player-cover';
 import {
@@ -158,7 +159,7 @@ export class PlayerCharacter {
   private readonly coverProbe: PlayerCover;
   private readonly coverSpot: CoverSpot = { x: 0, y: 0, z: 0, nx: 0, nz: 1, low: true };
   private downTimer = 0;
-  private visual: { view: CharacterView; height: number } | null = null;
+  private visual: { view: CharacterView; height: number; thing: Thing } | null = null;
   private readonly pelvisTmp = { x: 0, y: 0, z: 0 };
   private placement: Placement | null = null;
   private lastLandings = 0;
@@ -201,8 +202,10 @@ export class PlayerCharacter {
   }
 
   /** Connects the visible body (ragdolls are built from its current pose). */
-  attachBody(view: CharacterView, height: number): void {
-    this.visual = { view, height };
+  attachBody(view: CharacterView, height: number, entity: number): void {
+    const thing = new Thing('person', entity, 'flesh', BODY_MASS);
+    this.visual = { view, height, thing };
+    this.physics.contacts.register(thing, this.motor.collider);
   }
 
   /**
@@ -525,7 +528,7 @@ export class PlayerCharacter {
     const visual = this.visual;
     if (!visual || this.seated || this.motor.mode === 'swim') return false;
     this.ragdollGroundY = this.motor.position.y;
-    this.ragdoll = new Ragdoll(this.physics, visual.view, visual.height, vx, vy, vz);
+    this.ragdoll = new Ragdoll(this.physics, visual.view, visual.height, vx, vy, vz, visual.thing);
     this.ragdoll.water = this.env;
     this.downState = 'ragdoll';
     this.knockdowns++;

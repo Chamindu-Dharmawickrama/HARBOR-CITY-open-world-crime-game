@@ -1,6 +1,7 @@
 import type { ImpulseJoint, RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { Group, interactionGroups } from '../../physics/collision-groups';
+import type { Thing } from '../../physics/contacts';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import type { Pose } from '../anim/pose';
 import type { CharacterView } from '../rig/character-view';
@@ -42,6 +43,9 @@ interface PartSpec {
   centre: readonly [number, number, number];
   mass: number;
 }
+
+/** What a person weighs where they meet a vehicle (kg). The parts below are lighter, for calmer joints. */
+export const BODY_MASS = 75;
 
 /**
  * The 11 parts. Spine + chest form the torso (chest frozen at rest), neck + head the head, and
@@ -212,6 +216,8 @@ export class Ragdoll {
     vx: number,
     vy: number,
     vz: number,
+    /** Whose body it is. */
+    who?: Thing,
   ) {
     const { rapier, world } = physics;
     this.scale = height / 1.8;
@@ -254,7 +260,8 @@ export class Ragdoll {
         .setFriction(0.7)
         .setRestitution(0.05)
         .setCollisionGroups(RAGDOLL_GROUPS);
-      world.createCollider(desc, body);
+      const collider = world.createCollider(desc, body);
+      if (who) physics.contacts.register(who, collider, part.bone);
       this.bodies.push(body);
     }
     // Joints: anchors are offsets from the parent part's bone through any frozen bones (as posed).

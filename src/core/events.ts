@@ -24,7 +24,39 @@ export interface GameEvents {
   'vehicle:exited': { vehicle: number; bailed: boolean };
   'vehicle:windowSmashed': { vehicle: number; x: number; y: number; z: number };
   'vehicle:hotwired': { vehicle: number };
-  'vehicle:impact': { vehicle: number; force: number; x: number; y: number; z: number };
+  /** A vehicle ran into something, or was run into: once per crash and vehicle, when the two meet. */
+  'vehicle:impact': {
+    vehicle: number;
+    /** What it met: kind (physics/contacts `ThingKind`), id (vehicle, entity of a person, prop, else −1), material. */
+    other: string;
+    otherId: number;
+    material: string;
+    /** How fast they came together, and how fast they slide past each other (m/s). */
+    speed: number;
+    slide: number;
+    /** Change of this vehicle's own speed (m/s). */
+    dv: number;
+    x: number;
+    y: number;
+    z: number;
+    /** The way it is pushed. */
+    nx: number;
+    ny: number;
+    nz: number;
+  };
+  /** A vehicle starts or stops scraping along something (`speed` m/s; `seconds` so far). */
+  'vehicle:scrape': {
+    vehicle: number;
+    other: string;
+    otherId: number;
+    material: string;
+    on: boolean;
+    speed: number;
+    seconds: number;
+    x: number;
+    y: number;
+    z: number;
+  };
   'vehicle:damaged': { vehicle: number; engineHealth: number; amount: number };
   'vehicle:onFire': { vehicle: number };
   'vehicle:exploded': { vehicle: number; x: number; y: number; z: number };

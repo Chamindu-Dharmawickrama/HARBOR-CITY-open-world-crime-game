@@ -5,6 +5,7 @@ import type { FixedSystem } from '../../ecs/scheduler';
 import { teleport, Transform } from '../../ecs/transform';
 import type { World } from '../../ecs/world';
 import { GROUPS_DYNAMIC_PROP, GROUPS_STATIC_PROP } from '../../physics/collision-groups';
+import { Thing } from '../../physics/contacts';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import { RigidBodyRef } from '../../physics/rigid-body-sync';
 import { RenderObject } from '../../rendering/render-sync';
@@ -50,7 +51,8 @@ export class PropManager {
   private readonly debrisMaterial: THREE.Material;
   private readonly knocked: Uint8Array;
   private readonly colliders = new Map<number, Collider>();
-  private readonly propByHandle = new Map<number, number>();
+  /** What physics knows the props by: the same thing standing and knocked loose. */
+  private readonly things = new Map<number, Thing>();
   private readonly debris: Debris[] = [];
   private readonly matrix = new THREE.Matrix4();
   private readonly quat = new THREE.Quaternion();
@@ -60,7 +62,6 @@ export class PropManager {
   private readonly color = new THREE.Color();
   private visibleCount = 0;
   private simTime = 0;
-  private readonly pendingKnocks: number[] = [];
 
   constructor(
     private readonly props: readonly PropSpec[],
@@ -76,13 +77,6 @@ export class PropManager {
       vertices += g.getAttribute('position').count;
       indices += g.index?.count ?? 0;
     }
-    // Hard hits on knockable props are queued here and processed by the propKnock system.
-    physics.onContactForce((h1, h2, magnitude) => {
-      const id = this.propByHandle.get(h1) ?? this.propByHandle.get(h2);
-      if (id === undefined) return;
-      const spec = PROP_PHYSICS[this.props[id].type];
-      if (spec && magnitude >= spec.knockForce) this.pendingKnocks.push(id);
-    });
     this.debrisMaterial = material.clone();
     this.debrisMaterial.name = `${material.name}:debris`;
     this.debrisMaterial.onBeforeCompile = (shader, renderer) => material.onBeforeCompile(shader, renderer);
@@ -213,7 +207,9 @@ export class PropManager {
       }
       const collider = this.physics.world.createCollider(desc);
       this.colliders.set(id, collider);
-      this.propByHandle.set(collider.handle, id);
+      let thing = this.things.get(id);
+      if (!thing) this.things.set(id, (thing = new Thing('prop', id, spec.material, Infinity)));
+      this.physics.contacts.register(thing, collider);
     }
   }
 
@@ -221,7 +217,6 @@ export class PropManager {
     for (const id of propIds) {
       const collider = this.colliders.get(id);
       if (!collider) continue;
-      this.propByHandle.delete(collider.handle);
       this.physics.removeCollider(collider);
       this.colliders.delete(id);
     }
@@ -251,7 +246,7 @@ export class PropManager {
         .setCcdEnabled(true),
     );
     const volume = 8 * spec.half[0] * spec.half[1] * spec.half[2];
-    this.physics.world.createCollider(
+    const collider = this.physics.world.createCollider(
       this.physics.rapier.ColliderDesc.cuboid(spec.half[0], spec.half[1], spec.half[2])
         .setTranslation(0, spec.centerY, 0)
         .setDensity(spec.mass / Math.max(1e-3, volume))
@@ -259,6 +254,9 @@ export class PropManager {
         .setCollisionGroups(GROUPS_DYNAMIC_PROP),
       body,
     );
+    const thing = this.things.get(id) ?? new Thing('prop', id, spec.material, spec.mass);
+    thing.mass = spec.mass;
+    this.physics.contacts.register(thing, collider);
     const mesh = new THREE.Mesh(geometry, this.debrisMaterial);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -282,19 +280,28 @@ export class PropManager {
     return true;
   }
 
-  /** Drains contact forces after the physics step and knocks props that were hit hard enough. */
+  /** After the physics step: props that were hit hard enough come loose. */
   createSystem(): FixedSystem {
     return {
       name: 'propKnock',
       phase: 'postPhysics',
       fixedUpdate: (ctx): void => {
         this.simTime = ctx.time;
-        while (this.pendingKnocks.length > 0) this.knock(this.pendingKnocks.pop() as number);
+        for (const touch of this.physics.contacts.touches) {
+          if (!touch.now) continue;
+          this.feel(touch.a.thing, touch.impulse / ctx.dt);
+          this.feel(touch.b.thing, touch.impulse / ctx.dt);
+        }
         while (this.debris.length > 0 && ctx.time - this.debris[0].bornAt > DEBRIS_LIFETIME) {
           this.despawn(this.debris.shift() as Debris);
         }
       },
     };
+  }
+
+  private feel({ kind, id }: Thing, force: number): void {
+    if (kind !== 'prop' || this.knocked[id] === 1) return;
+    if (force >= (PROP_PHYSICS[this.props[id].type]?.knockForce ?? Infinity)) this.knock(id);
   }
 
   /** Nearest knockable prop within `radius` of (x, z) (used by tests and the dev console). */
