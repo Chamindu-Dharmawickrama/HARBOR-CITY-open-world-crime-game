@@ -8,11 +8,13 @@ export interface VehicleHudState extends SpeedometerState {
   hotwire: number | null;
   /** Short prompt (e.g. "F  Enter Arbor Meridian"), or ''. */
   prompt: string;
+  /** Fade to black 0..1 while a stranded vehicle is moved back to the road. */
+  cover: number;
 }
 
 /**
  * Bottom-right analog speedometer (`Speedometer`), a centred hotwire progress bar, an
- * interaction prompt and a vehicle-name toast. DOM writes only when values change.
+ * interaction prompt, a vehicle-name toast and the fade while a stranded vehicle is moved. DOM writes only when values change.
  */
 export class VehicleHud {
   readonly element: HTMLDivElement;
@@ -21,10 +23,12 @@ export class VehicleHud {
   private readonly hotwireFill: HTMLDivElement;
   private readonly prompt: HTMLDivElement;
   private readonly toast: HTMLDivElement;
+  private readonly cover: HTMLDivElement;
   private readonly shown = {
     driving: false,
     hotwire: -2,
     prompt: '',
+    cover: 0,
   };
   private toastTimer = 0;
 
@@ -57,7 +61,11 @@ export class VehicleHud {
     this.toast.className = 'hc-toast hc-hidden';
     this.toast.dataset['testid'] = 'vehicle-toast';
 
-    this.element.append(speedo, this.hotwire, this.prompt, this.toast);
+    this.cover = document.createElement('div');
+    this.cover.className = 'hc-vehicle-cover';
+    this.cover.hidden = true;
+
+    this.element.append(this.cover, speedo, this.hotwire, this.prompt, this.toast);
     parent.appendChild(this.element);
   }
 
@@ -86,6 +94,12 @@ export class VehicleHud {
       s.prompt = state.prompt;
       this.prompt.hidden = state.prompt === '';
       this.prompt.textContent = state.prompt;
+    }
+    const cover = Math.round(state.cover * 50) / 50;
+    if (cover !== s.cover) {
+      s.cover = cover;
+      this.cover.hidden = cover <= 0;
+      this.cover.style.opacity = String(cover);
     }
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;

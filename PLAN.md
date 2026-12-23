@@ -89,6 +89,7 @@ and the current milestone status.
 | Shader warm-up | Systems register warm-ups (`gfx.addWarmUp`: put rare objects in the scene, return their removal); at the end of loading they run together, every shader is compiled for the post pipeline's HDR target with every light in place, and one frame is drawn without frustum culling behind the loading screen. HUD styles with masks, gradients or blurred shadows are shown there too | `renderer.compile` compiles for the canvas (sRGB), not the linear HDR target the game draws into; a warm-up made before a later system added its light (the helicopter searchlight) compiled the wrong light count; shadow-depth programs and Chrome's own raster pipelines (the first kill marker: an 89 ms frame) compile only when drawn (M12) |
 | Occlusion raster | Occluder boxes rasterise front faces only, unless a corner is behind the near plane | Same culling decisions, measured over 60 random views × 100 query boxes (unit test), for half the triangles (M12) |
 | Story ending | Passing the finale shows a story-complete card (epilogue, play stats) over the paused game, then free roam goes on with every activity open | The story has an end; the save keeps going (M12) |
+| Overturned and stuck vehicles | `VehicleRecovery` notes how every vehicle lies and puts it back: rolled over in place (a kinematic turn about its middle, lowest edge on the ground), a step beside it, else on the nearest clear lane behind a short fade, else upright right there. `ExitSpots` finds clear ground around the hull in any attitude. The player has a key at the wheel (and 8 s of patience before it happens by itself) and pushes from outside; mission passengers climb out when nobody is at the wheel and get back in; the runner does not finish a drive while the car lies over or someone is left behind | Physics alone left cars, vans, trucks and buses on their roof for good, and the old door positions pointed into the ground or the air. A torque that "helps" a car over depends on mass, slope and walls; a guided roll always ends on its wheels (after M12) |
 
 ## 1. Product summary
 
@@ -577,6 +578,10 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Mayhem crews and gang cars appear at the marker when the challenge starts; the medal comes from the time left.
 - The Export Board matches the exact factory paint of a model (a Fresh Coat respray picks a new paint at random); it refuses wrecks and cars below 35 % engine health.
 - Stashes lie on the ground in yards and lot corners (none on roofs). Their weapons are topped up each time a safehouse door is opened.
+- Putting an overturned vehicle back is a guided motion, not physics: it takes 1–1.5 s, and nothing it touches on the way stops it. Damage stays as it was, except that lost wheels are back on.
+- "Stuck" means 3.5 s on one pedal without getting 1.6 m; the player asks for help with the key, it never happens by itself. Pushing against a stopped car counts too, so the key can also be used to get past a jam.
+- Vehicles that burn, are burnt out or are sinking are not put back. A mission vehicle at the bottom of the harbour counts as wrecked: the mission fails and restarts from the checkpoint.
+- Somebody's locked car that lies where there is no room to stand it up stays there (the player is not moved to the road in a car they have not broken into).
 - A sneak takedown needs a fighter who has not noticed you (idle or investigating), struck from behind with any melee attack; bosses survive it.
 - A job in progress is not saved; records (best times, levels, medals, streaks), found Stashes and the Export Board round are.
 

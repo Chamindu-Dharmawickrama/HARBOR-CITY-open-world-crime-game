@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { headingOf } from '../../core/attitude';
 import { damp } from '../../core/math';
 import { SHADOW_PROXY_LAYER } from '../../rendering/shadow-layers';
 import { solveTwoBoneIK } from '../anim/ik';
@@ -101,7 +102,7 @@ export class CharacterView {
   setTransformQuat(x: number, y: number, z: number, q: THREE.Quaternion): void {
     this.root.position.set(x, y, z);
     this.root.quaternion.copy(q);
-    this.yaw = 2 * Math.atan2(q.y, q.w);
+    this.yaw = headingOf(q);
   }
 
   setVisible(visible: boolean): void {

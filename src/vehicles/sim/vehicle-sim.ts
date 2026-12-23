@@ -74,7 +74,12 @@ export interface VehicleSim {
   /** Multiplies drive power (damage lowers it). */
   enginePower: number;
   readonly speed: number;
+  /** Moved by poses instead of forces (far traffic, a vehicle being put back on its wheels): no `step`. */
+  readonly kinematic: boolean;
+  setKinematic(on: boolean): void;
   step(dt: number): void;
   teleport(x: number, y: number, z: number, yaw: number): void;
+  /** Stands still from here on, whatever it was doing (it was just set down on its wheels). */
+  settle(): void;
   dispose(): void;
 }

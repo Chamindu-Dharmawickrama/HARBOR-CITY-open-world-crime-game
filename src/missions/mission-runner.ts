@@ -36,6 +36,8 @@ export const RUNNER = {
   holdBlack: 0.15,
   /** Walking speed of `walk` actions (m/s). */
   walkSpeed: 1.5,
+  /** A passenger who climbed out is on their way back within this distance; farther, they were left there (m). */
+  waitDistance: 30,
 } as const;
 
 /** The cutscene shot on screen. */
@@ -93,6 +95,11 @@ interface Point {
   x: number;
   y: number;
   z: number;
+}
+
+/** A `goTo` that has to be reached in a vehicle (one lying on its roof does not count). */
+function byCar(step: Extract<StepDef, { kind: 'goTo' }>): boolean {
+  return step.mode === 'vehicle' || step.vehicle !== undefined;
 }
 
 function capitalise(text: string): string {
@@ -458,6 +465,7 @@ export class MissionRunner {
         if (step.vehicle !== undefined && p.vehicle !== step.vehicle) return false;
         if (step.stop && p.speed > RUNNER.stopSpeed) return false;
         if (step.noHeat && this.world.heat() > 0) return false;
+        if (p.inVehicle && !this.roadworthy(p, byCar(step))) return false;
         return step.use === undefined || p.used;
       }
       case 'enter':
@@ -469,6 +477,7 @@ export class MissionRunner {
       case 'deliver': {
         if (p.vehicle !== step.vehicle) return false;
         if (!this.within(p, this.place(step.place), step.radius) || p.speed > RUNNER.stopSpeed) return false;
+        if (!this.roadworthy(p, true)) return false;
         return !step.noHeat || this.world.heat() === 0;
       }
       case 'kill':
@@ -501,9 +510,63 @@ export class MissionRunner {
     }
   }
 
+  /**
+   * The drive can be over: everybody who climbed out of the vehicle when it overturned is back in, and
+   * (if the car matters: `byCar`) it stands on its wheels.
+   */
+  private roadworthy(p: MissionPlayer, needed: boolean): boolean {
+    return !(needed && p.overturned) && this.world.leftBehind() === '';
+  }
+
+  /**
+   * An overturned car, or a passenger still outside: what to do about it replaces the objective.
+   * `vehicle` is the mission vehicle of the step, if it names one; `needed`: the step wants a car.
+   * True if there was something.
+   */
+  private describeRollover(vehicle: string | undefined, needed: boolean, p: MissionPlayer): boolean {
+    const o = this.objective;
+    const s = vehicle !== undefined ? this.world.actor(vehicle) : null;
+    // In some other car, theirs is what matters: how it lies, not how the player's does.
+    const aboard = p.inVehicle && (vehicle === undefined || p.vehicle === vehicle);
+    const over = aboard ? p.overturned : s !== null && s.present && s.alive && s.overturned;
+    if (needed && over) {
+      o.text = `Get ${vehicle !== undefined ? this.label(vehicle) : 'the vehicle'} back onto its wheels`;
+      if (s && !aboard) this.setTarget(s);
+      return true;
+    }
+    const id = aboard ? this.world.leftBehind() : '';
+    if (id === '') return false;
+    const who = this.world.actor(id);
+    const near = who !== null && this.distance(p, who) < RUNNER.waitDistance;
+    o.text = near ? `Wait for ${this.label(id)} to get back in` : `Go back for ${this.label(id)}`;
+    this.setTarget(this.actorPoint(id));
+    return true;
+  }
+
+  /** A vehicle people were to get into (`aboard`) that is lost, named in `c` ('' none). */
+  private lostRide(c: Condition): string {
+    if (c.kind === 'all') {
+      for (const x of c.of) {
+        const id = this.lostRide(x);
+        if (id !== '') return id;
+      }
+      return '';
+    }
+    if (c.kind !== 'aboard' || c.vehicle === undefined) return '';
+    const s = this.world.actor(c.vehicle);
+    return s !== null && (s.present || s.gone) && !s.alive ? c.vehicle : '';
+  }
+
   /** Failures that come with an objective kind. True if the mission failed. */
   private builtInFailure(step: StepDef, p: MissionPlayer, dt: number): boolean {
     switch (step.kind) {
+      case 'until': {
+        // Nobody will ever get into a burnt-out or sunken car.
+        const lost = this.lostRide(step.when);
+        if (lost === '') return false;
+        this.fail(`${capitalise(this.label(lost))} was wrecked.`);
+        return true;
+      }
       case 'goTo':
       case 'enter':
       case 'deliver': {
@@ -586,7 +649,6 @@ export class MissionRunner {
       case 'survive':
       case 'collect':
       case 'evade':
-      case 'until':
         return false;
     }
   }
@@ -605,6 +667,7 @@ export class MissionRunner {
     o.timer = step.time !== undefined ? Math.max(0, step.time - this.stepTime) : null;
     switch (step.kind) {
       case 'goTo': {
+        if (step.mode !== 'foot' && this.describeRollover(step.vehicle, byCar(step), p)) break;
         if (step.vehicle !== undefined && p.vehicle !== step.vehicle) {
           o.text = `Get back in ${this.label(step.vehicle)}`;
           this.setTarget(this.actorPoint(step.vehicle));
@@ -621,8 +684,10 @@ export class MissionRunner {
       }
       case 'enter':
         this.setTarget(this.actorPoint(step.vehicle));
+        if (step.any !== true && !p.inVehicle) this.describeRollover(step.vehicle, true, p);
         break;
       case 'deliver': {
+        if (this.describeRollover(step.vehicle, true, p)) break;
         if (p.vehicle !== step.vehicle) {
           o.text = `Get back in ${this.label(step.vehicle)}`;
           this.setTarget(this.actorPoint(step.vehicle));
@@ -732,6 +797,7 @@ export class MissionRunner {
     const mode = step.mode ?? 'any';
     if ((mode === 'foot' && p.inVehicle) || (mode === 'vehicle' && !p.inVehicle)) return false;
     if (step.stop && p.speed > RUNNER.stopSpeed) return false;
+    if (p.inVehicle && !this.roadworthy(p, byCar(step))) return false;
     return !step.noHeat || this.world.heat() === 0;
   }
 

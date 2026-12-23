@@ -160,6 +160,10 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - An automated handling harness tests every class for acceleration, top speed, braking, cornering grip, step-steer
   response, a lane change and braking in a bend at speed, and stability.
 - You can steal parked cars, smash the window and hotwire locked ones, or pull drivers out.
+- A car on its roof, side, nose or tail is not the end of the drive. Press **G** at the wheel to roll it back onto its
+  wheels (it does so by itself after 8 seconds), or climb out and push it over from outside with **F**. People always get out onto
+  clear ground beside the wreck. Where there is no room to stand it up, or it is jammed and going nowhere, it goes back to
+  the nearest clear road.
 - Damage: dents, cracked and shattered glass, wheels torn off, engine fire, and explosions that can set off nearby
   cars.
 - Camera views: chase near, chase far, hood and driver's seat.
@@ -248,6 +252,9 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   behind you), title cards and key hints.
 - Mission characters drive by themselves: they plan a route through the city's lanes and brake for whatever is in
   front of them; a car you chase races for its destination.
+- An overturned car never ends a mission. Your passengers climb out after you and get back in once the car stands on its
+  wheels again, and the objective tells you what to do. Drivers on your side right their own car; one you are chasing gives
+  up and runs. A car that is burnt out or sunk fails the mission, so you can retry from the checkpoint.
 - Checkpoints: if you are FLATLINED or CUFFED, or a mission rule fails (Benny's van destroyed, Nico got away), press
   F within 15 seconds to retry from the last checkpoint, with no reload.
 - Missions are plain data. A validator checks every reference, and every test run plays each mission through headless,
@@ -463,6 +470,7 @@ switch for each sound channel.
 | Accelerate / brake and reverse | W / S | RT / LT |
 | Steer | A D | Left stick |
 | Handbrake | Space | RB |
+| Put an overturned vehicle back on its wheels, or free a stuck one | G | A |
 | Horn / siren (emergency vehicles) | H | Left stick click |
 | Camera: chase near → far → hood → driver's seat | V | Back |
 | Look around | Mouse | Right stick |
@@ -471,7 +479,7 @@ switch for each sound channel.
 | Side job in a cab, courier van or police car (start / quit) | J | D-pad down |
 
 For a locked car, press F to smash the window, then hold still while it hotwires. For an occupied car, F pulls the
-driver out.
+driver out. For an overturned car, F pushes it back onto its wheels first, then you get in.
 
 ### Menus
 
@@ -505,7 +513,7 @@ edge, **F** takes the stairs or the lift.
 | Player state | `damage <n>`, `heal`, `armor`, `kill`, `respawn`, `tpplayer <x> <z>` |
 | Character lab (`?scene=lab`) | `lab cast random [seed] [count]\|story\|player`, `lab mode idle\|walk\|tread\|circle\|aim [m/s]`, `lab cam lineup\|close\|face\|profile\|torso\|side\|back\|feet\|free [index] [extra distance]`, `lab arms auto\|hang\|pockets\|behind\|folded`, `lab style on\|off`, `lab detail near\|far`, `lab rate <k>` (0 pauses), `lab step <s>` |
 | Motion trace | `animtrace [seconds] [people]` records the player and the nearest people every frame (root, speed, heading, joint angles, stride) and the player's height every physics step; read it with the `animTrace` probe |
-| Vehicles | `spawncar <id> [enter\|locked\|driver\|parked]`, `viewcar [front\|side\|left\|rear\|top\|<degrees>] [distance] [height]` (look at the nearest vehicle), `clearcars`, `fix`, `explode`, `vdamage <n>`, `siren`, `gearbox manual\|auto`, `telemetry` (with F3) |
+| Vehicles | `spawncar <id> [enter\|locked\|driver\|parked]`, `viewcar [front\|side\|left\|rear\|top\|<degrees>] [distance] [height]` (look at the nearest vehicle), `clearcars`, `flip [roof\|left\|right\|nose\|tail] [nearest\|#id]` (overturn a vehicle), `fix`, `explode`, `vdamage <n>`, `siren`, `gearbox manual\|auto`, `telemetry` (with F3) |
 | Vehicle ids | `brisa` `meridian` `cab` `vireo` `brakker` `haul` `courier` `linewalker` `sprint` `interceptor` `medic` `bulwark` `vaultline` `gullwing` `patrol` |
 | Driving pad | `course`, then `tpplayer pad` (200 m pad with ramp), `tpplayer barrier` (crash wall), `tpplayer mooring` (boats) |
 | Traffic and crowds | `traffic on\|off\|clear`, `peds on\|off\|clear`, `time HH:MM [game min/s]`, `lanes` (draws lanes, junction paths, signals and pedestrian routes), `nearsignal`, `gunshot`, `pedtest` |
@@ -764,8 +772,9 @@ finished game was verified against is the Definition of Done in [PLAN.md §9](PL
 | + | Spoken dialogue (after M12) | ✅ Done | Story characters, DJs and ads speak real English lines: 627 clips rendered offline with Kokoro-82M, a pronunciation list, loudness levelling and a speech-recognition check; subtitles timed to the voice, ducking, phone and in-car sound |
 | + | Cars and city look (after M12) | ✅ Done | Cars modelled in detail (lofted bodies, wrap-around lamps, full cabins, steering front wheels, clear-coat paint) with a light distant model; facades with recessed windows and rooms behind them, brick, panels, siding and weathering; worn roads with cracks, patches and manholes; new trees and street furniture; bounce light and a colour grade |
 | + | Mission 1 rebuilt (after M12) | ✅ Done | Fresh Off the Ferry as a full opening: cutscenes with staged people and camera shots, a fist fight, a bridge chase, a voice in the trunk and a choice with two endings; 110 new spoken lines; the map route plans like a driver, cars climb kerbs, and beaten fighters get up again |
+| + | Overturned and stuck vehicles (after M12) | ✅ Done | Any vehicle in any position can be put back on its wheels, from inside or outside; safe exits for everyone; passengers get out and back in; missions wait for them; stuck cars go back to the road |
 
-**Tests:** 951 unit and physics integration tests and 73 Playwright end-to-end tests. Every story mission and every
+**Tests:** 1023 unit and physics integration tests and 76 Playwright end-to-end tests. Every story mission and every
 side activity is played through headless on each test run, including a retry from every checkpoint. A scripted
 playthrough in the real engine passed nine of the ten missions with no console errors; the tenth, Wheelman, needs a
 real drive with the crew aboard, which the script's skips cannot give, and its headless play-through passes.
@@ -799,6 +808,8 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
 - Side activities: AI racers follow the traffic lanes and ease off at each checkpoint (no rubber-banding); fares are
   silent strangers; mission helicopters are scenery that lands and takes you away in a cut. The Export Board wants the
   factory paint, so a Fresh Coat respray can spoil a match. Stashes lie on the ground, never on roofs.
+- A burning, burnt-out or sunken vehicle cannot be put back on its wheels. If a mission needs that vehicle, the mission fails
+  and you retry from the checkpoint.
 - A mission or side job in progress is not saved: loading a game starts in free roam (the checkpoint autosaves keep everything up
   to that point).
 - Only Fresh Off the Ferry has cutscenes and a choice. In the other nine missions dialogue plays as spoken lines with

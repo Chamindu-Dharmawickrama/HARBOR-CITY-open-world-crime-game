@@ -16,6 +16,7 @@ import { Rng } from '../core/rng';
 import type { FixedContext, FixedSystem, RenderSystem } from '../ecs/scheduler';
 import { Group, interactionGroups } from '../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
+import { createExitSpot, type ExitSpots } from '../vehicles/recovery/exit-spots';
 import { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import type { VehicleDef } from '../vehicles/vehicle-def';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
@@ -80,6 +81,8 @@ export interface PoliceDeps {
   officers: EnemyManager;
   combat: CombatWorld;
   physics: PhysicsWorld;
+  /** Safe places to get out of a car, however it lies. */
+  exits: ExitSpots;
   bus: EventBus<GameEvents>;
   net: LaneNetwork;
   router: LaneRouter;
@@ -115,6 +118,9 @@ export interface PoliceDeps {
   /** An NPC seated in a unit is an officer (combat side). */
   markOfficer: (npc: NpcCharacter) => void;
 }
+
+/** Officers climb out of an overturned car after it has lain still this long (s). */
+const CREW_CLIMBS_OUT = 0.8;
 
 type CarState = 'respond' | 'deployed' | 'roadblock';
 
@@ -211,6 +217,7 @@ export class PoliceManager {
   private radioTimer = 0;
   private evadeTimer = 0;
   private readonly hit = createRayHit();
+  private readonly exit = createExitSpot();
   private readonly loc = emptyLocation();
   private readonly plan = emptyPlan();
   private readonly arrestIn = emptyArrestInput();
@@ -500,6 +507,13 @@ export class PoliceManager {
       if (c.state !== 'respond') continue;
       v.siren = level > 0;
       const o = c.orders;
+      if (v.attitude !== 'wheels') {
+        // Rolled over in the chase: the crew climbs out and goes on on foot, or it is replaced unseen.
+        if (v.overturned > CREW_CLIMBS_OUT && ((level > 0 && this.deploy(c, p)) || out)) {
+          if (c.state === 'respond') this.removeCar(c);
+        }
+        continue;
+      }
       if (level === 0) {
         o.kind = 'stop';
         c.driver.drive(dt, o);
@@ -597,7 +611,13 @@ export class PoliceManager {
         x = t.x - hx * (def.length / 2 + 0.9) + hz * lateral;
         z = t.z - hz * (def.length / 2 + 0.9) - hx * lateral;
       }
-      const y = this.groundY(x, t.y + 1.5, z);
+      let y = this.groundY(x, t.y + 1.5, z);
+      if (v.attitude !== 'wheels') {
+        const at = this.deps.exits.find(v, null, x, z, this.exit);
+        x = at.x;
+        y = at.y;
+        z = at.z;
+      }
       if (y === null) return;
       const e = this.deps.officers.spawn(odef, x, y + 0.05, z, Math.atan2(p.x - x, p.z - z), squad, false);
       e.setLethal(this.lethal);

@@ -109,6 +109,23 @@ export class BoatSim implements VehicleSim {
     return this.telemetry.speed;
   }
 
+  kinematic = false;
+
+  setKinematic(on: boolean): void {
+    if (on === this.kinematic) return;
+    this.kinematic = on;
+    const types = this.physics.rapier.RigidBodyType;
+    this.body.setBodyType(on ? types.KinematicPositionBased : types.Dynamic, true);
+    if (on) this.settle();
+  }
+
+  settle(): void {
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.telemetry.speed = 0;
+    this.telemetry.forwardSpeed = 0;
+  }
+
   step(dt: number): void {
     const body = this.body;
     const d = this.def;

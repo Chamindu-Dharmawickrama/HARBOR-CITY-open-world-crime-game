@@ -28,6 +28,8 @@ export interface MissionPlayer {
   used: boolean;
   /** Option picked this tick (0 or 1) while the runner asks for a choice, else −1. */
   chose: number;
+  /** The vehicle they are in lies on its side or roof (or is on its way back onto its wheels). */
+  overturned: boolean;
 }
 
 /** What the runner knows of one actor. */
@@ -43,7 +45,7 @@ export interface ActorStatus {
   z: number;
   /** Facing (0 = +Z). */
   yaw: number;
-  /** People: alive; vehicles: not wrecked. Pending actors count as alive. */
+  /** People: alive; vehicles: not wrecked and not sunk. Pending actors count as alive. */
   alive: boolean;
   /** 0..1: health (people) or engine health (vehicles). */
   health: number;
@@ -52,6 +54,8 @@ export interface ActorStatus {
   driver: 'none' | 'npc' | 'player';
   /** Vehicles: the NPC at the wheel is alive (false without one). */
   driverAlive: boolean;
+  /** Vehicles: lying on its side or roof. */
+  overturned: boolean;
   /** Enemies: gave up or ran far away. */
   surrendered: boolean;
   fled: boolean;
@@ -125,6 +129,11 @@ export interface MissionWorld {
   board(actor: string, vehicle: string | null): void;
   /** A passenger gets out beside the vehicle. */
   alight(actor: string): void;
+  /**
+   * A passenger who climbed out of an overturned vehicle and is not back in yet (their actor id; ''
+   * nobody): the drive goes on when everyone is aboard again.
+   */
+  leftBehind(): string;
   setClock(hours: number): void;
   /** A short note on the screen (a bonus, a lap time). */
   notify(text: string): void;

@@ -199,6 +199,8 @@ export function setupMissions(
     damage: vw.damage,
     parked: vw.parked,
     physics,
+    recovery: vw.recovery,
+    exits: vw.exits,
     router: police.router,
     bus,
     player,

@@ -5,6 +5,7 @@ import { Rng } from '../../core/rng';
 import type { FixedContext, FixedSystem } from '../../ecs/scheduler';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
+import { createExitSpot, type ExitSpots } from '../../vehicles/recovery/exit-spots';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { VehicleDef } from '../../vehicles/vehicle-def';
 import type { VehicleInstance, VehicleManager } from '../../vehicles/vehicle-manager';
@@ -53,6 +54,8 @@ export interface TrafficDeps {
   vehicles: VehicleManager;
   npcs: NpcManager;
   physics: PhysicsWorld;
+  /** Safe places to get out of a car, however it lies. */
+  exits: ExitSpots;
   bus: EventBus<GameEvents>;
   catalogue: readonly VehicleDef[];
   rules: TrafficRules;
@@ -65,6 +68,9 @@ export interface TrafficDeps {
   /** Adds everything traffic must not drive into this tick (people, the player, stray vehicles). */
   fillObstacles: (field: ObstacleField, traffic: ReadonlySet<VehicleInstance>) => void;
 }
+
+/** The driver of an overturned car climbs out after it has lain still this long (s). */
+const OVERTURNED_WAIT = 0.8;
 
 type Mode = 'kinematic' | 'physics';
 
@@ -128,6 +134,7 @@ export class TrafficManager {
   private readonly back = createLanePoint();
   private readonly front = createLanePoint();
   private readonly hit = createRayHit();
+  private readonly exit = createExitSpot();
   private readonly found: number[] = [];
   private spawnTimer = 0;
   private lodTimer = 0;
@@ -198,9 +205,8 @@ export class TrafficManager {
       if (e.mode === 'physics') {
         const t = e.sim.body.translation();
         e.deviation = this.sim.track(e.car, t.x, t.z, e.sim.telemetry.forwardSpeed, dt);
-        const up = 1 - 2 * (e.sim.body.rotation().x ** 2 + e.sim.body.rotation().z ** 2);
-        // Knocked far off its lane or onto its side: the driver gives up.
-        if (e.deviation > 7 || up < 0.4) {
+        // Knocked far off its lane, or lying on its side or roof (once it lies still): the driver gives up.
+        if (v.attitude === 'wheels' ? e.deviation > 7 : v.overturned > OVERTURNED_WAIT) {
           this.release(e, true);
           continue;
         }
@@ -210,7 +216,7 @@ export class TrafficManager {
         e.fleeing -= dt;
         if (e.fleeing <= 0) e.car.urgency = 1;
       }
-      e.car.hold = v.held || e.shaken > 0;
+      e.car.hold = v.held || e.shaken > 0 || v.attitude !== 'wheels';
       v.hazard = e.shaken > 0;
     }
     this.sirens();
@@ -534,15 +540,9 @@ export class TrafficManager {
     v.owner = 'free';
     v.hazard = abandon;
     if (abandon && v.occupant && v.driver === 'npc') {
-      const npc = v.occupant;
       const t = v.sim.body.translation();
-      const door = v.view.model.doors.find((d) => d.front && d.side > 0);
-      const q = v.sim.body.rotation();
-      const yaw = 2 * Math.atan2(q.y, q.w);
-      const side = (door?.stand.x ?? v.def.width / 2 + 0.6) + 0.5;
-      const x = t.x + Math.cos(yaw) * side;
-      const z = t.z - Math.sin(yaw) * side;
-      npc.ejectAndFlee(x, t.y + 0.1, z, yaw + Math.PI / 2, t.x, t.z);
+      const at = this.deps.exits.fromWheel(v, this.exit);
+      v.occupant.ejectAndFlee(at.x, at.y + 0.05, at.z, at.yaw, t.x, t.z);
       v.occupant = null;
       v.driver = 'none';
     } else if (v.driver === 'npc' && !v.occupant) v.driver = 'none';

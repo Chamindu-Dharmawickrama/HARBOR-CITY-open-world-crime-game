@@ -35,7 +35,10 @@ export class ScriptWorld implements MissionWorld {
     speed: 0,
     used: false,
     chose: -1,
+    overturned: false,
   };
+  /** A passenger who climbed out of the overturned car ('' nobody). */
+  climbedOut = '';
   heatLevel = 0;
   money = 0;
   hours = 12;
@@ -91,6 +94,7 @@ export class ScriptWorld implements MissionWorld {
       speed: 0,
       driver: def.kind === 'vehicle' && def.driver !== undefined ? 'npc' : 'none',
       driverAlive: def.kind === 'vehicle' && def.driver !== undefined,
+      overturned: false,
       surrendered: false,
       fled: false,
       collected: false,
@@ -225,6 +229,10 @@ export class ScriptWorld implements MissionWorld {
     this.boarding.set(actor, vehicle);
   }
 
+  leftBehind(): string {
+    return this.climbedOut;
+  }
+
   alight(actor: string): void {
     this.log.push(`alight ${actor}`);
     this.boarding.delete(actor);
@@ -287,6 +295,13 @@ export class ScriptWorld implements MissionWorld {
       v.status.z = z;
       v.status.speed = speed;
     }
+  }
+
+  /** The car the player sits in turns over (or stands on its wheels again). */
+  overturn(on: boolean): void {
+    this.me.overturned = on;
+    const v = this.me.vehicle ? this.actors.get(this.me.vehicle) : undefined;
+    if (v) v.status.overturned = on;
   }
 
   /** Moves the player to a place (or an actor), plus an optional offset along +X. */

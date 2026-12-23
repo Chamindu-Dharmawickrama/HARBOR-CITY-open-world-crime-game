@@ -453,6 +453,14 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
     const p = vehiclePosition(e.vehicle);
     if (p) near('starter', p.x, p.y + 0.6, p.z, 0.8, 50, 50);
   });
+  // Back onto its wheels: the suspension takes the drop.
+  bus.on('vehicle:righted', (e) => {
+    if (e.moved) return;
+    const v = vehicleById(vehicles, e.vehicle);
+    if (!v || v.def.kind === 'boat') return;
+    near(v.def.kind === 'bike' ? 'metal:small' : 'metal:medium', e.x, e.y + 0.4, e.z, 0.5, 60, 60);
+    near('landing', e.x, e.y, e.z, 0.9, 55, 50);
+  });
   bus.on('ped:hitByVehicle', (e) => {
     const p = vehiclePosition(e.vehicle);
     if (p) near('punch:heavy', p.x, p.y + 0.8, p.z, Math.min(1.2, 0.4 + e.speed / 15), 60, 60, 0.8);

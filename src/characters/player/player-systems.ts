@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { headingOf } from '../../core/attitude';
 import type { Vec2Out } from '../../core/input/deadzone';
 import type { InputSystem } from '../../core/input/input-system';
 import { clamp, dampAngle, wrapAngle } from '../../core/math';
@@ -19,6 +20,7 @@ import { Animator, emptyAnimatorInput, type AimStyle, type CarryStyle } from '..
 import type { ClipLibrary } from '../anim/clip';
 import { NEUTRAL_STYLE, type MotionStyle } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
+import { standFromSeat } from '../anim/seat-stand';
 import { slumpSeated } from '../anim/seated-slump';
 import type { CharacterView, GroundQuery } from '../rig/character-view';
 import {
@@ -144,9 +146,9 @@ export class PlayerPresentation implements RenderSystem {
       seat.anchor.updateWorldMatrix(true, false);
       seatLocal.lerpVectors(seat.door, seat.seat, seat.blend);
       seatWorld.copy(seatLocal).applyMatrix4(seat.anchor.matrixWorld);
-      seat.anchor.getWorldQuaternion(seatQuat);
+      standFromSeat(seat.anchor.getWorldQuaternion(seatQuat), seat.blend);
       this.view.setTransformQuat(seatWorld.x, seatWorld.y, seatWorld.z, seatQuat);
-      this.yaw = 2 * Math.atan2(seatQuat.y, seatQuat.w);
+      this.yaw = headingOf(seatQuat);
       pose.x = seatWorld.x;
       pose.y = seatWorld.y;
       pose.z = seatWorld.z;

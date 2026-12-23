@@ -24,6 +24,7 @@ export type ActionClip =
   | 'reloadPistol'
   | 'reloadRifle'
   | 'pump'
+  | 'heave'
   | TalkClip;
 /** Gestures of someone speaking (`content/animations.ts`). */
 export type TalkClip = 'talkOpen' | 'talkPoint' | 'talkShrug' | 'talkBeat';
@@ -99,6 +100,7 @@ export const REQUIRED_CLIPS = [
   'pump',
   'recoil',
   'handsUp',
+  'heave',
   'talkOpen',
   'talkPoint',
   'talkShrug',

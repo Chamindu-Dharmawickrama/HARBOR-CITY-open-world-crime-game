@@ -44,6 +44,7 @@ export const DEFAULT_BINDINGS: BindingMap = {
   horn: [key('KeyH'), padButton(10)],
   gearUp: [key('KeyE'), padButton(1)],
   gearDown: [key('KeyQ'), padButton(2)],
+  recover: [key('KeyG'), padButton(0)],
   radioNext: [key('KeyR'), padButton(15)],
   radioPrev: [key('KeyT'), padButton(14)],
   reload: [key('KeyR'), padButton(2)],

@@ -274,6 +274,34 @@ export class PhysicsWorld {
     );
   }
 
+  /** True if a box (half extents hx, hy, hz, rotation `q`) at the point overlaps any collider (matching `groups`). */
+  overlapsBox(
+    x: number,
+    y: number,
+    z: number,
+    q: { x: number; y: number; z: number; w: number },
+    hx: number,
+    hy: number,
+    hz: number,
+    groups?: number,
+    excludeBody?: RigidBody,
+  ): boolean {
+    this.shapePos.x = x;
+    this.shapePos.y = y;
+    this.shapePos.z = z;
+    return (
+      this.world.intersectionWithShape(
+        this.shapePos,
+        q,
+        new this.rapier.Cuboid(hx, hy, hz),
+        undefined,
+        groups,
+        undefined,
+        excludeBody,
+      ) !== null
+    );
+  }
+
   private ball(radius: number): Ball {
     const key = Math.round(radius * 1000);
     let ball = this.balls.get(key);

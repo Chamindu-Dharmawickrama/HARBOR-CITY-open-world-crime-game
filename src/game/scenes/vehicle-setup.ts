@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { buildClipLibrary } from '../../characters/anim/clip-library';
 import { NpcManager } from '../../characters/npc/npc-character';
 import { createCameraCollision } from '../../characters/player/physics-queries';
@@ -6,6 +7,7 @@ import { createCharacterMaterial } from '../../characters/rig/character-mesh';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { PARKING_RULES } from '../../content/parking';
 import { ALL_VEHICLES } from '../../content/vehicles';
+import { headingOf, standingOn, supportOf } from '../../core/attitude';
 import { describeBinding } from '../../core/input/bindings';
 import { clamp } from '../../core/math';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
@@ -20,6 +22,8 @@ import { VehicleView } from '../../vehicles/body/vehicle-view';
 import { VehicleDamage } from '../../vehicles/damage/vehicle-damage';
 import { ParkedVehicles } from '../../vehicles/parked/parked-vehicles';
 import { enterable, PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
+import { ExitSpots } from '../../vehicles/recovery/exit-spots';
+import { rightable, troubleOf, VehicleRecovery } from '../../vehicles/recovery/vehicle-recovery';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { WaterQuery } from '../../vehicles/sim/vehicle-sim';
 import { VehicleManager, type VehicleInstance } from '../../vehicles/vehicle-manager';
@@ -28,6 +32,18 @@ import type { Engine } from '../engine';
 import type { PlayerHandle } from './player-setup';
 import { createVehicleWaterSystems } from './vehicle-water';
 
+/** The `flip` command: local axis (x, z) and angle that lay a vehicle down. */
+const FLIPS: Record<string, readonly [number, number, number]> = {
+  roof: [0, 1, Math.PI],
+  left: [0, 1, Math.PI / 2],
+  right: [0, 1, -Math.PI / 2],
+  nose: [1, 0, Math.PI / 2],
+  tail: [1, 0, -Math.PI / 2],
+};
+const flipTurn = new THREE.Quaternion();
+const flipLocal = new THREE.Quaternion();
+const flipAxis = new THREE.Vector3();
+
 export interface VehicleWorld {
   readonly manager: VehicleManager;
   /** Shared vehicle materials (link them to the scene's weather and lamp uniforms). */
@@ -35,6 +51,10 @@ export interface VehicleWorld {
   readonly npcs: NpcManager;
   readonly damage: VehicleDamage;
   readonly parked: ParkedVehicles;
+  /** Safe places to get out of a vehicle, however it lies. */
+  readonly exits: ExitSpots;
+  /** Puts overturned and stranded vehicles back on their wheels. */
+  readonly recovery: VehicleRecovery;
   /** Shared particle pools (normal and additive). */
   readonly smoke: ParticleSystem;
   readonly glow: ParticleSystem;
@@ -56,6 +76,8 @@ export function setupVehicles(
   const clips = buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION);
   const materials = createVehicleMaterials();
   const manager = new VehicleManager(physics, world, gfx.scene, materials, water);
+  const exits = new ExitSpots(physics, water);
+  const recovery = new VehicleRecovery(physics, manager, water, bus);
   const npcs = new NpcManager(physics, water, world, gfx.scene, clips, createCharacterMaterial());
   const smoke = new ParticleSystem(1600, false, 'smoke');
   const glow = new ParticleSystem(1200, true, 'glow');
@@ -81,6 +103,7 @@ export function setupVehicles(
   );
 
   scheduler.addFixed(npcs.createFixedSystem());
+  scheduler.addFixed(recovery.createFixedSystem());
   scheduler.addFixed(manager.createFixedSystem());
   scheduler.addFixed(damage.createFixedSystem());
   const waterFx = createVehicleWaterSystems(manager, npcs, smoke, bus, rngs.get('vehicleWater'));
@@ -108,7 +131,7 @@ export function setupVehicles(
     () =>
       `vehicles ${manager.vehicles.length} (parked ${parked.parkedCount})  npcs ${npcs.npcs.length}  models ${vehicleModelCacheSize()}  particles ${smoke.alive + glow.alive}  explosions ${damage.explosions}`,
   );
-  return { manager, materials, npcs, damage, parked, smoke, glow };
+  return { manager, materials, npcs, damage, parked, exits, recovery, smoke, glow };
 }
 
 /**
@@ -155,12 +178,14 @@ export function setupDriving(
 ): PlayerVehicleController {
   const { gfx, physics, scheduler, commands, probes, bus, input, root } = engine;
   const { player, presentation, camera } = handle;
+  const { recovery, exits } = vw;
   const controller = new PlayerVehicleController(
     player,
     presentation,
     camera,
     vw.manager,
-    physics,
+    recovery,
+    exits,
     input,
     bus,
     gfx.camera,
@@ -196,6 +221,21 @@ export function setupDriving(
     tripKm: 0,
     hotwire: null,
     prompt: '',
+    cover: 0,
+  };
+  /** Key name and what it does, e.g. "F  Enter Arbor Meridian" ('' when the action has no key). */
+  const keyPrompt = (action: 'interact' | 'recover', text: string): string => {
+    const key = input.getBindings()[action][0];
+    return key ? `${describeBinding(key)}  ${text}` : '';
+  };
+  /** What to press at the wheel of a vehicle that lies on its roof or cannot move. */
+  const troublePrompt = (v: VehicleInstance): string => {
+    if (v.righting || !player.controlsEnabled) return '';
+    const trouble = troubleOf(v);
+    const out = keyPrompt('interact', 'Get out');
+    if (trouble === null) return v.attitude !== 'wheels' && v.overturned > 0 && !rightable(v) ? out : '';
+    const help = keyPrompt('recover', trouble === 'over' ? 'Back onto its wheels' : 'Free the vehicle');
+    return [help, out].filter((s) => s !== '').join('  ·  ');
   };
   let promptTimer = 0;
   // Trip meter: distance on the sim clock (render systems run while paused), reset per vehicle.
@@ -234,13 +274,17 @@ export function setupDriving(
         if (controller.phase === 'foot' && player.alive && !player.placing) {
           const p = player.motor.position;
           const near = vw.manager.nearest(p.x, p.y, p.z, 5, enterable);
-          const key = input.getBindings().interact[0];
-          if (near && key) {
+          if (near) {
+            const over = near.attitude !== 'wheels';
             const verb = near.occupant ? 'Carjack' : near.locked ? 'Break in' : 'Enter';
-            state.prompt = `${describeBinding(key)}  ${verb} ${near.def.name}`;
+            state.prompt = keyPrompt(
+              'interact',
+              over ? `Flip ${near.def.name} back over` : `${verb} ${near.def.name}`,
+            );
           }
-        }
+        } else if (inside) state.prompt = troublePrompt(v);
       }
+      state.cover = v?.righting?.cover ?? 0;
       hud.update(state, ctx.frameSeconds);
     },
   });
@@ -251,6 +295,11 @@ export function setupDriving(
   // ---- debug commands ----------------------------------------------------------------------------
   const ids = ALL_VEHICLES.map((d) => d.id);
   const target = (args: readonly string[], index: number): VehicleInstance => {
+    if (args[index]?.startsWith('#')) {
+      const v = vw.manager.vehicles.find((x) => `#${x.id}` === args[index]);
+      if (!v) throw new CommandError(`No vehicle ${args[index]}.`);
+      return v;
+    }
     if (args[index] === 'nearest' || !controller.vehicle) {
       const p = player.motor.position;
       const v = vw.manager.nearest(p.x, p.y, p.z, 60);
@@ -326,6 +375,31 @@ export function setupDriving(
       const v = target(args, 0);
       vw.damage.repair(v);
       return `${v.def.name} repaired.`;
+    },
+  });
+  commands.register({
+    name: 'flip',
+    usage: 'flip [roof|left|right|nose|tail] [nearest|#id]',
+    help: 'Turn the current (or nearest) vehicle onto its roof, a side, its nose or its tail',
+    run: (args) => {
+      const v = target(args, 1);
+      const lie = args[0] ?? 'roof';
+      const turn = FLIPS[lie];
+      if (!turn) throw new CommandError(`Unknown way to lie. Options: ${Object.keys(FLIPS).join(', ')}`);
+      const t = v.sim.body.translation();
+      recovery.cancel(v);
+      standingOn(headingOf(v.sim.body.rotation()), 0, 1, 0, flipTurn);
+      flipTurn.multiply(flipLocal.setFromAxisAngle(flipAxis.set(turn[0], 0, turn[1]), turn[2]));
+      const lift = supportOf(flipTurn, v.def.width / 2, v.def.height / 2, v.def.length / 2);
+      flipAxis.set(0, v.def.height / 2, 0).applyQuaternion(flipTurn);
+      v.sim.body.setRotation(flipTurn, true);
+      v.sim.body.setTranslation(
+        { x: t.x - flipAxis.x, y: t.y + lift + 0.1 - flipAxis.y, z: t.z - flipAxis.z },
+        true,
+      );
+      v.sim.settle();
+      v.spawnGrace = 1;
+      return `${v.def.name} on its ${lie}.`;
     },
   });
   commands.register({
@@ -547,6 +621,11 @@ export function setupDriving(
       siren: v.siren,
       detachedWheels: v.sim instanceof RaycastVehicle ? v.sim.wheels.filter((w) => w.detached).length : 0,
       dented: v.view.hasOwnGeometry,
+      attitude: v.attitude,
+      overturned: v.overturned,
+      stuck: v.stuck,
+      trouble: troubleOf(v),
+      righting: v.righting?.kind ?? null,
       cameraBlocked: controller.chase.blocked,
     };
   });
@@ -569,6 +648,9 @@ export function setupDriving(
           onFire: v.onFire,
           engineHealth: v.engineHealth,
           sleeping: v.sim.body.isSleeping(),
+          attitude: v.attitude,
+          overturned: v.overturned,
+          righting: v.righting?.kind ?? null,
           engineOn: v.sim.engineOn,
           gear: v.sim.telemetry.gear,
           rpm: v.sim.telemetry.rpm,
@@ -588,6 +670,7 @@ export function setupDriving(
       fleeing: vw.npcs.npcs.filter((n) => n.state === 'flee' || n.state === 'stumble').length,
       explosions: vw.damage.explosions,
       looseWheels: vw.damage.looseWheelCount,
+      righted: { ...recovery.counters },
       list,
     };
   });

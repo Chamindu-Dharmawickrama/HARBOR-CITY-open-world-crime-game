@@ -7,6 +7,7 @@ import type { ActionClip, Animator } from '../characters/anim/animator';
 import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
 import type { PlayerCharacter } from '../characters/player/player-character';
 import type { CharacterAppearance } from '../characters/rig/appearance';
+import { headingOf } from '../core/attitude';
 import type { EventBus, GameEvents } from '../core/events';
 import { Group, GROUPS_STATIC_PROP, interactionGroups } from '../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
@@ -19,6 +20,8 @@ import { clamp } from '../core/math';
 import type { VehicleDamage } from '../vehicles/damage/vehicle-damage';
 import type { ParkedVehicles } from '../vehicles/parked/parked-vehicles';
 import type { PlayerVehicleController } from '../vehicles/player/player-vehicle-controller';
+import { createExitSpot, type ExitSpots } from '../vehicles/recovery/exit-spots';
+import type { VehicleRecovery } from '../vehicles/recovery/vehicle-recovery';
 import { BoatSim } from '../vehicles/sim/boat-sim';
 import { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import { parkedControls } from '../vehicles/sim/vehicle-controls';
@@ -64,6 +67,19 @@ export const STAGE = {
   boardSpeed: 3.2,
   boardReach: 1.1,
   boardWaitSpeed: 2,
+  /**
+   * Overturned cars, seconds after they came to rest: the driver puts it back on its wheels (or gives up,
+   * fleeing), and where there is no room it goes back to the road.
+   */
+  rightAfter: 2.2,
+  roadAfter: 6,
+  /** Passengers climb out once nobody is at the wheel, one after another (s). */
+  climbOut: 0.5,
+  climbGap: 0.45,
+  /** They keep this far from a burning car (m). */
+  fireDistance: 14,
+  /** Back in within this long once the car waits for them, whatever is in their way (s). */
+  boardPatience: 9,
   /** Rear seats sit this far behind the front ones (m). */
   rearSeat: 0.95,
   /** A helicopter actor flies in from this far back and high (m) over this many seconds. */
@@ -114,6 +130,7 @@ export const HUNT = {
 const GROUND = interactionGroups(0xffff, Group.WORLD);
 const CAR_BLOCKERS = interactionGroups(0xffff, Group.VEHICLE | Group.CHARACTER | Group.PROP);
 const BODY_BLOCKERS = interactionGroups(0xffff, Group.WORLD | Group.VEHICLE | Group.PROP | Group.CHARACTER);
+const STEP_BLOCKERS = interactionGroups(0xffff, Group.WORLD | Group.VEHICLE | Group.PROP);
 const AHEAD = interactionGroups(0xffff, Group.WORLD | Group.PROP | Group.VEHICLE | Group.CHARACTER);
 const SIDES = [-1, 0, 1] as const;
 /** Shifts (m) along a vehicle actor's facing tried when its spot is taken. */
@@ -127,6 +144,9 @@ export interface StageHost {
   readonly damage: VehicleDamage;
   readonly parked: ParkedVehicles;
   readonly physics: PhysicsWorld;
+  /** Puts overturned vehicles back on their wheels; finds safe places to get out of them. */
+  readonly recovery: VehicleRecovery;
+  readonly exits: ExitSpots;
   readonly router: LaneRouter;
   readonly bus: EventBus<GameEvents>;
   readonly player: PlayerCharacter;
@@ -208,9 +228,13 @@ interface Actor {
 
 interface Ride {
   /** Vehicle actor id to get into (null: the player's vehicle). */
-  readonly target: string | null;
+  target: string | null;
   /** The vehicle they sit in (null: still walking to it). */
   seated: VehicleInstance | null;
+  /** They had to climb out of it (it overturned, or burns) and get back in when they can. */
+  out: boolean;
+  /** Seconds the vehicle has waited for them to get back in. */
+  waited: number;
 }
 
 interface HeliActor {
@@ -227,6 +251,11 @@ const corner = { x: 0, z: 0 };
 const forward = { x: 0, z: 1 };
 /** Eye height as a share of body height. */
 const FACE_SHARE = 0.93;
+
+/** On its side or roof, or on its way back onto its wheels. */
+function lyingOver(v: VehicleInstance): boolean {
+  return v.attitude !== 'wheels' || v.righting !== null;
+}
 
 /** Turns `yaw` toward `want` by at most `step` (rad), the short way round. */
 function turnToward(yaw: number, want: number, step: number): number {
@@ -256,7 +285,9 @@ export class MissionStage implements MissionWorld {
     speed: 0,
     used: false,
     chose: -1,
+    overturned: false,
   };
+  private readonly exit = createExitSpot();
   private readonly hit = createRayHit();
   private readonly spot = { x: 0, y: 0, z: 0 };
   private squad: Squad | null = null;
@@ -329,6 +360,8 @@ export class MissionStage implements MissionWorld {
       order: a.order?.to.id ?? (a.hunt > 0 ? 'hunt' : null),
       arrived: a.arrived,
       frozen: a.frozen,
+      aboard: a.status.aboard,
+      overturned: a.status.overturned,
     }));
   }
 
@@ -390,6 +423,7 @@ export class MissionStage implements MissionWorld {
     me.vehicle = me.inVehicle && v ? this.actorOf(v) : null;
     me.used = this.used;
     me.chose = this.chose;
+    me.overturned = v !== null && lyingOver(v);
     return me;
   }
 
@@ -428,6 +462,7 @@ export class MissionStage implements MissionWorld {
         speed: 0,
         driver: def.kind === 'vehicle' && def.driver !== undefined ? 'npc' : 'none',
         driverAlive: def.kind === 'vehicle' && def.driver !== undefined,
+        overturned: false,
         surrendered: false,
         fled: false,
         collected: false,
@@ -571,6 +606,7 @@ export class MissionStage implements MissionWorld {
     if (!v) return;
     const y = this.groundY(order.x, a.status.y + 4, order.z);
     if (y === null) return;
+    this.host.recovery.cancel(v);
     v.sim.teleport(order.x, y + 0.05, order.z, order.yaw);
     a.status.y = y;
     a.status.speed = 0;
@@ -658,8 +694,7 @@ export class MissionStage implements MissionWorld {
         out.face = local.y - out.y;
       }
     } else if (a.vehicle) {
-      const q = a.vehicle.sim.body.rotation();
-      out.yaw = 2 * Math.atan2(q.y, q.w);
+      out.yaw = headingOf(a.vehicle.sim.body.rotation());
     }
     return true;
   }
@@ -761,7 +796,7 @@ export class MissionStage implements MissionWorld {
     const a = this.actors.get(actor);
     if (!a || a.def.kind !== 'person') return;
     if (a.ride?.seated) this.unseat(a);
-    a.ride = { target: vehicle, seated: null };
+    a.ride = { target: vehicle, seated: null, out: false, waited: 0 };
   }
 
   alight(actor: string): void {
@@ -770,6 +805,12 @@ export class MissionStage implements MissionWorld {
     if (a.ride.seated) this.unseat(a);
     a.ride = null;
     a.status.aboard = '';
+  }
+
+  leftBehind(): string {
+    for (const [id, a] of this.actors)
+      if (a.ride?.out === true && !a.ride.seated && a.npc !== null && a.status.alive) return id;
+    return '';
   }
 
   setClock(hours: number): void {
@@ -987,15 +1028,17 @@ export class MissionStage implements MissionWorld {
     s.x = t.x;
     s.y = t.y;
     s.z = t.z;
-    const facing = v.sim.body.rotation();
-    s.yaw = 2 * Math.atan2(facing.y, facing.w);
+    s.yaw = headingOf(v.sim.body.rotation());
     s.speed = v.sim.speed;
-    s.alive = !v.wrecked;
+    // One at the bottom of the harbour is as lost as a burnt-out one: nobody drives it again.
+    s.alive = !v.wrecked && !v.sim.water.drowned;
+    s.overturned = lyingOver(v);
     s.health = Math.max(0, v.engineHealth / v.def.durability);
     s.driver = v.driver;
     s.driverAlive = v.driver === 'npc' && v.occupant !== null && v.occupant.alive;
     a.ramCooldown = Math.max(0, a.ramCooldown - dt);
     const sim = v.sim;
+    if (v.righting) return;
     if (sim instanceof BoatSim) {
       this.stepBoat(a, v, sim, p);
       return;
@@ -1019,6 +1062,12 @@ export class MissionStage implements MissionWorld {
       a.hunt = 0;
       a.bailing = false;
       v.aiDriven = false;
+      return;
+    }
+    if (v.attitude !== 'wheels' && !v.held && !a.bailing) {
+      v.aiDriven = true;
+      parkedControls(sim.controls);
+      this.rollBack(a, v);
       return;
     }
     if (a.bailing) {
@@ -1176,6 +1225,7 @@ export class MissionStage implements MissionWorld {
     a.lost = shaken && p.inVehicle ? a.lost + dt : 0;
     if (this.rejoinCool > 0 || a.lost < HUNT.rejoinAfter || v.wrecked || v.occupant?.alive !== true)
       return false;
+    if (v.sim.water.drowned) return false;
     if (this.host.inView(t.x, t.z) && d < HUNT.lostDistance) return false;
     const mine = this.host.driving.vehicle;
     if (!mine) return false;
@@ -1268,6 +1318,12 @@ export class MissionStage implements MissionWorld {
       if (v.driver !== 'player') parkedControls(c);
       return;
     }
+    if (v.attitude !== 'wheels' && !v.held && !a.bailing) {
+      v.aiDriven = true;
+      parkedControls(c);
+      this.rollBack(a, v);
+      return;
+    }
     if (a.bailing) {
       v.aiDriven = false;
       parkedControls(c);
@@ -1282,8 +1338,7 @@ export class MissionStage implements MissionWorld {
     }
     v.aiDriven = true;
     const t = sim.body.translation();
-    const q = sim.body.rotation();
-    const yaw = 2 * Math.atan2(q.y, q.w);
+    const yaw = headingOf(sim.body.rotation());
     const final = a.via >= order.via.length;
     const goal = final ? order.to : order.via[a.via];
     const fx = Math.sin(yaw);
@@ -1292,6 +1347,32 @@ export class MissionStage implements MissionWorld {
       if (final) a.arrived = true;
       else a.via++;
     }
+  }
+
+  /**
+   * An AI driver whose vehicle lies on its side or roof. Someone on the run gives up and climbs out;
+   * everybody else gets it back onto its wheels where it lies, or in the end back on the road.
+   */
+  private rollBack(a: Actor, v: VehicleInstance): void {
+    if (v.overturned < STAGE.rightAfter) return;
+    if (a.order?.style === 'flee' || a.hunt > 0) {
+      a.order = null;
+      a.hunt = 0;
+      a.bailing = true;
+      return;
+    }
+    if (this.host.recovery.right(v, { far: v.overturned > STAGE.roadAfter })) a.driver?.reset();
+  }
+
+  /**
+   * Must a passenger climb out now? The car lies on its side or roof with nobody at the wheel any more
+   * (the player got out: nobody stays behind in it), or it burns and is not going anywhere.
+   */
+  private mustClimbOut(v: VehicleInstance, seat: number): boolean {
+    if (v.righting) return false;
+    const driverless = v.driver === 'none' || (v.driver === 'npc' && v.occupant?.alive !== true);
+    if (v.onFire && v.sim.speed < STAGE.boardWaitSpeed) return driverless || v.attitude !== 'wheels';
+    return driverless && v.overturned > STAGE.climbOut + STAGE.climbGap * Math.max(0, seat);
   }
 
   /** A passenger: walks to the car and gets in, rides along, steps out when the car goes. */
@@ -1306,6 +1387,12 @@ export class MissionStage implements MissionWorld {
         ride.seated = null;
         return;
       }
+      if (this.mustClimbOut(v, this.seatOf(a))) {
+        this.unseat(a);
+        ride.out = true;
+        ride.waited = 0;
+        return;
+      }
       s.aboard = v === mine ? 'player' : (this.actorOf(v) ?? 'car');
       // A passenger is where the car is (the motor stays at the door while seated).
       const t = v.sim.body.translation();
@@ -1316,10 +1403,29 @@ export class MissionStage implements MissionWorld {
       return;
     }
     s.aboard = '';
-    const v = ride.target !== null ? (this.actors.get(ride.target)?.vehicle ?? null) : mine;
+    // The car they were to ride in is lost: whatever the player drives now will do.
+    const wanted = ride.target !== null ? (this.actors.get(ride.target)?.vehicle ?? null) : null;
+    if (ride.out && (!wanted || wanted.wrecked || wanted.sim.water.drowned)) ride.target = null;
+    const v = ride.target !== null ? wanted : mine;
     if (!v || v.wrecked || !npc.alive || npc.knockedDown) return;
+    if (v.onFire) {
+      this.keepClear(v, npc, dt);
+      return;
+    }
+    // Not into a car that lies on its roof: they stand by until it is back on its wheels.
+    if (lyingOver(v) || v.sim.water.drowned) {
+      this.standBy(npc);
+      return;
+    }
     const seat = this.freeSeat(v);
     if (seat < 0) return;
+    if (ride.out && v.sim.speed < STAGE.boardWaitSpeed) {
+      ride.waited += dt;
+      if (ride.waited > STAGE.boardPatience) {
+        this.seat(a, npc, v, seat);
+        return;
+      }
+    }
     const door = this.doorFor(v, seat);
     v.view.mesh.updateMatrixWorld();
     doorWorld.copy(door).applyMatrix4(v.view.mesh.matrixWorld);
@@ -1333,14 +1439,23 @@ export class MissionStage implements MissionWorld {
       return;
     }
     // A car still moving fast is not boarded; close by, they wait for it to stop.
-    if (v.sim.speed > STAGE.boardWaitSpeed && d < 8) return;
+    if (v.sim.speed > STAGE.boardWaitSpeed && d < 8) {
+      this.standBy(npc);
+      return;
+    }
     // Around the car, not through it (a walker shoves what is in the way).
     local.set(q.x, q.y, q.z);
     v.view.mesh.worldToLocal(local);
     walkAround(local.x, local.z, door.x, door.z, v.def.width / 2, v.def.length / 2, corner);
     local.set(corner.x, door.y, corner.z).applyMatrix4(v.view.mesh.matrixWorld);
-    const wx = local.x - q.x;
-    const wz = local.z - q.z;
+    this.hurry(npc, local.x, local.z, dt);
+  }
+
+  /** One step of a passenger on foot, straight toward (tx, tz). */
+  private hurry(npc: NpcCharacter, tx: number, tz: number, dt: number): void {
+    const q = npc.motor.position;
+    const wx = tx - q.x;
+    const wz = tz - q.z;
     const way = Math.max(1e-3, Math.hypot(wx, wz));
     const step = Math.min(way, STAGE.boardSpeed * dt);
     const x = q.x + (wx / way) * step;
@@ -1349,6 +1464,25 @@ export class MissionStage implements MissionWorld {
     npc.state = 'walk';
     npc.driven = true;
     npc.moveTo(x, y, z, Math.atan2(wx, wz), STAGE.boardSpeed, dt, this.host.npcs.transformStore);
+  }
+
+  /** A passenger who waits stands still. */
+  private standBy(npc: NpcCharacter): void {
+    if (npc.state !== 'walk') return;
+    npc.state = 'idle';
+    npc.driven = false;
+  }
+
+  /** Away from a burning car, as far as the way is free. */
+  private keepClear(v: VehicleInstance, npc: NpcCharacter, dt: number): void {
+    const t = v.sim.body.translation();
+    const q = npc.motor.position;
+    const dx = q.x - t.x;
+    const dz = q.z - t.z;
+    const d = Math.max(0.1, Math.hypot(dx, dz));
+    const blocked = this.host.physics.castRay(q.x, q.y + 1, q.z, dx, 0, dz, 1, this.hit, STEP_BLOCKERS);
+    if (d > STAGE.fireDistance || blocked) this.standBy(npc);
+    else this.hurry(npc, q.x + dx / d, q.z + dz / d, dt);
   }
 
   /** Index of a free passenger seat in `v` (0 = front passenger, then the rear), or -1. */
@@ -1409,6 +1543,8 @@ export class MissionStage implements MissionWorld {
       v.id,
     );
     a.ride.seated = v;
+    a.ride.out = false;
+    a.ride.waited = 0;
     this.seats.set(a, seat);
   }
 
@@ -1422,11 +1558,9 @@ export class MissionStage implements MissionWorld {
     this.seats.delete(a);
     a.status.aboard = '';
     if (!npc) return;
-    v.view.mesh.updateMatrixWorld();
-    doorWorld.copy(this.doorFor(v, Math.max(0, seat))).applyMatrix4(v.view.mesh.matrixWorld);
-    const t = v.sim.body.translation();
-    const y = this.groundY(doorWorld.x, t.y + 1.5, doorWorld.z) ?? t.y;
-    npc.standUp(doorWorld.x, y + 0.05, doorWorld.z, Math.atan2(doorWorld.x - t.x, doorWorld.z - t.z));
+    const s = Math.max(0, seat);
+    const at = this.host.exits.fromSeat(v, this.seatVector(v, s), this.doorFor(v, s), this.exit);
+    npc.standUp(at.x, at.y + 0.03, at.z, at.yaw);
     npc.pinned = true;
   }
 
@@ -1491,28 +1625,21 @@ export class MissionStage implements MissionWorld {
 
   private thaw(a: Actor, sim: RaycastVehicle): void {
     a.frozen = false;
+    if (a.status.overturned) {
+      // Still on its roof: it lies there until someone turns it over.
+      sim.setKinematic(false);
+      return;
+    }
     const t = sim.body.translation();
-    const q = sim.body.rotation();
-    sim.resume(t.x, t.y, t.z, 2 * Math.atan2(q.y, q.w), 0, 0);
+    sim.resume(t.x, t.y, t.z, headingOf(sim.body.rotation()), 0, 0);
   }
 
   private ejectDriver(a: Actor, v: VehicleInstance, p: MissionPlayer): void {
     const npc = v.occupant;
     a.bailing = false;
     if (!npc) return;
-    const t = v.sim.body.translation();
-    const q = v.sim.body.rotation();
-    const yaw = 2 * Math.atan2(q.y, q.w);
-    const door = v.view.model.doors.find((d) => d.front && d.side > 0);
-    const side = (door?.stand.x ?? v.def.width / 2 + 0.6) + 0.5;
-    npc.ejectAndFlee(
-      t.x + Math.cos(yaw) * side,
-      t.y + 0.1,
-      t.z - Math.sin(yaw) * side,
-      yaw + Math.PI / 2,
-      p.x,
-      p.z,
-    );
+    const at = this.host.exits.fromWheel(v, this.exit);
+    npc.ejectAndFlee(at.x, at.y + 0.05, at.z, at.yaw, p.x, p.z);
     // On foot the driver is an ordinary person again (the crowd takes them in later).
     npc.pinned = false;
     v.occupant = null;

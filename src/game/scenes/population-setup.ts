@@ -5,6 +5,7 @@ import { SidewalkNav } from '../../ai/pedestrians/sidewalk-nav';
 import { LaneNetwork } from '../../ai/traffic/lane-network';
 import { SignalLights } from '../../ai/traffic/signal-lights';
 import { walkAt } from '../../ai/traffic/signals';
+import { LaneSpots } from '../../ai/traffic/lane-spots';
 import { TrafficManager, type TrafficView } from '../../ai/traffic/traffic-manager';
 import { randomAppearance, type CharacterAppearance } from '../../characters/rig/appearance';
 import { ARCHETYPE_MIX, ARCHETYPES, DENSITY, TRAFFIC_RULES } from '../../content/population';
@@ -82,6 +83,8 @@ export function setupPopulation(
   const { gfx, physics, scheduler, commands, probes, bus, timeOfDay, clock, params } = engine;
   const { layout, terrain } = model;
   const net = new LaneNetwork(layout);
+  // Stranded vehicles go back to the nearest clear stretch of road.
+  vw.recovery.roads = new LaneSpots(net);
   const nav = new SidewalkNav(layout, (x, z) => terrain.districtAt(x, z), net.internalEdges);
   const quality = gfx.settings;
   const rings = ringsFor(quality);
@@ -176,6 +179,7 @@ export function setupPopulation(
       vehicles: vw.manager,
       npcs: vw.npcs,
       physics,
+      exits: vw.exits,
       bus,
       catalogue: ALL_VEHICLES,
       rules: TRAFFIC_RULES,

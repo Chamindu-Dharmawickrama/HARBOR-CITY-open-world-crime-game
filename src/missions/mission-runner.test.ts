@@ -784,6 +784,144 @@ describe('MissionRunner — M11 objectives and actions', () => {
     expect(r.runner.step?.id).toBe('after');
   });
 
+  describe('overturned cars', () => {
+    const ride: StepDef = {
+      kind: 'deliver',
+      id: 'ride',
+      text: 'Drive to the yard',
+      vehicle: 'car',
+      place: 'yard',
+      radius: 10,
+      start: [
+        { kind: 'spawn', actor: car },
+        { kind: 'spawn', actor: friend },
+        { kind: 'board', actor: 'dez', vehicle: 'car' },
+      ],
+    };
+
+    it('one on its roof at the goal is not delivered; it is once it stands on its wheels', () => {
+      const r = rig();
+      r.runner.start(mission([ride]));
+      r.run(0.2);
+      r.world.enterVehicle('car');
+      r.world.movePlayer(400, 0);
+      r.world.overturn(true);
+      r.run(0.5);
+      expect(r.runner.state).toBe('running');
+      expect(r.runner.objective.text).toBe('Get the car back onto its wheels');
+      // Outside, the marker shows the car.
+      r.world.exitVehicle();
+      r.world.overturn(false);
+      r.world.actor('car')!.overturned = true;
+      r.run(0.2);
+      expect(r.runner.objective.text).toBe('Get the car back onto its wheels');
+      expect(r.runner.objective.target).toMatchObject({ x: 400, z: 0 });
+      r.world.actor('car')!.overturned = false;
+      r.run(0.2);
+      expect(r.runner.objective.text).toBe('Get back in the car');
+      r.world.enterVehicle('car');
+      r.run(0.2);
+      expect(r.runner.state).toBe('passed');
+    });
+
+    it('in some other car it is the mission car that counts', () => {
+      const r = rig();
+      r.runner.start(mission([ride]));
+      r.run(0.2);
+      r.world.enterVehicle('other');
+      r.world.overturn(true);
+      r.world.climbedOut = 'dez';
+      r.run(0.2);
+      expect(r.runner.objective.text).toBe('Get back in the car');
+      r.world.actor('car')!.overturned = true;
+      r.run(0.2);
+      expect(r.runner.objective.text).toBe('Get the car back onto its wheels');
+      expect(r.runner.objective.target).toMatchObject({ x: 100, z: 0 });
+    });
+
+    it('the drive goes on when the passenger who climbed out is back in', () => {
+      const r = rig();
+      r.runner.start(mission([ride]));
+      r.run(0.2);
+      r.world.enterVehicle('car');
+      r.world.movePlayer(400, 0);
+      const dez = r.world.actor('dez')!;
+      dez.x = 405;
+      dez.z = 0;
+      r.world.climbedOut = 'dez';
+      r.run(0.2);
+      expect(r.runner.state).toBe('running');
+      expect(r.runner.objective.text).toBe('Wait for Dez to get back in');
+      dez.x = 200;
+      r.run(0.2);
+      expect(r.runner.objective.text).toBe('Go back for Dez');
+      expect(r.runner.objective.target).toMatchObject({ x: 200, z: 0 });
+      r.world.climbedOut = '';
+      r.run(0.2);
+      expect(r.runner.state).toBe('passed');
+    });
+
+    it('a goTo by car needs its wheels; one that does not ask for a car can be reached anyhow', () => {
+      const goTo = (mode?: 'vehicle'): StepDef => ({
+        kind: 'goTo',
+        id: 'go',
+        text: 'Go to the yard',
+        place: 'yard',
+        radius: 10,
+        ...(mode ? { mode } : {}),
+      });
+      const r = rig();
+      r.runner.start(mission([goTo('vehicle')], {}));
+      r.world.enterVehicle('car');
+      r.world.movePlayer(400, 0);
+      r.world.overturn(true);
+      r.run(0.2);
+      expect(r.runner.state).toBe('running');
+      expect(r.runner.objective.text).toBe('Get the vehicle back onto its wheels');
+      r.world.overturn(false);
+      r.run(0.2);
+      expect(r.runner.state).toBe('passed');
+      const any = rig();
+      any.runner.start(mission([goTo()]));
+      any.world.enterVehicle('car');
+      any.world.movePlayer(400, 0);
+      any.world.overturn(true);
+      any.run(0.2);
+      expect(any.runner.state).toBe('passed');
+    });
+
+    it('waiting for people to get into a car that is lost fails (it would never end)', () => {
+      const r = rig();
+      const when: Extract<StepDef, { kind: 'until' }>['when'] = {
+        kind: 'all',
+        of: [
+          { kind: 'aboard', actor: 'dez', vehicle: 'car' },
+          { kind: 'not', of: { kind: 'aboard', actor: 'nobody' } },
+        ],
+      };
+      r.runner.start(
+        mission([
+          {
+            kind: 'until',
+            id: 'wait',
+            text: 'Wait',
+            when,
+            start: [
+              { kind: 'spawn', actor: car },
+              { kind: 'spawn', actor: friend },
+            ],
+          },
+        ]),
+      );
+      r.run(0.5);
+      expect(r.runner.state).toBe('running');
+      r.world.actor('car')!.alive = false;
+      r.run(0.1);
+      expect(r.runner.state).toBe('failed');
+      expect(r.runner.failReason).toBe('The car was wrecked.');
+    });
+  });
+
   it('alerted guards fire a trigger once; a bonus pays and shows a note', () => {
     const guard = (id: string): ActorDef => ({
       kind: 'enemy',

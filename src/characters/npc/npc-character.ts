@@ -24,6 +24,7 @@ import {
 import type { ClipLibrary } from '../anim/clip';
 import { motionStyleFor } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
+import { standFromSeat } from '../anim/seat-stand';
 import { slumpSeated } from '../anim/seated-slump';
 import {
   CharacterMotor,
@@ -526,7 +527,7 @@ export class NpcCharacter {
     if (seat) {
       seat.anchor.updateWorldMatrix(true, false);
       local.lerpVectors(seat.door, seat.seat, seat.blend).applyMatrix4(seat.anchor.matrixWorld);
-      seat.anchor.getWorldQuaternion(quat);
+      standFromSeat(seat.anchor.getWorldQuaternion(quat), seat.blend);
       this.view.setTransformQuat(local.x, local.y, local.z, quat);
       input.seatedClip = seat.blend > 0.2 ? seat.clip : null;
       input.steer = seat.steer;

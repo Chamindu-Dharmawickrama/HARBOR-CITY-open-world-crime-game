@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Attitude } from '../core/attitude';
 import { Headlights } from '../rendering/effects/headlights';
 import type { NpcCharacter } from '../characters/npc/npc-character';
 import type { Entity } from '../ecs/entity';
@@ -8,6 +9,7 @@ import type { World } from '../ecs/world';
 import type { PhysicsWorld } from '../physics/physics-world';
 import { RigidBodyRef } from '../physics/rigid-body-sync';
 import { buildVehicleModel } from './body/vehicle-mesh';
+import type { Righting } from './recovery/righting';
 import { VehicleView, type VehicleMaterials } from './body/vehicle-view';
 import { BoatSim } from './sim/boat-sim';
 import { RaycastVehicle } from './sim/raycast-vehicle';
@@ -61,6 +63,12 @@ export interface VehicleInstance {
   aiDriven: boolean;
   /** Someone is getting in (or pulling the driver out): an AI driver must stop and wait. */
   held: boolean;
+  /** How it lies, seconds it has lain still off its wheels, seconds the player has tried in vain to move it. */
+  attitude: Attitude;
+  overturned: number;
+  stuck: number;
+  /** On its way back onto its wheels (`VehicleRecovery`): nobody drives it, gets in or gets out. */
+  righting: Righting | null;
   /** Turn signal (−1 left, 1 right, 0 off) and hazard lights. */
   indicator: number;
   hazard: boolean;
@@ -163,6 +171,10 @@ export class VehicleManager {
       owner: options.owner ?? 'free',
       aiDriven: false,
       held: false,
+      attitude: 'wheels',
+      overturned: 0,
+      stuck: 0,
+      righting: null,
       indicator: 0,
       hazard: false,
     };
@@ -270,7 +282,7 @@ export class VehicleManager {
           // water (asleep, it would hang in the water forever).
           const body = v.sim.body;
           const afloat = water.submerged > 0 && water.flooded < 0.99 && v.def.kind !== 'boat';
-          if (v.driver === 'none' && !v.onFire && !afloat && !body.isSleeping()) {
+          if (v.driver === 'none' && !v.righting && !v.onFire && !afloat && !body.isSleeping()) {
             const lv = body.linvel();
             const av = body.angvel();
             const still =
@@ -282,8 +294,9 @@ export class VehicleManager {
               v.restTime = 0;
             }
           }
-          // Far traffic is kinematic: its pose comes from the traffic system.
-          if (!(v.sim instanceof RaycastVehicle && v.sim.kinematic)) v.sim.step(ctx.dt);
+          // Far traffic is kinematic (its pose comes from the traffic system), and so is a vehicle being
+          // put back on its wheels.
+          if (!v.sim.kinematic) v.sim.step(ctx.dt);
         }
       },
     };

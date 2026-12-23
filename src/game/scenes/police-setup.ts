@@ -297,6 +297,7 @@ export function setupPolice(
     officers,
     combat: combat.world,
     physics,
+    exits: vw.exits,
     bus,
     net: population.net,
     router,

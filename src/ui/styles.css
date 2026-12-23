@@ -545,6 +545,13 @@ body {
   pointer-events: none;
 }
 
+/* A stranded vehicle is moved back to the road behind this. */
+.hc-vehicle-cover {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+
 .hc-speedo {
   position: absolute;
   right: 22px;
@@ -740,7 +747,8 @@ body {
 }
 
 .hc-progress[hidden],
-.hc-prompt[hidden] {
+.hc-prompt[hidden],
+.hc-vehicle-cover[hidden] {
   display: none;
 }
 

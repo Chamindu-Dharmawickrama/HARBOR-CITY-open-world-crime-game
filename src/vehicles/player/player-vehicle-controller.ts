@@ -9,17 +9,27 @@ import type { EventBus, GameEvents } from '../../core/events';
 import type { Vec2Out } from '../../core/input/deadzone';
 import type { InputSystem } from '../../core/input/input-system';
 import type { FixedContext, RenderContext } from '../../ecs/scheduler';
-import { Group, interactionGroups } from '../../physics/collision-groups';
-import type { PhysicsWorld } from '../../physics/physics-world';
 import { ChaseCamera, type ChaseTarget } from '../../rendering/camera/chase-camera';
 import type { CameraCollision } from '../../rendering/camera/orbit-camera';
+import { createExitSpot, type ExitSpots } from '../recovery/exit-spots';
+import { RECOVERY, rightable, troubleOf, type VehicleRecovery } from '../recovery/vehicle-recovery';
 import { RaycastVehicle } from '../sim/raycast-vehicle';
 import { parkedControls } from '../sim/vehicle-controls';
 import type { VehicleInstance, VehicleManager } from '../vehicle-manager';
 import { DriveInputShaper, type DriveInputRaw } from './drive-input';
 
 export type DrivePhase =
-  'foot' | 'approach' | 'smash' | 'opening' | 'jackPull' | 'entering' | 'hotwire' | 'driving' | 'exiting';
+  | 'foot'
+  | 'approach'
+  /** On foot beside an overturned vehicle: walking up to it and heaving it back onto its wheels. */
+  | 'righting'
+  | 'smash'
+  | 'opening'
+  | 'jackPull'
+  | 'entering'
+  | 'hotwire'
+  | 'driving'
+  | 'exiting';
 
 export const DRIVE = {
   /** How close a vehicle must be to be entered (to its centre / to a boat's hull). */
@@ -27,6 +37,8 @@ export const DRIVE = {
   /** Close enough to the door to start getting in. */
   doorReach: 0.55,
   approachTimeout: 3.5,
+  /** Close enough to an overturned vehicle to push it over (m). */
+  pushReach: 0.5,
   openTime: 0.35,
   enterTime: 0.55,
   exitTime: 0.5,
@@ -46,7 +58,6 @@ export const DRIVE = {
   eyeBike: 1.45,
 } as const;
 
-const EXIT_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.VEHICLE | Group.PROP);
 const tmpV = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 
@@ -97,7 +108,8 @@ export class PlayerVehicleController {
     private readonly presentation: PlayerPresentation,
     private readonly onFootCamera: PlayerCameraSystem,
     private readonly vehicles: VehicleManager,
-    private readonly physics: PhysicsWorld,
+    private readonly recovery: VehicleRecovery,
+    private readonly exits: ExitSpots,
     private readonly input: InputSystem,
     private readonly bus: EventBus<GameEvents>,
     camera: THREE.PerspectiveCamera,
@@ -173,6 +185,9 @@ export class PlayerVehicleController {
       case 'approach':
         this.stepApproach(dt);
         return;
+      case 'righting':
+        this.stepRighting(dt);
+        return;
       case 'smash':
         this.timer -= dt;
         if (this.timer <= 0) {
@@ -201,7 +216,8 @@ export class PlayerVehicleController {
         if (npc?.seat) npc.seat.blend = Math.max(0, this.timer / DRIVE.jackTime);
         if (this.timer <= 0) {
           if (npc) {
-            const at = this.doorWorld(v, 0.9);
+            // Past the player at the door — or wherever there is room, should it have been knocked over.
+            const at = v.attitude === 'wheels' ? this.doorWorld(v, 0.9) : this.exitPoint(v);
             const p = player.motor.position;
             npc.ejectAndFlee(at.x, at.y + 0.05, at.z, Math.atan2(at.x - p.x, at.z - p.z), p.x, p.z);
             v.occupant = null;
@@ -288,15 +304,90 @@ export class PlayerVehicleController {
     const t = v.sim.body.translation();
     const reach = Math.hypot(p.x - t.x, p.z - t.z) - Math.max(v.def.length, v.def.width) / 2;
     if (reach > DRIVE.enterRange - 2) return;
+    if (v.attitude !== 'wheels') {
+      // Back onto its wheels first, once it lies still; then in.
+      if (v.overturned < RECOVERY.readyAfter) return;
+      this.vehicle = v;
+      v.held = true;
+      this.phase = 'righting';
+      this.timer = DRIVE.approachTimeout;
+      this.pushing = false;
+      this.exits.find(v, null, p.x, p.z, this.pushFrom);
+      return;
+    }
     this.vehicle = v;
     // An AI driver stops and waits while the player gets in (or pulls them out).
     v.held = true;
+    this.beginApproach(v);
+  }
+
+  private beginApproach(v: VehicleInstance): void {
     this.prepareSeat(v);
     this.door = this.chooseDoor(v);
     this.jacking = v.occupant !== null;
     this.needsHotwire = false;
     this.phase = 'approach';
     this.timer = DRIVE.approachTimeout;
+  }
+
+  private readonly pushFrom = createExitSpot();
+  /** Heaving at it (the vehicle is on its way over). */
+  private pushing = false;
+
+  /** Walks up to an overturned vehicle, heaves it back onto its wheels and goes on to get in. */
+  private stepRighting(dt: number): void {
+    const v = this.current();
+    const player = this.player;
+    const p = player.motor.position;
+    const t = v.sim.body.translation();
+    const facing = Math.atan2(t.x - p.x, t.z - p.z);
+    const cancelled =
+      Math.hypot(this.input.axis('moveX'), this.input.axis('moveY')) > 0.6 &&
+      this.timer < DRIVE.approachTimeout - 0.3;
+    this.timer -= dt;
+    if (this.pushing) {
+      player.autoMove = { x: 0, z: 0, speed: 'walk', faceYaw: facing };
+      if (v.righting) return;
+      player.autoMove = null;
+      if (cancelled || !enterable(v)) this.letGo(v);
+      else if (Math.hypot(t.x - p.x, t.z - p.z) > DRIVE.enterRange + v.def.length / 2) {
+        // It had to be moved to the road: the player comes with it.
+        this.letGo(v);
+        this.enterImmediately(v);
+      } else this.beginApproach(v);
+      return;
+    }
+    const to = this.pushFrom;
+    const dx = to.x - p.x;
+    const dz = to.z - p.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= DRIVE.pushReach || (this.timer <= 0 && dist < 2.5)) {
+      // Somebody's locked car is not moved to the road for the player (one a mission needs is).
+      const far = !v.locked || v.owner === 'mission';
+      if (this.recovery.right(v, { pusher: p, far }) === null) {
+        this.letGo(v);
+        return;
+      }
+      this.pushing = true;
+      this.timer = 0;
+      this.presentation.animator.playAction('heave', v.righting?.length ?? 1);
+      player.autoMove = { x: 0, z: 0, speed: 'walk', faceYaw: facing };
+      return;
+    }
+    if (this.timer <= 0 || cancelled || this.input.pressed('interact') || !rightable(v)) {
+      this.letGo(v);
+      return;
+    }
+    player.autoMove = { x: dx / dist, z: dz / dist, speed: dist > 2.5 ? 'run' : 'walk', faceYaw: null };
+  }
+
+  /** Changed their mind (or it cannot be done): back to walking about. */
+  private letGo(v: VehicleInstance): void {
+    this.player.autoMove = null;
+    this.phase = 'foot';
+    this.pushing = false;
+    v.held = false;
+    this.vehicle = null;
   }
 
   private chooseDoor(v: VehicleInstance): number {
@@ -350,10 +441,7 @@ export class PlayerVehicleController {
       return;
     }
     if (this.timer <= 0 || moving || this.input.pressed('interact')) {
-      player.autoMove = null;
-      this.phase = 'foot';
-      v.held = false;
-      this.vehicle = null;
+      this.letGo(v);
       return;
     }
     const speed = dist > 2.5 ? 'run' : 'walk';
@@ -386,7 +474,12 @@ export class PlayerVehicleController {
 
   private beginDriving(jacked: boolean): void {
     const v = this.current();
-    if (v.sim instanceof RaycastVehicle) v.sim.drivetrain.automatic = !this.manualGearbox;
+    if (v.sim instanceof RaycastVehicle) {
+      v.sim.drivetrain.automatic = !this.manualGearbox;
+      // A rider holds a motorbike up again (it was let go of when the last one was thrown off).
+      v.sim.balanced = true;
+    }
+    v.stuck = 0;
     this.driveInput.reset();
     this.onFootCamera.enabled = false;
     this.cameraTaken = true;
@@ -403,6 +496,21 @@ export class PlayerVehicleController {
     const input = this.input;
     this.keepPlayerAtSeat();
     const c = v.sim.controls;
+    if (v.righting) {
+      // On its way back onto its wheels: hands off for a second.
+      this.driveInput.reset();
+      parkedControls(c);
+      return;
+    }
+    // Overturned or stranded: a key puts it right, and an overturned car rolls back by itself in the end.
+    const trouble = troubleOf(v);
+    if (
+      (trouble && this.player.controlsEnabled && input.pressed('recover')) ||
+      (trouble === 'over' && v.overturned >= RECOVERY.autoAfter)
+    ) {
+      this.recovery.right(v);
+      return;
+    }
     if (v.wrecked || !this.player.controlsEnabled) {
       this.driveInput.reset();
       c.throttle = 0;
@@ -470,6 +578,7 @@ export class PlayerVehicleController {
     const v = this.current();
     this.phase = 'exiting';
     this.seat.door.copy(this.exitPointLocal(v));
+    v.stuck = 0;
     if (this.door >= 0) v.view.doorTarget[this.door] = 1;
     // Held while the player climbs out (also when it was left in reverse gear).
     parkedControls(v.sim.controls);
@@ -479,11 +588,11 @@ export class PlayerVehicleController {
   private bail(): void {
     const v = this.current();
     const lv = v.sim.body.linvel();
-    const side = this.localToWorld(
-      v,
-      this.scratchLocal.set(v.def.width / 2 + 0.9, 0.3, 0),
-      new THREE.Vector3(),
-    );
+    // Out of the door — or, sliding along on its roof, onto whatever ground is clear beside it.
+    const side =
+      v.attitude === 'wheels'
+        ? this.localToWorld(v, this.scratchLocal.set(v.def.width / 2 + 0.9, 0.3, 0), new THREE.Vector3())
+        : this.exitPoint(v);
     const t = v.sim.body.translation();
     const sx = (side.x - t.x) / Math.max(0.01, Math.hypot(side.x - t.x, side.z - t.z));
     const sz = (side.z - t.z) / Math.max(0.01, Math.hypot(side.x - t.x, side.z - t.z));
@@ -526,7 +635,7 @@ export class PlayerVehicleController {
         this.phase === 'entering' ||
         this.phase === 'jackPull'
       ) {
-        const point = at ?? this.localToWorld(v, this.exitPointLocal(v), new THREE.Vector3());
+        const point = at ?? this.exitPoint(v);
         const t = v.sim.body.translation();
         const yaw = Math.atan2(point.x - t.x, point.z - t.z);
         if (player.seated) player.stand(point.x, point.y, point.z, yaw, vx, vy, vz);
@@ -570,19 +679,23 @@ export class PlayerVehicleController {
     return out.set(v.def.width / 2 + 0.8 + outward, v.def.height * 0.55, -0.5);
   }
 
-  /** First clear exit point: the chosen door, then the other doors, behind the vehicle, the roof. */
-  private exitPointLocal(v: VehicleInstance): THREE.Vector3 {
-    const candidates: THREE.Vector3[] = [this.standLocal(v, 0, new THREE.Vector3())];
-    for (const d of v.view.model.doors) candidates.push(d.stand);
-    candidates.push(new THREE.Vector3(0, 0, -(v.def.length / 2 + 1.2)));
-    candidates.push(new THREE.Vector3(-(v.def.width / 2 + 0.85), 0, 0));
-    const body = v.sim.body;
-    for (const c of candidates) {
-      const w = this.localToWorld(v, c, this.scratchWorld);
-      if (!this.physics.overlapsSphere(w.x, w.y + 1, w.z, 0.38, EXIT_GROUPS, body)) return c.clone();
-    }
-    return new THREE.Vector3(0, v.def.height + 0.3, 0);
+  /**
+   * Where the player gets out, in the world: the chosen door, another one, behind the vehicle — or,
+   * when it lies overturned, the nearest clear ground on the driver's side.
+   */
+  private exitPoint(v: VehicleInstance): THREE.Vector3 {
+    const stand = this.standLocal(v, 0, this.scratchLocal);
+    const spot = this.exits.fromSeat(v, v.view.model.seat, stand, this.exitScratch);
+    return new THREE.Vector3(spot.x, spot.y, spot.z);
   }
+
+  /** The same in the vehicle's frame (the seat animation runs there). */
+  private exitPointLocal(v: VehicleInstance): THREE.Vector3 {
+    const p = this.exitPoint(v);
+    return this.worldToLocal(v, p.x, p.y, p.z, new THREE.Vector3());
+  }
+
+  private readonly exitScratch = createExitSpot();
 
   private doorWorld(v: VehicleInstance, outward: number): THREE.Vector3 {
     return this.localToWorld(v, this.standLocal(v, outward, this.scratchLocal), this.scratchDoor);
@@ -644,9 +757,11 @@ function eyeLift(v: VehicleInstance): number {
 }
 
 /**
- * Vehicles the player can get into: not burnt out, not already theirs, and not drowned (a flooded
- * engine never starts again, and a sunken car is no place to sit).
+ * Vehicles the player can get into: not burnt out, not already theirs, not drowned (a flooded
+ * engine never starts again, and a sunken car is no place to sit), and not overturned for good (an
+ * overturned one is put back on its wheels first, unless it burns or lies in the water).
  */
 export function enterable(c: VehicleInstance): boolean {
-  return !c.wrecked && c.driver !== 'player' && !c.sim.water.drowned;
+  if (c.wrecked || c.driver === 'player' || c.sim.water.drowned || c.righting) return false;
+  return c.attitude === 'wheels' || rightable(c);
 }

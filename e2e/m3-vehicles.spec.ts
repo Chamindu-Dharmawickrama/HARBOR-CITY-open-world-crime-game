@@ -131,9 +131,13 @@ test.describe('M3 — vehicles', () => {
     const speedo = page.getByTestId('speedometer');
     await expect(speedo).not.toHaveClass(/hc-hidden/);
     await expect(speedo.locator('.hc-gear-mode')).toHaveText('D');
-    const shown = Number(await speedo.locator('.hc-speedo-value').textContent());
-    const actual = (await probe<VehicleProbe>(page, 'vehicle')).speedKmh ?? 0;
-    expect(Math.abs(shown - actual)).toBeLessThan(20);
+    // Both read in one go: at full throttle the car gains 30 km/h within a slow round trip.
+    const speed = await page.evaluate(() => ({
+      shown: Number(document.querySelector('[data-testid="speedometer"] .hc-speedo-value')?.textContent),
+      actual: (window.__HARBOR__?.probe('vehicle') as { speedKmh: number }).speedKmh,
+    }));
+    expect(speed.actual).toBeGreaterThan(35);
+    expect(Math.abs(speed.shown - speed.actual)).toBeLessThan(20);
     // In the bottom-right corner.
     const box = (await speedo.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
     const view = page.viewportSize() ?? { width: 0, height: 0 };

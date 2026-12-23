@@ -976,6 +976,24 @@ export class RaycastVehicle implements VehicleSim {
     this.prevForward = speed;
   }
 
+  settle(): void {
+    this.yawStep = -2;
+    this.assistHold = 0;
+    this.body.setLinvel(this.zero, true);
+    this.body.setAngvel(this.zero, true);
+    for (let i = 0; i < this.wheels.length; i++) {
+      this.wheels[i].omega = 0;
+      this.wheels[i].compression = this.restCompression[i];
+    }
+    this.drivetrain.shiftTo(1);
+    this.reverseHold = 0;
+    this.steerAngle = 0;
+    this.lean = 0;
+    this.prevForward = 0;
+    this.telemetry.speed = 0;
+    this.telemetry.forwardSpeed = 0;
+  }
+
   private readonly zero = { x: 0, y: 0, z: 0 };
   private readonly posScratch = { x: 0, y: 0, z: 0 };
   private readonly rotationScratch = { x: 0, y: 0, z: 0, w: 1 };

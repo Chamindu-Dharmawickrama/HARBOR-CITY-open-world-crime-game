@@ -761,6 +761,63 @@ const talkOpen: ClipDef = {
   },
 };
 
+/** Heaving a car back onto its wheels: both hands low under the edge, then up and over, and away. */
+const heave: ClipDef = {
+  name: 'heave',
+  duration: 1.4,
+  loop: false,
+  tracks: {
+    spine: [
+      [0, 0, 0, 0],
+      [0.18, 26, 0, 0],
+      [0.45, 18, 0, 0],
+      [0.75, 14, 0, 0],
+      [1, 0, 0, 0],
+    ],
+    chest: [
+      [0, 0, 0, 0],
+      [0.18, 16, 0, 0],
+      [0.45, 8, 0, 0],
+      [0.75, 10, 0, 0],
+      [1, 0, 0, 0],
+    ],
+    head: [
+      [0, 0, 0, 0],
+      [0.18, -18, 0, 0],
+      [0.75, -14, 0, 0],
+      [1, 0, 0, 0],
+    ],
+    upperArmL: [
+      [0, 2, 0, 7],
+      [0.18, -38, 0, 8],
+      [0.45, -78, 0, 8],
+      [0.75, -104, 0, 8],
+      [1, 2, 0, 7],
+    ],
+    lowerArmL: [
+      [0, -14, 0, 0],
+      [0.18, -34, 0, 0],
+      [0.45, -58, 0, 0],
+      [0.75, -8, 0, 0],
+      [1, -14, 0, 0],
+    ],
+    upperArmR: [
+      [0, 2, 0, -7],
+      [0.18, -38, 0, -8],
+      [0.45, -78, 0, -8],
+      [0.75, -104, 0, -8],
+      [1, 2, 0, -7],
+    ],
+    lowerArmR: [
+      [0, -14, 0, 0],
+      [0.18, -34, 0, 0],
+      [0.45, -58, 0, 0],
+      [0.75, -8, 0, 0],
+      [1, -14, 0, 0],
+    ],
+  },
+};
+
 /** Talking: the right hand makes the point, tapping the air twice. */
 const talkPoint: ClipDef = {
   name: 'talkPoint',
@@ -1310,6 +1367,7 @@ export const ANIMATION_CLIPS: readonly ClipDef[] = [
   pump,
   recoil,
   handsUp,
+  heave,
   talkOpen,
   talkPoint,
   talkShrug,
