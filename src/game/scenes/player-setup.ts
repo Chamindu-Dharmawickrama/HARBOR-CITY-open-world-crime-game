@@ -155,7 +155,6 @@ export function createPlayerBody(
   const rig = buildCharacter(PLAYER_APPEARANCE, createCharacterMaterial());
   const view = new CharacterView(rig, PLAYER_APPEARANCE.body);
   gfx.scene.add(view.root);
-  player.attachBody(view, PLAYER_APPEARANCE.body.height, entity);
   const presentation = new PlayerPresentation(
     player,
     view,
@@ -165,6 +164,7 @@ export function createPlayerBody(
     buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION),
     look,
   );
+  player.attachBody(view, PLAYER_APPEARANCE.body.height, entity, () => presentation.poseNow());
   scheduler.addFixed(createPlayerFixedSystem(player, world, entity));
   scheduler.addRender(presentation);
   return { player, entity, presentation };

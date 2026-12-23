@@ -310,7 +310,7 @@ export class Enemy implements NpcController {
         break;
       case 'surrendered':
         this.stop();
-        this.faceYaw = foe ? this.yawTo(foe.view.root.position.x, foe.view.root.position.z) : null;
+        this.faceYaw = foe ? this.yawTo(foe.feet.x, foe.feet.z) : null;
         break;
       case 'dead':
         break;
@@ -385,7 +385,7 @@ export class Enemy implements NpcController {
       return;
     }
     const p = this.npc.motor.position;
-    const q = foe.view.root.position;
+    const q = foe.feet;
     const dx = q.x - p.x;
     const dz = q.z - p.z;
     const d = Math.hypot(dx, dz);
@@ -915,7 +915,7 @@ export class Enemy implements NpcController {
     npc.aim.handsUp = this.state === 'surrendered';
     if (foe) {
       const p = npc.motor.position;
-      const q = foe.view.root.position;
+      const q = foe.feet;
       const dy = q.y + foe.height * 0.6 - (p.y + 1.45);
       npc.aim.pitch = Math.atan2(dy, Math.hypot(q.x - p.x, q.z - p.z) || 1);
     }
@@ -923,7 +923,7 @@ export class Enemy implements NpcController {
     else this.aimTime = 0;
     if (canShoot && foe) {
       const p = npc.motor.position;
-      const q = foe.view.root.position;
+      const q = foe.feet;
       const d = Math.hypot(q.x - p.x, q.z - p.z);
       if (def.kind === 'melee') {
         this.burstPause -= dt;
@@ -988,7 +988,7 @@ export class Enemy implements NpcController {
     const npc = this.npc;
     const def = this.weapon.def;
     const p = npc.motor.position;
-    const q = foe.view.root.position;
+    const q = foe.feet;
     const s = this.target.height / 1.8;
     const ox = p.x;
     const oy = p.y + (npc.motor.crouched ? 0.95 : 1.42) * s;

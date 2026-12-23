@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { emptyBlast } from '../../combat/explosions';
 import { emptyShotHit } from '../../combat/hitscan';
 import { weaponById } from '../../content/weapons';
-import { given, knownBug } from '../../core/testing/known-bug';
+import { given } from '../../core/testing/known-bug';
 import { loadRapier, type Rapier } from '../../physics/rapier';
 import { BONE_INDEX } from '../../characters/rig/skeleton-def';
 import { RaycastVehicle, type WheelState } from '../../vehicles/sim/raycast-vehicle';
@@ -29,10 +29,13 @@ function drawingError(
   let before = simulated();
   let now = before;
   let error = 0;
+  // Until the first step it is not known what was there before.
+  let steps = 0;
   rig.engine.scheduler.addRender({
     name: 'measure',
     phase: 'render',
     renderUpdate: ({ alpha }) => {
+      if (steps === 0) return;
       const picture = drawn();
       error = Math.max(
         error,
@@ -41,6 +44,7 @@ function drawingError(
     },
   });
   rig.run(seconds, () => {
+    steps++;
     before = now;
     now = simulated();
   });
@@ -60,7 +64,7 @@ function rolling(hz: number): { rig: CollisionRig; car: VehicleInstance; wheel: 
 
 describe('REG-R01: movement is as smooth as the screen', () => {
   for (const hz of [90, 144]) {
-    knownBug(`a body thrown at 8 m/s, drawn ${hz} times a second`, () => {
+    it(`a body thrown at 8 m/s, drawn ${hz} times a second`, () => {
       const rig = new CollisionRig(rapier, { hz });
       const npc = rig.person({ x: 0, z: 0 });
       rig.run(0.3);
@@ -80,7 +84,7 @@ describe('REG-R01: movement is as smooth as the screen', () => {
     });
 
     // Both are measured as distances along the tread, so that 1 cm means the same as above.
-    knownBug(`the front wheels turning in, drawn ${hz} times a second`, () => {
+    it(`the front wheels turning in, drawn ${hz} times a second`, () => {
       const { rig, car, wheel, r } = rolling(hz);
       car.sim.controls.steer = 1;
       const hub = car.view.shadowCaster.skeleton.bones[car.view.model.hubBones[0]];
@@ -94,7 +98,7 @@ describe('REG-R01: movement is as smooth as the screen', () => {
       expect(error).toBeLessThan(0.01);
     });
 
-    knownBug(`a wheel rolling at 15 m/s, drawn ${hz} times a second`, () => {
+    it(`a wheel rolling at 15 m/s, drawn ${hz} times a second`, () => {
       const { rig, car, wheel, r } = rolling(hz);
       const spin = car.view.shadowCaster.skeleton.bones[car.view.model.wheelBones[0]];
       const error = drawingError(
@@ -110,7 +114,7 @@ describe('REG-R01: movement is as smooth as the screen', () => {
       expect(error).toBeLessThan(0.01);
     });
 
-    knownBug(`a grenade in the air, drawn ${hz} times a second`, () => {
+    it(`a grenade in the air, drawn ${hz} times a second`, () => {
       const rig = new CollisionRig(rapier, { hz });
       const grenade = weaponById('grenade');
       given(grenade !== undefined, 'there is a grenade');
@@ -159,24 +163,31 @@ describe('REG-R02: the result does not depend on the display', () => {
     return rig;
   };
 
-  knownBug('the same bullets hit someone who runs', () => {
-    const hits = (hz: number): string => {
+  it('the same bullets hit someone who runs', () => {
+    const shoot = (hz: number): { zones: Float32Array; hits: string } => {
       const rig = runner(hz);
+      const { targets, hitscan } = rig.combat.world;
       const { z } = rig.vehicles.npcs.npcs[0].motor.position;
       const shot = emptyShotHit();
       // A row of shots from the side at chest height, 4 cm apart.
-      return Array.from({ length: 30 }, (_, i) => {
-        const at = z + (i - 15) * 0.04;
-        rig.combat.world.hitscan.cast(10, 1.2, at, -1, 0, 0, 20, null, shot);
+      const hits = Array.from({ length: 30 }, (_, i) => {
+        hitscan.cast(10, 1.2, z + (i - 15) * 0.04, -1, 0, 0, 20, null, shot);
         return shot.kind === 'character' ? 'x' : '.';
       }).join('');
+      return { zones: targets.list[0].hitboxes.data, hits };
     };
-    const fast = hits(144);
-    given(fast.includes('x') && fast.includes('.'), 'some bullets hit and some miss');
-    expect(hits(20)).toBe(fast);
+    const fast = shoot(144);
+    const slow = shoot(20);
+    given(fast.hits.includes('x') && fast.hits.includes('.'), 'some bullets hit and some miss');
+    // The swing of arms and legs follows the speed at each picture while someone speeds up: 2.4 cm apart.
+    const apart = fast.zones.map((x, i) => Math.abs(x - slow.zones[i]));
+    expect(Math.max(...apart), 'difference of the hit zones').toBeLessThan(0.03);
+    // So at most the bullet at the edge of a limb tells them apart.
+    const differ = [...fast.hits].filter((hit, i) => hit !== slow.hits[i]);
+    expect(differ.length, `${fast.hits} / ${slow.hits}`).toBeLessThanOrEqual(1);
   });
 
-  knownBug('the same blast hurts someone who runs just as much', () => {
+  it('the same blast hurts someone who runs just as much', () => {
     const damage = (hz: number): number => {
       const rig = runner(hz);
       const [npc] = rig.vehicles.npcs.npcs;

@@ -188,6 +188,21 @@ describe('laws of physics that every crash obeys', () => {
     });
   });
 
+  it('PV-6: a parked van does not drop while someone tumbles on its roof', () => {
+    const rig = new CollisionRig(rapier);
+    const van = rig.park('courier', { x: 0, z: 0 });
+    const who = rig.person({ x: 0, y: 3, z: 0.5 });
+    rig.vehicles.npcs.knockDown(who, 0, 0, 0);
+    let lowest = 0;
+    rig.run(8, () => {
+      lowest = Math.min(lowest, van.sim.body.translation().y);
+      // Never quite still: the van falls asleep under them again and again.
+      who.ragdoll?.pushPart('head', 0, 0.3, 0);
+    });
+    given(who.ragdoll !== null, 'they keep moving');
+    expect(lowest).toBeGreaterThan(-0.03);
+  });
+
   it('PV-8: braking distance follows speed and grip', () => {
     for (const def of ALL_VEHICLES.filter((v) => v.kind === 'car')) {
       // The rear brakes are held back, which costs vehicles with much weight at the rear more.

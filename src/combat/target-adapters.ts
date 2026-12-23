@@ -1,6 +1,7 @@
 import type { RigidBody } from '@dimforge/rapier3d-compat';
 import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
 import type { PlayerCharacter } from '../characters/player/player-character';
+import type { PlayerPresentation } from '../characters/player/player-systems';
 import type { CharacterView } from '../characters/rig/character-view';
 import type { BoneName } from '../characters/rig/skeleton-def';
 import { ARMOR_ABSORB } from '../characters/stats/vitals';
@@ -53,7 +54,7 @@ export class NpcTarget implements CombatTarget {
     public faction: Faction,
   ) {
     const body = npc.appearance.body;
-    this.hitboxes = new HitboxSet(npc.view, body.height, body.build);
+    this.hitboxes = new HitboxSet(npc.view, body.height, body.build, () => npc.poseNow());
   }
 
   get id(): number {
@@ -66,7 +67,7 @@ export class NpcTarget implements CombatTarget {
     return this.npc.appearance.body.height;
   }
   get feet(): Readonly<{ x: number; y: number; z: number }> {
-    return this.npc.motor.position;
+    return this.npc.feet;
   }
   get velocity(): Readonly<{ x: number; z: number }> {
     return this.npc.motor.velocity;
@@ -151,6 +152,7 @@ export class NpcTarget implements CombatTarget {
 export class PlayerTarget implements CombatTarget {
   readonly kind = 'player' as const;
   readonly faction = 'player' as const;
+  readonly view: CharacterView;
   readonly hitboxes: HitboxSet;
   threat = 1;
   /** Damage taken from enemies is scaled by this (difficulty). */
@@ -158,19 +160,20 @@ export class PlayerTarget implements CombatTarget {
 
   constructor(
     private readonly player: PlayerCharacter,
-    readonly view: CharacterView,
+    presentation: PlayerPresentation,
     readonly id: number,
     private readonly build: { height: number; build: number },
     private readonly vehicleOf: () => number,
   ) {
-    this.hitboxes = new HitboxSet(view, build.height, build.build);
+    this.view = presentation.view;
+    this.hitboxes = new HitboxSet(this.view, build.height, build.build, () => presentation.poseNow());
   }
 
   get height(): number {
     return this.build.height;
   }
   get feet(): Readonly<{ x: number; y: number; z: number }> {
-    return this.player.motor.position;
+    return this.player.feet;
   }
   get velocity(): Readonly<{ x: number; z: number }> {
     return this.player.motor.velocity;

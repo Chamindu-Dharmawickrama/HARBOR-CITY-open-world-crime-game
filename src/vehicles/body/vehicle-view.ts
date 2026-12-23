@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lerp } from '../../core/math';
 import { skipUnchangedBones } from '../../rendering/lazy-skeleton';
 import { SHADOW_PROXY_LAYER } from '../../rendering/shadow-layers';
 import type { WheelState } from '../sim/raycast-vehicle';
@@ -137,12 +138,15 @@ export class VehicleView {
 
   /**
    * Wheels follow the simulation: spin, steering, suspension travel. A detached wheel vanishes; the hub with
-   * its brake disc stays.
+   * its brake disc stays. `alpha`: between the last two steps.
    */
-  updateWheels(wheels: readonly WheelState[]): void {
+  updateWheels(wheels: readonly WheelState[], alpha: number): void {
     const model = this.model;
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
+      const length = lerp(w.was.suspensionLength, w.suspensionLength, alpha);
+      const steer = lerp(w.was.steer, w.steer, alpha);
+      const rotation = lerp(w.was.rotation, w.rotation, alpha);
       const spinIndex = model.wheelBones[i];
       if (spinIndex === undefined) continue;
       const spin = this.bones[spinIndex];
@@ -154,27 +158,28 @@ export class VehicleView {
       if (forkBone >= 0 && i === 0) {
         // Bike: the fork steers; the wheel just spins (and travels) inside it.
         const rest = this.rest[spinIndex];
-        this.bones[forkBone].quaternion.setFromAxisAngle(Y, w.steer);
-        spin.position.set(rest.x, rest.y + (w.hy - w.suspensionLength - this.def.wheelRadius) * 0.6, rest.z);
-        spin.quaternion.setFromAxisAngle(X, w.rotation);
+        this.bones[forkBone].quaternion.setFromAxisAngle(Y, steer);
+        spin.position.set(rest.x, rest.y + (w.hy - length - this.def.wheelRadius) * 0.6, rest.z);
+        spin.quaternion.setFromAxisAngle(X, rotation);
         continue;
       }
       if (hubIndex >= 0) {
         // The hub (brake disc, caliper) steers and travels; only the wheel spins.
         const rest = this.rest[hubIndex];
-        carrier.position.set(rest.x, w.hy - w.suspensionLength, rest.z);
-        carrier.quaternion.setFromAxisAngle(Y, w.steer);
-        spin.quaternion.setFromAxisAngle(X, w.rotation);
+        carrier.position.set(rest.x, w.hy - length, rest.z);
+        carrier.quaternion.setFromAxisAngle(Y, steer);
+        spin.quaternion.setFromAxisAngle(X, rotation);
         continue;
       }
       const rest = this.rest[spinIndex];
-      spin.position.set(rest.x, w.hy - w.suspensionLength, rest.z);
-      steerQ.setFromAxisAngle(Y, w.steer);
-      spin.quaternion.setFromAxisAngle(X, w.rotation).premultiply(steerQ);
+      spin.position.set(rest.x, w.hy - length, rest.z);
+      steerQ.setFromAxisAngle(Y, steer);
+      spin.quaternion.setFromAxisAngle(X, rotation).premultiply(steerQ);
     }
     const steering = model.steering;
     if (steering && wheels.length > 0) {
-      this.bones[steering.bone].quaternion.setFromAxisAngle(steering.axis, wheels[0].steer * STEERING_RATIO);
+      const steer = lerp(wheels[0].was.steer, wheels[0].steer, alpha);
+      this.bones[steering.bone].quaternion.setFromAxisAngle(steering.axis, steer * STEERING_RATIO);
     }
   }
 

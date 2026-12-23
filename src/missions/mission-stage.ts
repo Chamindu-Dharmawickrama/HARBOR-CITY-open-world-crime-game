@@ -26,6 +26,7 @@ import { BoatSim } from '../vehicles/sim/boat-sim';
 import { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import { parkedControls } from '../vehicles/sim/vehicle-controls';
 import type { VehicleDef } from '../vehicles/vehicle-def';
+import { toVehicle, toWorld } from '../vehicles/vehicle-frame';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
 import { pilotBoat } from './boat-pilot';
 import { SceneryView } from './scenery-view';
@@ -970,6 +971,7 @@ export class MissionStage implements MissionWorld {
           npc.sit(
             {
               anchor: v.view.mesh,
+              body: v.sim.body,
               seat: v.view.model.seat.clone(),
               door: (
                 v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat
@@ -1430,8 +1432,7 @@ export class MissionStage implements MissionWorld {
       }
     }
     const door = this.doorFor(v, seat);
-    v.view.mesh.updateMatrixWorld();
-    doorWorld.copy(door).applyMatrix4(v.view.mesh.matrixWorld);
+    toWorld(v, doorWorld.copy(door));
     const q = npc.motor.position;
     const dx = doorWorld.x - q.x;
     const dz = doorWorld.z - q.z;
@@ -1447,10 +1448,9 @@ export class MissionStage implements MissionWorld {
       return;
     }
     // Around the car, not through it (a walker shoves what is in the way).
-    local.set(q.x, q.y, q.z);
-    v.view.mesh.worldToLocal(local);
+    toVehicle(v, local.set(q.x, q.y, q.z));
     walkAround(local.x, local.z, door.x, door.z, v.def.width / 2, v.def.length / 2, corner);
-    local.set(corner.x, door.y, corner.z).applyMatrix4(v.view.mesh.matrixWorld);
+    toWorld(v, local.set(corner.x, door.y, corner.z));
     this.hurry(npc, local.x, local.z, dt);
   }
 
@@ -1536,6 +1536,7 @@ export class MissionStage implements MissionWorld {
     npc.sit(
       {
         anchor: v.view.mesh,
+        body: v.sim.body,
         seat: this.seatVector(v, seat),
         door: this.doorFor(v, seat).clone(),
         blend: 1,
@@ -1608,6 +1609,7 @@ export class MissionStage implements MissionWorld {
     const across = 1 - (1 - t) ** 2;
     const down = t * t;
     const f = h.flight;
+    f.remember();
     f.pos.set(
       h.from.x + (h.to.x - h.from.x) * across,
       h.from.y + (h.to.y - h.from.y) * down,
@@ -1622,8 +1624,8 @@ export class MissionStage implements MissionWorld {
   }
 
   /** Per frame: helicopter views (rotors, pose). */
-  renderUpdate(frameSeconds: number): void {
-    for (const a of this.actors.values()) if (a.heli) a.heli.view.update(a.heli.flight, frameSeconds);
+  renderUpdate(alpha: number, frameSeconds: number): void {
+    for (const a of this.actors.values()) if (a.heli) a.heli.view.update(a.heli.flight, alpha, frameSeconds);
   }
 
   private thaw(a: Actor, sim: RaycastVehicle): void {

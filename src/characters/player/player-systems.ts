@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { headingOf } from '../../core/attitude';
 import type { Vec2Out } from '../../core/input/deadzone';
+import { FIXED_STEP_SECONDS } from '../../core/loop';
 import type { InputSystem } from '../../core/input/input-system';
 import { clamp, dampAngle, wrapAngle } from '../../core/math';
 import type { Entity } from '../../ecs/entity';
@@ -20,7 +21,7 @@ import { Animator, emptyAnimatorInput, type AimStyle, type CarryStyle } from '..
 import type { ClipLibrary } from '../anim/clip';
 import { NEUTRAL_STYLE, type MotionStyle } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
-import { standFromSeat } from '../anim/seat-stand';
+import { placeInSeat, type SeatOverride } from '../anim/seat';
 import { slumpSeated } from '../anim/seated-slump';
 import type { CharacterView, GroundQuery } from '../rig/character-view';
 import {
@@ -59,23 +60,6 @@ export function createPlayerFixedSystem(player: PlayerCharacter, world: World, e
   };
 }
 
-/**
- * Seat placement while getting in, sitting in and getting out of a vehicle (filled in by the
- * vehicle layer). The character is placed in `anchor`'s frame, blending from the door stand
- * point (blend 0) to the seat (blend 1).
- */
-export interface SeatOverride {
-  anchor: THREE.Object3D;
-  seat: THREE.Vector3;
-  door: THREE.Vector3;
-  blend: number;
-  clip: 'sitDrive' | 'sitRide' | 'sitPassenger';
-  steer: number;
-  /** Interior camera: hide the body. */
-  hidden: boolean;
-}
-
-const seatLocal = new THREE.Vector3();
 const seatWorld = new THREE.Vector3();
 const seatQuat = new THREE.Quaternion();
 
@@ -96,6 +80,8 @@ export class PlayerPresentation implements RenderSystem {
   /** Interpolated feet position and yaw this frame (read by the camera). */
   readonly interpolated: PoseOut = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
   yaw = 0;
+  /** Up to when the player is animated (s, see `PlayerCharacter.simulated`). */
+  private animated = 0;
   private readonly input = emptyAnimatorInput();
   private readonly ground: GroundQuery;
   private readonly transforms: TransformStore;
@@ -136,18 +122,27 @@ export class PlayerPresentation implements RenderSystem {
   }
 
   renderUpdate(ctx: RenderContext): void {
+    this.show(ctx.alpha, false);
+  }
+
+  /** Brings the skeleton to the moment of the simulation, whatever was drawn last (see `NpcCharacter.poseNow`). */
+  poseNow(): void {
+    this.show(1, true);
+  }
+
+  private show(alpha: number, now: boolean): void {
     const player = this.player;
     const motor = player.motor;
-    const dt = ctx.frameSeconds;
-    interpolatePose(this.transforms, this.entity, ctx.alpha, this.interpolated);
+    // In simulated time: slow motion slows the movements as well, a pause stops them.
+    const time = player.simulated - (1 - alpha) * FIXED_STEP_SECONDS;
+    const dt = Math.max(0, time - this.animated);
+    this.animated = Math.max(this.animated, time);
+    interpolatePose(this.transforms, this.entity, alpha, this.interpolated);
     const pose = this.interpolated;
     const seat = this.seat;
     if (seat) {
       // In the vehicle's frame (includes a bike's lean).
-      seat.anchor.updateWorldMatrix(true, false);
-      seatLocal.lerpVectors(seat.door, seat.seat, seat.blend);
-      seatWorld.copy(seatLocal).applyMatrix4(seat.anchor.matrixWorld);
-      standFromSeat(seat.anchor.getWorldQuaternion(seatQuat), seat.blend);
+      placeInSeat(seat, now, seatWorld, seatQuat);
       this.view.setTransformQuat(seatWorld.x, seatWorld.y, seatWorld.z, seatQuat);
       this.yaw = headingOf(seatQuat);
       pose.x = seatWorld.x;
@@ -170,11 +165,11 @@ export class PlayerPresentation implements RenderSystem {
     // Knocked down: the ragdoll drives the skeleton, then the lying pose, then a blend back up.
     const ragdoll = player.ragdoll;
     if (ragdoll) {
-      ragdoll.pelvis(this.pelvis);
-      this.yaw = ragdoll.heading();
+      ragdoll.pelvis(this.pelvis, alpha);
+      this.yaw = ragdoll.heading(alpha);
       // Under the pelvis, so that the bounds of the view follow the body wherever it falls.
       const y = this.pelvis.y - 0.8 * this.view.scale;
-      ragdoll.writePose(this.pose, this.pelvis.x, y, this.pelvis.z, this.yaw);
+      ragdoll.writePose(this.pose, this.pelvis.x, y, this.pelvis.z, this.yaw, alpha);
       this.view.setTransform(this.pelvis.x, y, this.pelvis.z, this.yaw);
       this.view.setVisible(!this.cameraTooClose);
       this.view.applyPose(this.pose);

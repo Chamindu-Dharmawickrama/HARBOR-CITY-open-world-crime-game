@@ -102,6 +102,8 @@ export interface WheelState {
   /** Spin rate (rad/s) and accumulated rotation (rad) for rendering. */
   omega: number;
   rotation: number;
+  /** What the picture shows of it, as it was before the last step (it shows a blend of both). */
+  readonly was: { suspensionLength: number; steer: number; rotation: number };
   /** Normal load (N), slip ratio, slip angle (rad), combined slip, tire forces (N). */
   load: number;
   slipRatio: number;
@@ -166,6 +168,8 @@ export class RaycastVehicle implements VehicleSim {
   steerAngle = 0;
   /** Two-wheeler visual lean angle (rad, + = left) for the renderer. */
   lean = 0;
+  /** The lean before the last step (see `WheelState.was`). */
+  wasLean = 0;
   /** When false (rider thrown off, wreck) a two-wheeler is no longer held upright. */
   balanced = true;
   private readonly hit: RayHit = createRayHit();
@@ -234,6 +238,16 @@ export class RaycastVehicle implements VehicleSim {
     return this.telemetry.speed;
   }
 
+  /** At the beginning of each step, whether the vehicle is simulated, moved by poses or asleep. */
+  remember(): void {
+    this.wasLean = this.lean;
+    for (const { was, suspensionLength, steer, rotation } of this.wheels) {
+      was.suspensionLength = suspensionLength;
+      was.steer = steer;
+      was.rotation = rotation;
+    }
+  }
+
   /** Hardpoint height so that each axle sits at the road surface under static load. */
   private createWheels(): WheelState[] {
     const d = this.def;
@@ -264,6 +278,7 @@ export class RaycastVehicle implements VehicleSim {
         steer: 0,
         omega: 0,
         rotation: 0,
+        was: { suspensionLength: s.restLength - sag, steer: 0, rotation: 0 },
         load: 0,
         slipRatio: 0,
         slipAngle: 0,

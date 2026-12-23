@@ -4,7 +4,7 @@ import { wrapAngle } from '../../core/math';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { Thing } from '../../physics/contacts';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
-import { LyingBody } from '../ragdoll/lying-body';
+import { LYING_PELVIS, LyingBody } from '../ragdoll/lying-body';
 import { BODY_MASS, Ragdoll } from '../ragdoll/ragdoll';
 import type { CharacterView } from '../rig/character-view';
 import { PLAYER_COVER, PlayerCover, type CoverSpot } from './player-cover';
@@ -136,9 +136,12 @@ export class PlayerCharacter {
   /** Knockdown / death body state. */
   downState: PlayerDownState = 'none';
   ragdoll: Ragdoll | null = null;
+  /** Seconds simulated so far (the animation follows them). */
+  simulated = 0;
   /** Lying on the ground, and the way back onto the feet. */
   readonly lying: LyingBody;
   /** Where the player stood when the ragdoll started. */
+  private readonly fallen = { x: 0, y: 0, z: 0 };
   private ragdollGroundY = 0;
   /** Increments each time getting up starts (the presentation blends from the lying pose). */
   getUps = 0;
@@ -160,7 +163,7 @@ export class PlayerCharacter {
   private readonly coverProbe: PlayerCover;
   private readonly coverSpot: CoverSpot = { x: 0, y: 0, z: 0, nx: 0, nz: 1, low: true };
   private downTimer = 0;
-  private visual: { view: CharacterView; height: number; thing: Thing } | null = null;
+  private visual: { view: CharacterView; height: number; thing: Thing; poseNow: () => void } | null = null;
   private readonly pelvisTmp = { x: 0, y: 0, z: 0 };
   private placement: Placement | null = null;
   private lastLandings = 0;
@@ -189,6 +192,17 @@ export class PlayerCharacter {
     return !this.dead;
   }
 
+  /** Where the player is in the simulation: the feet, or what is below the hips after a fall. */
+  get feet(): Readonly<{ x: number; y: number; z: number }> {
+    if (this.ragdoll) {
+      this.ragdoll.pelvis(this.fallen);
+      this.fallen.y -= LYING_PELVIS;
+      return this.fallen;
+    }
+    // In a vehicle the motor follows the seat.
+    return this.motor.position;
+  }
+
   /** On the ground or tumbling (no control). */
   get knockedDown(): boolean {
     return this.downState !== 'none';
@@ -203,10 +217,10 @@ export class PlayerCharacter {
     this.stunned = Math.max(this.stunned, 0.22 * strength);
   }
 
-  /** Connects the visible body (ragdolls are built from its current pose). */
-  attachBody(view: CharacterView, height: number, entity: number): void {
+  /** Connects the visible body. A ragdoll starts from its pose, which `poseNow` brings to the present first. */
+  attachBody(view: CharacterView, height: number, entity: number, poseNow: () => void): void {
     const thing = new Thing('person', entity, 'flesh', BODY_MASS);
-    this.visual = { view, height, thing };
+    this.visual = { view, height, thing, poseNow };
     this.physics.contacts.register(thing, this.motor.collider);
   }
 
@@ -331,6 +345,7 @@ export class PlayerCharacter {
 
   /** One fixed step. */
   step(dt: number): void {
+    this.simulated += dt;
     if (this.placing) {
       this.tryPlace(dt);
       if (this.placing) return;
@@ -530,6 +545,7 @@ export class PlayerCharacter {
     const visual = this.visual;
     if (!visual || this.seated || this.motor.mode === 'swim') return false;
     this.ragdollGroundY = this.motor.position.y;
+    visual.poseNow();
     this.ragdoll = new Ragdoll(this.physics, visual.view, visual.height, vx, vy, vz, visual.thing);
     this.ragdoll.water = this.env;
     this.downState = 'ragdoll';

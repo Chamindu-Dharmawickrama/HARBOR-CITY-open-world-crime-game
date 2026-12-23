@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, dampAngle, wrapAngle } from '../core/math';
+import { clamp, dampAngle, lerp, wrapAngle } from '../core/math';
 
 export const HELI = {
   maxSpeed: 32,
@@ -39,6 +39,8 @@ export class HeliFlight {
   pitch = 0;
   /** Where the beam hits the ground, and whether it is locked on the player. */
   readonly beam = new THREE.Vector3();
+  /** The same before the last step: the picture shows it in between. */
+  readonly was = { pos: new THREE.Vector3(), beam: new THREE.Vector3(), yaw: 0, bank: 0, pitch: 0 };
   tracking = false;
   private orbit: number;
   private sweep = 0;
@@ -49,6 +51,17 @@ export class HeliFlight {
     this.beam.set(x, 0, z);
     this.orbit = orbitPhase;
     this.altitude = y;
+    this.remember();
+  }
+
+  /** At the beginning of each step. */
+  remember(): void {
+    const { was } = this;
+    was.pos.copy(this.pos);
+    was.beam.copy(this.beam);
+    was.yaw = this.yaw;
+    was.bank = this.bank;
+    was.pitch = this.pitch;
   }
 
   /**
@@ -66,6 +79,7 @@ export class HeliFlight {
     bz: number,
     searchRadius: number,
   ): void {
+    this.remember();
     // Goal on the orbit ring around the point of interest.
     this.orbit += (HELI.orbitSpeed / HELI.orbitRadius) * dt;
     const ox = gx + Math.cos(this.orbit) * HELI.orbitRadius;
@@ -157,6 +171,8 @@ export class HeliFlight {
 export class HeliView {
   readonly root = new THREE.Group();
   readonly cone: THREE.Mesh;
+  /** Where the beam is seen to hit the ground. */
+  readonly spot = new THREE.Vector3();
   private readonly rotor: THREE.Object3D;
   private readonly tailRotor: THREE.Object3D;
   private readonly body = new THREE.Group();
@@ -200,23 +216,27 @@ export class HeliView {
     this.cone.renderOrder = 5;
   }
 
-  update(f: HeliFlight, frameSeconds: number): void {
-    this.root.position.copy(f.pos);
+  /** Per frame, `alpha` of the way between the last two steps. */
+  update(f: HeliFlight, alpha: number, frameSeconds: number): void {
+    const { was } = f;
+    const pos = this.root.position.lerpVectors(was.pos, f.pos, alpha);
+    const yaw = was.yaw + wrapAngle(f.yaw - was.yaw) * alpha;
+    const spot = this.spot.lerpVectors(was.beam, f.beam, alpha);
     this.root.rotation.set(0, 0, 0);
-    this.body.rotation.set(f.pitch, f.yaw, -f.bank, 'YXZ');
+    this.body.rotation.set(lerp(was.pitch, f.pitch, alpha), yaw, -lerp(was.bank, f.bank, alpha), 'YXZ');
     this.spin += frameSeconds * 38;
     this.rotor.rotation.y = this.spin;
     this.tailRotor.rotation.x = this.spin * 1.6;
     // Beam from just under the nose to the spot.
     const cone = this.cone;
-    cone.position.set(f.pos.x + Math.sin(f.yaw) * 2.2, f.pos.y + 0.6, f.pos.z + Math.cos(f.yaw) * 2.2);
-    const dx = f.beam.x - cone.position.x;
-    const dy = f.beam.y - cone.position.y;
-    const dz = f.beam.z - cone.position.z;
+    cone.position.set(pos.x + Math.sin(yaw) * 2.2, pos.y + 0.6, pos.z + Math.cos(yaw) * 2.2);
+    const dx = spot.x - cone.position.x;
+    const dy = spot.y - cone.position.y;
+    const dz = spot.z - cone.position.z;
     const len = Math.hypot(dx, dy, dz);
     const radius = Math.tan(HELI.beamAngle) * len;
     cone.scale.set(radius, radius, len);
-    cone.lookAt(f.beam);
+    cone.lookAt(spot);
   }
 
   dispose(): void {

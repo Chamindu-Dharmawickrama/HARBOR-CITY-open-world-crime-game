@@ -447,7 +447,7 @@ export class PlayerCombat {
     let bestScore = Infinity;
     for (const t of this.combat.targets.list) {
       if (t === this.self || !t.alive || t.down || t.vehicleId >= 0) continue;
-      const q = t.view.root.position;
+      const q = t.feet;
       const dx = q.x - p.x;
       const dz = q.z - p.z;
       const d = Math.hypot(dx, dz);
@@ -462,7 +462,7 @@ export class PlayerCombat {
       }
     }
     if (best) {
-      const q = best.view.root.position;
+      const q = best.feet;
       m.yaw = Math.atan2(q.x - p.x, q.z - p.z);
     } else m.yaw = viewYaw;
   }

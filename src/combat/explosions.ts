@@ -66,7 +66,7 @@ export class Explosions {
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       if (!t.hittable) continue;
-      const p = t.view.root.position;
+      const p = t.feet;
       const cy = p.y + (t.down ? 0.3 : t.height * 0.6);
       const dx = p.x - b.x;
       const dy = cy - b.y;

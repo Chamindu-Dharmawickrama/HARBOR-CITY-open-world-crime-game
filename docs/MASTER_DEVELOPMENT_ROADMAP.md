@@ -172,9 +172,8 @@ P1-03 · **done**
   the vehicle brings more energy than its foundation holds (`breakEnergy`: bin 60 J, bench 1.2 kJ, hydrant 4 kJ, traffic
   light 5 kJ, lamp 6 kJ). A sedan at 50 to 80 km/h now loses 4 to 11 % instead of everything, and the prop flies off at
   5 to 22 m/s. A slow car pays more: a lamp takes 38 % of its speed at 15 km/h and stops it at 6 km/h. The delivery that
-  was lost because of a bin can be won. Cost: 0.03 ms per step for 30 moving cars between 200 lamps. Still open: a car
-  that stops at 6 km/h in front of a lamp gets cracked glass (V-02, P1-08), and a car that ends up on top of a knocked-off
-  lamp or bench can take 20 s to come to rest (2 of 30 scenes, the others 1 to 7 s).
+  was lost because of a bin can be won. Cost: 0.03 ms per step for 30 moving cars between 200 lamps. A car that ends up
+  on top of a knocked-off lamp or bench took up to 20 s to come to rest; P1-09 found the cause (now at most 8 s).
 
 **P1-08 · Calibrated crash damage** · V-01, V-02, V-03, V-06, part of A-04 · Complexity High · Priority High · after
 P1-02 · **done**
@@ -201,11 +200,22 @@ P1-02 · **done**
 - *Found on the way:* wrecks that lean on each other woke each other every second and never slept. Vehicles that touch
   now fall asleep together; 8 of 9 test piles come to rest within 25 s, 6 of 9 before.
 
-**P1-09 · Smooth motion, honest rules** · R-01, R-02 · Complexity Medium · Priority High
+**P1-09 · Smooth motion, honest rules** · R-01, R-02 · Complexity Medium · Priority High · **done**
 
 - Previous and current values for wheels, steering, lean, ragdoll parts, loose wheels, debris and grenades, blended in the
   frame. `CombatTarget` offers the simulation position; rules no longer read the view.
 - *Done when* at 90 and 144 Hz the steps of a flying body differ by less than 1 cm from a smooth path.
+- *Result:* `PhysicsWorld.follow` remembers where a body was before the last step (ragdoll parts, loose wheels,
+  grenades); wheels, steering, suspension, the lean of motorbikes and the helicopters keep their last values as well. All
+  are drawn less than 1 cm from a smooth path at 90 and 144 Hz (up to 14 cm before).
+- *Rules:* `CombatTarget.feet` is where someone is in the simulation, on foot, lying, tumbling or in a seat. Shots, blows,
+  blasts, fire, the fighters and the police go by it. For hit zones and at the start of a fall the skeleton is brought to
+  the moment of the simulation first (`poseNow`), so the same blast does the same damage at 20 and at 144 pictures per
+  second; the hit zones differ by 2.4 cm at most (the swing of the arms while someone speeds up). The player's own aim
+  still comes from the picture, because that is what the player sees.
+- *Animation* follows the simulated time: slow motion slows it down, the pause menu stops it.
+- *Found on the way:* a parked vehicle that fell asleep with something moving on it dropped by 20 cm every two seconds,
+  because Rapier woke its body and still called it asleep. It wakes up properly now.
 
 **P1-10 · Faults stay small** · R-03, R-04, R-10, M-01, M-02 · Complexity Medium · Priority High · **done**
 

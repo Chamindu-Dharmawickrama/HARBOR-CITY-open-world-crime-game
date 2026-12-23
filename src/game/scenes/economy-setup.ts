@@ -469,7 +469,7 @@ export function setupEconomy(
     const def = car ? ALL_VEHICLES.find((v) => v.id === car.model) : undefined;
     if (!car || !def) return 'That car is gone.';
     for (const v of vw.manager.vehicles) {
-      const p = v.view.root.position;
+      const p = v.sim.body.translation();
       if ((p.x - bay.x) ** 2 + (p.z - bay.z) ** 2 < 3.2 * 3.2) return 'The bay is blocked.';
     }
     garage.take(index);
@@ -521,7 +521,7 @@ export function setupEconomy(
       const key = actionKey(input, 'interact');
       const v = driving.vehicle;
       if (v && driving.driving) {
-        const p = v.view.root.position;
+        const p = v.sim.body.translation();
         const s = nearBay(p.x, p.z);
         if (!s) return;
         const garage = garages.get(s.def.id);
@@ -682,7 +682,7 @@ export function setupEconomy(
       let z: number;
       let radius: number = PICKUP_TUNING.radius;
       if (v) {
-        const p = v.view.root.position;
+        const p = v.sim.body.translation();
         x = p.x;
         y = p.y;
         z = p.z;

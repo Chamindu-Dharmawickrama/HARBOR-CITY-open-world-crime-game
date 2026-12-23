@@ -10,6 +10,7 @@ import type {
 import { FIXED_STEP_SECONDS } from '../core/loop';
 import { GROUPS_DYNAMIC_PROP, GROUPS_STATIC_WORLD } from './collision-groups';
 import { Contacts } from './contacts';
+import { DrawnBody } from './drawn-body';
 import type { Rapier } from './rapier';
 
 export interface RayHit {
@@ -48,6 +49,7 @@ export class PhysicsWorld {
   private readonly ray: Ray;
   private readonly events: EventQueue;
   private readonly balls = new Map<number, Ball>();
+  private readonly drawn = new Map<number, DrawnBody>();
   private readonly shapePos: Vector = { x: 0, y: 0, z: 0 };
   private readonly shapeVel: Vector = { x: 0, y: 0, z: 0 };
   private readonly identityRot = { x: 0, y: 0, z: 0, w: 1 };
@@ -70,6 +72,7 @@ export class PhysicsWorld {
   /** Advances one fixed step and works out what touched what (`contacts`). */
   step(): void {
     this.stepCount++;
+    for (const body of this.drawn.values()) body.remember();
     this.events.clear();
     this.contacts.beforeStep();
     this.world.step(this.events);
@@ -134,7 +137,15 @@ export class PhysicsWorld {
     return body;
   }
 
+  /** Keeps the last pose of a body as well, so that it can be drawn between two steps, until it is removed. */
+  follow(body: RigidBody): DrawnBody {
+    const drawn = new DrawnBody(body);
+    this.drawn.set(body.handle, drawn);
+    return drawn;
+  }
+
   removeBody(body: RigidBody): void {
+    this.drawn.delete(body.handle);
     this.contacts.forgetBody(body);
     this.world.removeRigidBody(body);
   }

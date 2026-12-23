@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FIXED_STEP_SECONDS } from '../../core/loop';
 import { smoothstep, wrapAngle } from '../../core/math';
 import { Rng } from '../../core/rng';
 import type { Entity } from '../../ecs/entity';
@@ -25,7 +26,7 @@ import {
 import type { ClipLibrary } from '../anim/clip';
 import { motionStyleFor } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
-import { standFromSeat } from '../anim/seat-stand';
+import { placeInSeat, type SeatOverride } from '../anim/seat';
 import { slumpSeated } from '../anim/seated-slump';
 import {
   CharacterMotor,
@@ -33,8 +34,7 @@ import {
   type MotorCommand,
   type MotorEnvironment,
 } from '../controller/character-motor';
-import type { SeatOverride } from '../player/player-systems';
-import { LyingBody, type LayDown } from '../ragdoll/lying-body';
+import { LYING_PELVIS, LyingBody, type LayDown } from '../ragdoll/lying-body';
 import { BODY_MASS, Ragdoll } from '../ragdoll/ragdoll';
 import type { CharacterAppearance } from '../rig/appearance';
 import { buildCharacter, buildNearDetail, disposeCharacter } from '../rig/character-mesh';
@@ -204,6 +204,9 @@ export class NpcCharacter {
   ragdoll: Ragdoll | null = null;
   /** Animate every Nth rendered frame (distance LOD set by the owner); 0 = not at all. */
   animStride = 1;
+  /** Seconds simulated so far, and up to when they are animated (never, at first). */
+  private simulated = 0;
+  private animated = -Infinity;
   /** Where the lying pose is anchored (also where the NPC stands up). */
   readonly downRoot: LyingBody['root'];
   /** Times this NPC was knocked down (tests / stats). */
@@ -212,7 +215,6 @@ export class NpcCharacter {
   private readonly cmd: MotorCommand = emptyCommand();
   private readonly input = emptyAnimatorInput();
   private animCounter = 0;
-  private animDt = 0;
   // Glances at someone nearby (the player): head yaw, seconds left looking, until the next chance.
   private headYaw = 0;
   private gazeHold = 0;
@@ -221,6 +223,8 @@ export class NpcCharacter {
   private readonly gazeRng: Rng;
   private groundY = 0;
   private readonly pelvis = { x: 0, y: 0, z: 0 };
+  private readonly place = { x: 0, y: 0, z: 0 };
+  private readonly transforms: TransformStore;
   /** Height of the root last placed (standing: the feet). */
   private rootY = 0;
   // Dying: the slump's length, the stagger along the blow, the push and part the ragdoll gets.
@@ -255,7 +259,8 @@ export class NpcCharacter {
     this.rootY = y;
     this.entity = world.create();
     world.add(this.entity, Transform);
-    teleport(world.soa(Transform), this.entity, x, y, z);
+    this.transforms = world.soa(Transform);
+    teleport(this.transforms, this.entity, x, y, z);
     this.thing = new Thing('person', this.entity, 'flesh', BODY_MASS);
     physics.contacts.register(this.thing, this.motor.collider);
   }
@@ -280,6 +285,27 @@ export class NpcCharacter {
     );
   }
 
+  /**
+   * Where they are in the simulation: the feet of someone standing, what is below the hips of someone lying
+   * or tumbling, the seat of someone in a vehicle. The picture (`view`) shows a moment before that.
+   */
+  get feet(): Readonly<{ x: number; y: number; z: number }> {
+    const { place, seat, ragdoll } = this;
+    if (seat) {
+      placeInSeat(seat, true, local, quat);
+      place.x = local.x;
+      place.y = local.y;
+      place.z = local.z;
+      return place;
+    }
+    if (ragdoll) {
+      ragdoll.pelvis(place);
+      place.y -= LYING_PELVIS;
+      return place;
+    }
+    return this.knockedDown ? this.downRoot : this.motor.position;
+  }
+
   /** Height the ragdoll started from (where the NPC stood). */
   get standY(): number {
     return this.groundY;
@@ -290,7 +316,7 @@ export class NpcCharacter {
    * that was hit jolts along the blow (see `Animator.hitReact`).
    */
   react(bone: BoneName, dx: number, dz: number, strength: number): void {
-    const yaw = this.view.heading;
+    const { yaw } = this.motor;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     // Body frame: forward (sin, cos), left (cos, −sin). A blow from the front pushes back.
@@ -326,7 +352,7 @@ export class NpcCharacter {
     r.x = p.x;
     r.y = this.rootY;
     r.z = p.z;
-    r.yaw = this.view.heading;
+    r.yaw = this.motor.yaw;
     // Shot from behind, the body folds forward.
     const yaw = r.yaw;
     this.animator.collapseForward = dx * Math.sin(yaw) + dz * Math.cos(yaw) > 0.3 ? 1 : 0;
@@ -439,6 +465,7 @@ export class NpcCharacter {
       this.ragdoll.push(vx, vy, vz);
       return;
     }
+    this.poseNow();
     this.groundY = this.state === 'dying' ? this.downRoot.y : this.motor.position.y;
     this.seat = null;
     this.vehicleId = -1;
@@ -479,6 +506,7 @@ export class NpcCharacter {
   }
 
   step(dt: number, transforms: TransformStore): void {
+    this.simulated += dt;
     const cmd = this.cmd;
     cmd.moveX = 0;
     cmd.moveZ = 0;
@@ -557,36 +585,53 @@ export class NpcCharacter {
     this.animator.collapse = smoothstep(0.1, 1, u);
   }
 
-  render(ctx: RenderContext, transforms: TransformStore): void {
+  /** The picture, `ctx.alpha` of the way between the last two steps. */
+  render(ctx: RenderContext): void {
+    this.show(ctx.alpha, false);
+  }
+
+  /**
+   * Brings the skeleton to the moment of the simulation, whatever was drawn last: hits and falls must not
+   * depend on the display. The next picture moves it back.
+   */
+  poseNow(): void {
+    this.show(1, true);
+  }
+
+  private show(alpha: number, now: boolean): void {
     const seat = this.seat;
     const input = this.input;
+    // In simulated time: slow motion slows the movements as well, a pause stops them.
+    const time = this.simulated - (1 - alpha) * FIXED_STEP_SECONDS;
+    const due = this.animated === -Infinity ? 0 : time - this.animated;
     if (this.ragdoll) {
       // Physics drives the skeleton. The root goes under the pelvis, so the view's bounds follow
       // the body wherever it falls (bounds are centred 0.8 × scale above the root).
-      this.ragdoll.pelvis(this.pelvis);
-      const yaw = this.ragdoll.heading();
+      this.ragdoll.pelvis(this.pelvis, alpha);
+      const yaw = this.ragdoll.heading(alpha);
       const y = this.pelvis.y - 0.8 * this.view.scale;
-      this.ragdoll.writePose(this.pose, this.pelvis.x, y, this.pelvis.z, yaw);
+      this.ragdoll.writePose(this.pose, this.pelvis.x, y, this.pelvis.z, yaw, alpha);
       this.view.setTransform(this.pelvis.x, y, this.pelvis.z, yaw);
       this.view.applyPose(this.pose);
+      this.animated = time;
       return;
     }
     if (this.state === 'down' || this.state === 'dead') {
       const r = this.downRoot;
       this.view.setTransform(r.x, r.y, r.z, r.yaw);
       this.view.applyPose(this.lying.pose);
+      this.animated = time;
       return;
     }
     if (seat) {
-      seat.anchor.updateWorldMatrix(true, false);
-      local.lerpVectors(seat.door, seat.seat, seat.blend).applyMatrix4(seat.anchor.matrixWorld);
-      standFromSeat(seat.anchor.getWorldQuaternion(quat), seat.blend);
+      placeInSeat(seat, now, local, quat);
       this.view.setTransformQuat(local.x, local.y, local.z, quat);
       input.seatedClip = seat.blend > 0.2 ? seat.clip : null;
       input.steer = seat.steer;
       if (!this.alive) {
         // Killed at the wheel: slumped, no more animation.
         this.view.applyPose(this.pose);
+        this.animated = time;
         return;
       }
     } else if (this.state === 'getUp' || this.state === 'dying') {
@@ -594,16 +639,16 @@ export class NpcCharacter {
       this.view.setTransform(r.x, r.y, r.z, r.yaw);
       input.seatedClip = null;
     } else {
-      interpolatePose(transforms, this.entity, ctx.alpha, this.interpolated);
+      interpolatePose(this.transforms, this.entity, alpha, this.interpolated);
       const pose = this.interpolated;
       this.view.setTransform(pose.x, pose.y, pose.z, 2 * Math.atan2(pose.qy, pose.qw));
       input.seatedClip = null;
     }
-    // Distance LOD: far characters animate every few frames (with the accumulated time).
-    this.animDt += ctx.frameSeconds;
-    if (this.animStride <= 0) return;
-    if (++this.animCounter < this.animStride) return;
+    // Distance LOD: far characters animate every few frames.
+    if (!now && (this.animStride <= 0 || ++this.animCounter < this.animStride)) return;
     this.animCounter = 0;
+    if (due < 0) return;
+    this.animated = time;
     const motor = this.motor;
     input.mode = seat || this.state === 'getUp' ? 'ground' : motor.mode;
     input.speed = seat || this.state === 'getUp' ? 0 : motor.speed;
@@ -619,8 +664,7 @@ export class NpcCharacter {
     input.handsUp = aim.handsUp && able;
     input.heading = this.view.heading;
     input.lookYaw = this.headYaw;
-    this.animator.update(input, this.animDt, this.pose);
-    this.animDt = 0;
+    this.animator.update(input, due, this.pose);
     this.view.applyPose(this.pose);
   }
 
@@ -883,7 +927,7 @@ export class NpcManager {
       name: 'npcViews',
       phase: 'animation',
       renderUpdate: (ctx): void => {
-        for (const npc of this.npcs) npc.render(ctx, this.transforms);
+        for (const npc of this.npcs) npc.render(ctx);
         const viewer = this.shadowViewer;
         if (!viewer) return;
         const r2 = this.shadowCastDistance * this.shadowCastDistance;

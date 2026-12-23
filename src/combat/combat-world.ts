@@ -154,7 +154,7 @@ export class CombatWorld {
       name: 'combatEffects',
       phase: 'ui',
       renderUpdate: (ctx) => {
-        this.projectiles.sync();
+        this.projectiles.sync(ctx.alpha);
         this.fire.renderUpdate(ctx.frameSeconds);
         this.fx?.update(ctx.frameSeconds, camera);
       },

@@ -5,6 +5,7 @@ import type { Rng } from '../../core/rng';
 import type { FixedSystem, RenderContext, RenderSystem } from '../../ecs/scheduler';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { Thing, type Side, type Touch } from '../../physics/contacts';
+import type { DrawnBody } from '../../physics/drawn-body';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import { PARTICLES, type ParticleSystem } from '../../rendering/particles/particle-system';
 import type { VehicleModel } from '../body/vehicle-mesh';
@@ -54,6 +55,7 @@ const DEBRIS_GROUPS = interactionGroups(
 
 interface LooseWheel {
   body: RigidBody;
+  drawn: DrawnBody;
   mesh: THREE.Mesh;
   age: number;
 }
@@ -191,10 +193,8 @@ export class VehicleDamage {
           }
         }
         for (const w of this.looseWheels) {
-          w.body.translation(vec);
-          w.mesh.position.set(vec.x, vec.y, vec.z);
-          const r = w.body.rotation();
-          w.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+          w.drawn.position(ctx.alpha, w.mesh.position);
+          w.drawn.rotation(ctx.alpha, w.mesh.quaternion);
         }
         if (this.flashTime > 0) {
           this.flashTime = Math.max(0, this.flashTime - dt);
@@ -539,7 +539,7 @@ export class VehicleDamage {
     mesh.scale.set(v.def.wheelWidth, v.def.wheelRadius, v.def.wheelRadius);
     mesh.castShadow = true;
     this.scene.add(mesh);
-    this.looseWheels.push({ body, mesh, age: 0 });
+    this.looseWheels.push({ body, drawn: this.physics.follow(body), mesh, age: 0 });
     for (let i = 0; i < 12; i++)
       this.glow.emit(
         vec.x,

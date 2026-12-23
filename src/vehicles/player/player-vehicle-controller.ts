@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import type { PlayerCharacter } from '../../characters/player/player-character';
-import type {
-  PlayerCameraSystem,
-  PlayerPresentation,
-  SeatOverride,
-} from '../../characters/player/player-systems';
+import type { SeatOverride } from '../../characters/anim/seat';
+import type { PlayerCameraSystem, PlayerPresentation } from '../../characters/player/player-systems';
 import type { EventBus, GameEvents } from '../../core/events';
 import type { Vec2Out } from '../../core/input/deadzone';
 import type { InputSystem } from '../../core/input/input-system';
@@ -79,6 +76,7 @@ export class PlayerVehicleController {
   readonly chase: ChaseCamera;
   private readonly seat: SeatOverride = {
     anchor: new THREE.Object3D(),
+    body: null,
     seat: new THREE.Vector3(),
     door: new THREE.Vector3(),
     blend: 0,
@@ -665,6 +663,7 @@ export class PlayerVehicleController {
   private prepareSeat(v: VehicleInstance): void {
     const seat = this.seat;
     seat.anchor = v.view.mesh;
+    seat.body = v.sim.body;
     seat.seat.copy(v.view.model.seat);
     seat.clip = v.def.kind === 'bike' ? 'sitRide' : 'sitDrive';
     seat.blend = 0;

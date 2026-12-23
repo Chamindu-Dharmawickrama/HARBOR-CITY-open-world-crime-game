@@ -131,10 +131,11 @@ describe('procedural vehicle bodies', () => {
       suspensionLength: 0.2,
       steer: i < 2 ? 0.4 : 0,
       rotation: 1.2,
+      was: { suspensionLength: 0.2, steer: 0, rotation: 1 },
       detached: false,
       flat: false,
     }));
-    a.updateWheels(wheels as unknown as Parameters<VehicleView['updateWheels']>[0]);
+    a.updateWheels(wheels as unknown as Parameters<VehicleView['updateWheels']>[0], 1);
     const hub = a.bones[model.hubBones[0]];
     const spin = a.bones[model.wheelBones[0]];
     expect(hub.quaternion.y).toBeCloseTo(Math.sin(0.2), 5);

@@ -2,6 +2,7 @@ import type { ImpulseJoint, RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import type { Thing } from '../../physics/contacts';
+import type { DrawnBody } from '../../physics/drawn-body';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import type { Pose } from '../anim/pose';
 import type { CharacterView } from '../rig/character-view';
@@ -173,6 +174,7 @@ const v3 = new THREE.Vector3();
 const q1 = new THREE.Quaternion();
 const q2 = new THREE.Quaternion();
 const qInv = new THREE.Quaternion();
+const hips = { x: 0, y: 0, z: 0 };
 const partOfBone = new Int8Array(BONES.length).fill(-1);
 PARTS.forEach((p, i) => (partOfBone[BONE_INDEX[p.bone]] = i));
 /** Per part: the bones without parts between its parent part's bone and its own, top first. */
@@ -193,6 +195,7 @@ const BETWEEN: readonly (readonly number[])[] = PARTS.map((p) => {
  */
 export class Ragdoll {
   readonly bodies: RigidBody[] = [];
+  private readonly drawn: DrawnBody[] = [];
   readonly joints: ImpulseJoint[] = [];
   /** Seconds since creation, and seconds all parts have been nearly still. */
   age = 0;
@@ -263,6 +266,7 @@ export class Ragdoll {
       const collider = world.createCollider(desc, body);
       if (who) physics.contacts.register(who, collider, part.bone);
       this.bodies.push(body);
+      this.drawn.push(physics.follow(body));
     }
     // Joints: anchors are offsets from the parent part's bone through any frozen bones (as posed).
     for (let i = 1; i < PARTS.length; i++) {
@@ -399,19 +403,15 @@ export class Ragdoll {
     return this.stillTime > 0.75 || this.age > 9;
   }
 
-  /** Pelvis position (for obstacle checks, getting up, despawning). */
-  pelvis(out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
-    const t = this.bodies[0].translation();
-    out.x = t.x;
-    out.y = t.y;
-    out.z = t.z;
+  /** Pelvis position now, or as the picture shows it (`alpha` between the last two steps). */
+  pelvis(out: { x: number; y: number; z: number }, alpha = 1): { x: number; y: number; z: number } {
+    this.drawn[0].position(alpha, out);
     return out;
   }
 
   /** Heading the body faces when lying (from the torso), radians. */
-  heading(): number {
-    const q = this.bodies[1].rotation();
-    q1.set(q.x, q.y, q.z, q.w);
+  heading(alpha = 1): number {
+    this.drawn[1].rotation(alpha, q1);
     v1.set(0, 0, 1).applyQuaternion(q1);
     v2.set(0, 1, 0).applyQuaternion(q1);
     // Lying down the body's up axis is horizontal: face along it (head direction).
@@ -422,16 +422,13 @@ export class Ragdoll {
 
   /**
    * Writes the ragdoll onto a skeleton pose relative to a root at (rx, ry, rz) facing `yaw`:
-   * bone rotations from the parts (frozen bones as they started) and the hips offset. `pelvisY`
-   * puts the pelvis at that height instead of where its body is.
+   * bone rotations from the parts (frozen bones as they started) and the hips offset. `alpha`: between the
+   * last two steps, for the picture. `pelvisY` puts the pelvis at that height instead of where its body is.
    */
-  writePose(out: Pose, rx: number, ry: number, rz: number, yaw: number, pelvisY?: number): void {
+  writePose(out: Pose, rx: number, ry: number, rz: number, yaw: number, alpha = 1, pelvisY?: number): void {
     q2.setFromAxisAngle(v1.set(0, 1, 0), yaw);
     qInv.copy(q2).invert();
-    for (let i = 0; i < PARTS.length; i++) {
-      const r = this.bodies[i].rotation();
-      this.rot[i].set(r.x, r.y, r.z, r.w);
-    }
+    for (let i = 0; i < PARTS.length; i++) this.drawn[i].rotation(alpha, this.rot[i]);
     for (let b = 0; b < BONES.length; b++) {
       const o = b * 4;
       const p = partOfBone[b];
@@ -460,7 +457,7 @@ export class Ragdoll {
       out.rot[o + 2] = q1.z;
       out.rot[o + 3] = q1.w;
     }
-    const h = this.bodies[0].translation();
+    const h = this.pelvis(hips, alpha);
     const restHips = this.view.rig.rest[BONE_INDEX.hips];
     v1.set(h.x - rx, (pelvisY ?? h.y) - ry, h.z - rz).applyQuaternion(qInv);
     out.hips[0] = v1.x - restHips.x;
@@ -473,5 +470,6 @@ export class Ragdoll {
     for (const b of this.bodies) this.physics.removeBody(b);
     this.joints.length = 0;
     this.bodies.length = 0;
+    this.drawn.length = 0;
   }
 }

@@ -77,6 +77,8 @@ export class HitboxSet {
     private readonly view: CharacterView,
     height: number,
     build: number,
+    /** Brings the skeleton to the moment of the simulation. */
+    private readonly poseNow: () => void,
   ) {
     this.scale = height / REFERENCE_HEIGHT;
     this.wideScale = this.scale * (0.8 + 0.2 * build);
@@ -84,6 +86,7 @@ export class HitboxSet {
 
   /** Recomputes every capsule from the skeleton (updates the view's world matrices). */
   update(): void {
+    this.poseNow();
     const bones = this.view.rig.bones;
     this.view.root.updateMatrixWorld(true);
     const s = this.scale;

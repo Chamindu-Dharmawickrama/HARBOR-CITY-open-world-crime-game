@@ -162,7 +162,7 @@ export function setupCombat(
   const { player, presentation } = handle;
   const playerTarget = new PlayerTarget(
     player,
-    presentation.view,
+    presentation,
     handle.entity,
     PLAYER_APPEARANCE.body,
     () => driving.vehicle?.id ?? -1,
@@ -411,7 +411,7 @@ export function setupCombat(
     let bestD = Infinity;
     for (const t of world.targets.list) {
       if (t === playerTarget || !filter(t)) continue;
-      const q = t.view.root.position;
+      const q = t.feet;
       const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2;
       if (d < bestD) {
         bestD = d;
@@ -458,7 +458,7 @@ export function setupCombat(
       hit.hitbox = 1;
       hit.attacker = playerTarget.id;
       hit.attackerFaction = 'player';
-      const p = t.view.root.position;
+      const p = t.feet;
       const q = player.motor.position;
       const len = Math.hypot(p.x - q.x, p.z - q.z) || 1;
       hit.x = p.x;
@@ -550,7 +550,7 @@ export function setupCombat(
     const p = player.motor.position;
     return world.targets.list
       .map((t) => {
-        const q = t.view.root.position;
+        const q = t.feet;
         const npc = (t as NpcTarget).npc as NpcCharacter | undefined;
         return {
           id: t.id,

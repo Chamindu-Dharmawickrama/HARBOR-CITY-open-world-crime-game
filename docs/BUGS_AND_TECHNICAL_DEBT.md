@@ -90,8 +90,8 @@ finding is fixed; its text below still describes the state at the audit.
 | A-04 | Many events are silent | High | code | P1-08 (glass), done; P6-05 |
 | A-05 | No engine Doppler, one horn per class, one fire loop | Low | code | P6-06 |
 | A-06 | Footsteps come from the first six walkers in a list, not the nearest | Low | code | P1-12 |
-| R-01 | Wheels, ragdolls and thrown objects are drawn at the raw 60 Hz pose | High | test | P1-09 |
-| R-02 | Rules read the drawn pose | Medium | code | P1-09 |
+| R-01 | Wheels, ragdolls and thrown objects are drawn at the raw 60 Hz pose | High | test | P1-09, done |
+| R-02 | Rules read the drawn pose | Medium | code | P1-09, done |
 | R-03 | One exception in any system stops the game for good | High | code | P1-10, done |
 | R-04 | A crashed mesh worker leaves holes in the city | Medium | code | P1-10, done |
 | R-05 | Half of the main thread goes into draw submission; street level has little reserve | High | measured | P1-14, P7-01 |

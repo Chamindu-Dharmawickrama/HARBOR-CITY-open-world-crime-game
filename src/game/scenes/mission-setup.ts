@@ -471,7 +471,7 @@ export function setupMissions(
         w.distance = Math.hypot(t.x - playerPos.x, t.z - playerPos.z);
       }
       hud.update(state, ctx.frameSeconds);
-      stage.renderUpdate(ctx.frameSeconds);
+      stage.renderUpdate(ctx.alpha, ctx.frameSeconds);
       // World markers.
       markers.begin(ctx.frameSeconds);
       if (flow === 'free') for (const m of board.available) markers.start(m.place.x, m.place.y, m.place.z);

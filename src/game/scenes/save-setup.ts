@@ -60,7 +60,7 @@ export function setupSaves(engine: Engine, deps: SaveSceneDeps): SaveHandle {
 
   const capture = (): SaveGame => {
     const v = driving.vehicle;
-    const p = v ? v.view.root.position : player.motor.position;
+    const p = v ? v.sim.body.translation() : player.motor.position;
     const vitals = player.vitals;
     const ammo: Record<string, number> = {};
     for (const w of inventory.weapons) if (w.def.ammo) ammo[w.def.ammo] = inventory.reserve(w.def.ammo);
@@ -280,7 +280,7 @@ export function setupSaves(engine: Engine, deps: SaveSceneDeps): SaveHandle {
   }));
   probes.register('progress', () => {
     const v = driving.vehicle;
-    const p = v ? v.view.root.position : player.motor.position;
+    const p = v ? v.sim.body.translation() : player.motor.position;
     return {
       x: p.x,
       y: p.y,

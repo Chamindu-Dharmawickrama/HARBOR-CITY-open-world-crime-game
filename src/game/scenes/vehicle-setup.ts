@@ -102,6 +102,7 @@ export function setupVehicles(
     },
   );
 
+  scheduler.addFixed(manager.createSnapshotSystem());
   scheduler.addFixed(npcs.createFixedSystem());
   scheduler.addFixed(recovery.createFixedSystem());
   scheduler.addFixed(manager.createFixedSystem());
@@ -337,6 +338,7 @@ export function setupDriving(
         npc.sit(
           {
             anchor: v.view.mesh,
+            body: v.sim.body,
             seat: v.view.model.seat.clone(),
             door: (v.view.model.doors[0]?.stand ?? v.view.model.seat).clone(),
             blend: 1,

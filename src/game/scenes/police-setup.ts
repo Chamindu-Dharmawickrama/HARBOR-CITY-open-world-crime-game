@@ -362,7 +362,7 @@ export function setupPolice(
       };
       for (const t of combat.world.targets.list) {
         if (t === playerTarget || !t.alive || t.down) continue;
-        const q = t.view.root.position;
+        const q = t.feet;
         if ((q.x - x) ** 2 + (q.z - z) ** 2 > r2) continue;
         const npc = (t as NpcTarget).npc;
         const seated = t.vehicleId >= 0;

@@ -60,7 +60,7 @@ export class FireSystem {
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       if (!t.hittable || t.vehicleId >= 0) continue;
-      const p = t.view.root.position;
+      const p = t.feet;
       const s = field.strengthAt(p.x, p.y, p.z, 0.25);
       if (s <= 0.05) continue;
       const hit = this.hit;

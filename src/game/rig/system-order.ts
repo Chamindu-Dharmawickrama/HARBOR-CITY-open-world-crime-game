@@ -4,7 +4,7 @@
  * the rig goes through the same steps as a crash in the game.
  */
 export const SIMULATION_ORDER = {
-  input: ['timeOfDay', 'transformSnapshot'],
+  input: ['timeOfDay', 'transformSnapshot', 'vehicleSnapshot'],
   ai: ['crowd'],
   gameplay: [],
   prePhysics: ['npcs', 'vehicleRecovery', 'vehicles', 'breakaway', 'player', 'peopleAndVehicles'],

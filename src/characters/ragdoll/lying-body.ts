@@ -6,9 +6,10 @@ import { Pose } from '../anim/pose';
 import { MOTOR, type MotorEnvironment } from '../controller/character-motor';
 import type { Ragdoll } from './ragdoll';
 
+/** The pelvis of someone lying is this far above what carries them (m). */
+export const LYING_PELVIS = 0.15;
+
 const LYING = {
-  /** The pelvis of someone lying is this far above what carries them (m). */
-  pelvis: 0.15,
   /** How far below the pelvis the support is looked for (m). */
   reach: 4,
   /** People get up where they lie, else on the nearest of these rings around it (m) with room to stand. */
@@ -74,10 +75,10 @@ export class LyingBody {
     else if (this.below(pelvis.x, pelvis.y, pelvis.z)) {
       r.y = Math.min(hit.y, pelvis.y);
       this.carriedBy(this.onVehicle() ? (hit.collider?.parent() ?? null) : null);
-    } else r.y = pelvis.y - LYING.pelvis;
-    if (how !== 'here') height = r.y + LYING.pelvis;
+    } else r.y = pelvis.y - LYING_PELVIS;
+    if (how !== 'here') height = r.y + LYING_PELVIS;
     this.pelvisY = height ?? pelvis.y;
-    ragdoll.writePose(this.pose, r.x, r.y, r.z, r.yaw, height);
+    ragdoll.writePose(this.pose, r.x, r.y, r.z, r.yaw, 1, height);
   }
 
   /** Height of what is below a tumbling body, `otherwise` over open water or nothing. */

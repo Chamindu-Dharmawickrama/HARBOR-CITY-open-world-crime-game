@@ -158,7 +158,7 @@ export class CollisionRig {
     this.combat = setupCombatCore(engine, this.vehicles, water);
     if (body) {
       const { player, presentation, entity } = body;
-      this.combat.addPlayer(new PlayerTarget(player, presentation.view, entity, PLAYER_APPEARANCE.body, () => -1));
+      this.combat.addPlayer(new PlayerTarget(player, presentation, entity, PLAYER_APPEARANCE.body, () => -1));
     }
     // Rays and shape tests see new colliders after one step.
     engine.physics.world.step();

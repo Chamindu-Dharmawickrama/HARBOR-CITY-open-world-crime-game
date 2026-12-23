@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { EventBus, GameEvents } from '../core/events';
 import type { Rng } from '../core/rng';
 import type { VehicleDamage } from '../vehicles/damage/vehicle-damage';
+import { toVehicle } from '../vehicles/vehicle-frame';
 import type { VehicleInstance } from '../vehicles/vehicle-manager';
 import type { CombatFx } from './effects/combat-fx';
 import { emptyShotHit, type Hitscan } from './hitscan';
@@ -86,7 +87,6 @@ export type ShotLineListener = (
 const MAX_PELLETS = 16;
 const dir = { x: 0, y: 0, z: 0 };
 const local = new THREE.Vector3();
-const quat = new THREE.Quaternion();
 
 /** Engine damage per point of bullet damage on a vehicle. */
 const VEHICLE_DAMAGE = 1.5;
@@ -301,10 +301,7 @@ export class Gunfire {
 
   private vehicleHit(v: VehicleInstance, damage: number, x: number, y: number, z: number): void {
     this.vehicleDamage?.damage(v, damage * VEHICLE_DAMAGE);
-    const root = v.view.root;
-    quat.copy(root.quaternion).invert();
-    local.set(x, y, z).sub(root.position).applyQuaternion(quat);
-    if (local.y > v.def.height * 0.55) this.glassHit(v);
+    if (toVehicle(v, local.set(x, y, z)).y > v.def.height * 0.55) this.glassHit(v);
   }
 
   /** A bullet through a window: intact → cracked → shattered. */

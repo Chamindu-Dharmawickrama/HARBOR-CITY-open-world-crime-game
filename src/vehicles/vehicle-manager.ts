@@ -1,6 +1,7 @@
 import type { Collider } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { Attitude } from '../core/attitude';
+import { lerp } from '../core/math';
 import { Headlights } from '../rendering/effects/headlights';
 import type { NpcCharacter } from '../characters/npc/npc-character';
 import type { Entity } from '../ecs/entity';
@@ -91,6 +92,7 @@ const lampRot = new THREE.Quaternion();
 const lampScale = new THREE.Vector3(1, 1, 1);
 /** Headlight beams are drawn for running vehicles within this distance of the camera (m). */
 const BEAM_RANGE = 120;
+const drift = { x: 0, y: 0, z: 0 };
 /** A vehicle without a driver falls asleep after lying still for this long (s). */
 const SLEEP_AFTER = 1;
 
@@ -280,6 +282,17 @@ export class VehicleManager {
     return best;
   }
 
+  /** First in each step: what the wheels look like now, for the pictures between this step and the next. */
+  createSnapshotSystem(): FixedSystem {
+    return {
+      name: 'vehicleSnapshot',
+      phase: 'input',
+      fixedUpdate: (): void => {
+        for (const { sim } of this.vehicles) if (sim instanceof RaycastVehicle) sim.remember();
+      },
+    };
+  }
+
   /** Fixed step: every vehicle simulation (driverless ones hold their brakes). */
   createFixedSystem(): FixedSystem {
     return {
@@ -313,6 +326,9 @@ export class VehicleManager {
           // which momentarily add ~g·dt of vertical speed. Not while it floats and fills with
           // water (asleep, it would hang in the water forever).
           const body = v.sim.body;
+          // Something that touches it wakes the body inside Rapier, which still calls it asleep: it would
+          // drop until it sits on the road, without its suspension.
+          if (body.isSleeping() && body.linvel(drift).y !== 0) body.wakeUp();
           const afloat = water.submerged > 0 && water.flooded < 0.99 && v.def.kind !== 'boat';
           if (v.driver === 'none' && !v.righting && !v.onFire && !afloat && !body.isSleeping()) {
             const lv = body.linvel();
@@ -359,8 +375,8 @@ export class VehicleManager {
             v.view.setDetail(d2 < (v.view.near ? nearOut2 : nearIn2));
           } else v.view.setDetail(true);
           if (v.sim instanceof RaycastVehicle) {
-            v.view.updateWheels(v.sim.wheels);
-            if (v.def.kind === 'bike') v.view.setLean(v.sim.lean);
+            v.view.updateWheels(v.sim.wheels, ctx.alpha);
+            if (v.def.kind === 'bike') v.view.setLean(lerp(v.sim.wasLean, v.sim.lean, ctx.alpha));
           }
           v.view.update(ctx.frameSeconds);
           const t = v.sim.telemetry;
