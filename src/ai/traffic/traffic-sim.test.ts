@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CITY } from '../../content/city';
 import { Rng } from '../../core/rng';
+import { given, knownBug } from '../../core/testing/known-bug';
 import { generateCity } from '../../world/gen/city-layout';
 import { LaneNetwork } from './lane-network';
 import { ObstacleField } from './obstacles';
@@ -120,6 +121,33 @@ describe('traffic simulation (headless, whole city)', () => {
       sim.step(dt, t);
     }
     expect(car.v).toBeGreaterThan(3);
+  });
+
+  /** Speed of a car after 12 s, with a person beside whom the road leads `height` m higher or lower. */
+  const speedPast = (height: number): number => {
+    const field = new ObstacleField();
+    const sim = new TrafficSim(net, 7, field);
+    const lane = net.spawnLanes.find((l) => net.length[l] > 120 && net.speed[l] > 10) ?? -1;
+    given(lane >= 0, 'there is a long street');
+    const car = sim.addCar(lane, 5, 8, 4.5, 1.9, profile(new Rng(1)));
+    const at = net.sample(lane, 70, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
+    let slowest = Infinity;
+    for (let t = 0; t < 12; t += 1 / 60) {
+      field.clear();
+      field.add(at.x, at.y + height, at.z, 0.4, 0, 0, false);
+      sim.step(1 / 60, t);
+      if (car.lane === lane && car.s < 72) slowest = Math.min(slowest, car.v);
+    }
+    return slowest;
+  };
+
+  it('REG-N05: stops for a person on the road', () => {
+    expect(speedPast(0)).toBeLessThan(0.3);
+  });
+
+  knownBug('REG-N05: drives on when the person is on a bridge above or in the tunnel below', () => {
+    expect(speedPast(8), 'above').toBeGreaterThan(5);
+    expect(speedPast(-8), 'below').toBeGreaterThan(5);
   });
 
   it('a held car stops and the queue behind it waits', () => {

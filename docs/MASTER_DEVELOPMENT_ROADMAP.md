@@ -1,7 +1,7 @@
 # Master development roadmap
 
-State of the code: commit `68aca9c`, audited on 2026-12-23. **Nothing in this plan has been started. It waits for the
-owner's approval.**
+State of the code: commit `68aca9c`, audited on 2026-12-23. **Approved by the owner on 2026-12-23. Phase 1 is under way;
+finished tasks are marked in section 3.**
 
 This document says what to build, in which order, and how to tell that it is done. The reasons are in
 `BUGS_AND_TECHNICAL_DEBT.md` (findings such as K-02), the target in `NEXT_GENERATION_GAME_VISION.md`, the technical
@@ -89,12 +89,14 @@ together. The plan gives no dates, because the audit offers no basis for them.
 Suggested order: safety net (01, 13, 10) → contacts (02, 03, 04, 07, 08) → falls (05, 06) → corrections (09, 11, 12, 15) →
 frame time (14).
 
-**P1-01 · Collision test rig** · Q-01 · Complexity Medium · Priority High
+**P1-01 · Collision test rig** · Q-01 · Complexity Medium · Priority High · **done**
 
 - A harness in the style of `src/vehicles/handling-harness.ts` that puts vehicles, people, crowd, props, walls and slopes
   together and runs the real systems in the order of the game. The experiments of the audit are the starting point.
 - For every finding of this phase a test that shows the error, marked as expected to fail.
 - *Done when* these tests fail for the right reason and the whole set runs in under two minutes.
+- *Result:* `src/game/rig`, described in section 5 of the test plan. 70 tests in Vitest and one in the browser show
+  the findings of this phase; the rig needs about half a minute.
 
 **P1-02 · Impact pipeline** · K-01 · Complexity High · Priority **Critical** · after P1-01
 

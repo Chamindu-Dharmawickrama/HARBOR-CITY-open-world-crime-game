@@ -174,20 +174,44 @@ Rules for new tests, drawn from the errors above:
 
 ## 5 The collision rig
 
-Task P1-01. The audit already used a first version of it for its experiments, so the approach is proven.
+Built in task P1-01, in `src/game/rig`. Run it with `npx vitest run src/game/rig`.
 
 **What it contains.** Flat ground, walls at any angle, slopes of 5, 10 and 20 %, a flat roof, a quay with water, all
 prop types, a straight sidewalk with a crowd, and vehicles of every class. It uses the real classes `VehicleManager`,
 `VehicleDamage`, `NpcManager`, `Crowd`, `PropManager` and `EventBus`, in the order in which `src/game/engine.ts` and the
-set-ups in `src/game/scenes` register them. It builds on `createPad()` in `src/vehicles/handling-harness.ts` and
-`recoveryYard()` in `src/vehicles/recovery/recovery-harness.ts`.
+set-ups in `src/game/scenes` register them: `CollisionRig` calls the same set-up functions as the game on an engine
+without a page (`createHeadlessEngine()`). `SIMULATION_ORDER` and `PICTURE_ORDER` in `src/game/rig/system-order.ts` hold
+the order, and `e2e/rig.spec.ts` compares them with the running game. The ground is a triangle mesh like the one of the
+city, because people sink into very large boxes (single precision). A second kind of ground is a piece of the real city,
+seed 74613.
 
 **What it offers.** A few functions that return a report instead of asserting inside: a crash (vehicle, speed, target,
 angle, offset), a fall (person, impulse, ground), a crowd run (people, obstacles, seconds). The report holds speed before
 and after, all impacts and events with their step, health, glass, wheels, and the final position of everything.
 
 **How it is used.** In the first task each finding gets a test marked as expected to fail (`it.fails` in Vitest). The fix
-removes the mark. When a test starts to pass by accident, Vitest reports that as well.
+removes the mark. When a test starts to pass by accident, Vitest reports that as well. Two helpers in
+`src/core/testing/known-bug.ts` keep these marks honest:
+
+- `knownBug(name, body)` accepts only a failed expectation as the known error. Any other exception fails the run.
+- `given(condition, what)` states what must be true before the test can say anything, such as "the car reached the wall".
+
+`VITE_SHOW_BUGS=1 npx vitest run <file>` runs them as ordinary tests and prints how each one fails.
+
+| File in `src/game/rig` | Covers |
+|---|---|
+| `vehicle-crash.int.test.ts` | REG-K01, REG-K02, REG-V01 to REG-V03, REG-V06, REG-A04 (glass) |
+| `people-and-cars.int.test.ts` | REG-K03, REG-K05 to REG-K07 |
+| `falls.int.test.ts` | REG-K04, REG-C01 |
+| `display-rate.int.test.ts` | REG-R01, REG-R02, PV-7 |
+| `city.int.test.ts` | REG-K08, REG-K10, REG-N06, REG-W04 |
+| `drives.int.test.ts`, `mission-ram.int.test.ts` | Taxi fares and deliveries with real physics (section 9), REG-M01 |
+| `physics-laws.int.test.ts` | PV-2 to PV-6, PV-8 |
+| `rig.int.test.ts` | REG-Q01: order of the systems, PV-1, PV-10, what we rely on in Rapier, and that the check of the rules in section 6 finds planted errors |
+
+Findings that need no rig have their test beside the code: REG-N05 in `traffic-sim.test.ts`, REG-A06 in
+`footsteps.test.ts`, REG-M02 in `mission-runner.test.ts`, REG-R03 in `events.test.ts` and `scheduler-faults.test.ts`,
+REG-R04 in `worker-pool.test.ts`. REG-R10 is `e2e/context-loss.spec.ts`.
 
 ### Experiments that become permanent tests
 
@@ -219,7 +243,7 @@ These checks compare the simulation with physical laws, not with the present beh
 | PV-5 | Speeds after a crash follow the ratio of the masses | 10 % |
 | PV-6 | Stacks and wrecks come to rest | After 10 s all asleep, drift below 5 cm |
 | PV-7 | The result does not depend on the display rate | Same result when drawn at 30, 60, 90 and 144 Hz and in slow motion |
-| PV-8 | Braking distance equals speed² ÷ (2 × grip × 9.81) on every surface | 15 % |
+| PV-8 | Braking distance equals speed² ÷ (2 × grip × 9.81) on every surface | 15 %; 20 % above 3,000 kg, whose rear brakes are held back on purpose |
 | PV-9 | Free fall | 1 % (exists in `physics.int.test.ts`) |
 | PV-10 | The same run twice gives the same result | Same positions at the end |
 
@@ -351,7 +375,7 @@ section 4.
 | **REG-R01** | Flying body, wheel, steering, grenade, drawn at 90 and 144 Hz | Less than 1 cm from the smooth path | Up to 14 cm | Rig | P1-09 |
 | **REG-R02** | The same shot and blast with drawing at 20 and at 144 frames per second | Same hits, same damage | Depends on the drawn pose | Rig | P1-09 |
 | **REG-R03** | A test system that throws once, always, and in an event handler | Reported once, switched off after repeated failure, the game goes on; for the player and physics it saves first | The loop ends | Unit, Browser | P1-10 |
-| **REG-R04** | A worker is stopped while chunks are on their way | All chunks arrive within 10 s | They never arrive | Browser | P1-10 |
+| **REG-R04** | A worker is stopped while chunks are on their way | All chunks arrive within 10 s | They never arrive | Unit | P1-10 |
 | **REG-R05** | Street scenario against the last build | At least 1.2 ms less after P1-14; bones are not part of the scene | 10.7 ms | Bench | P1-14, P7-01 |
 | **REG-R06** | Processor slowed to half | At least 45 frames per second after 20 s; at most one change in 10 s | No reaction | Unit, Bench | P7-02 |
 | **REG-R07** | A crash and a blast with the setting on and off | The camera moves within its limit; no movement when off | None | Unit | P3-07 |

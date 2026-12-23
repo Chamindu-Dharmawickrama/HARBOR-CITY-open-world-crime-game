@@ -16,6 +16,7 @@ import { CharacterView } from '../../characters/rig/character-view';
 import { addArmor, heal } from '../../characters/stats/vitals';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
+import type { Entity } from '../../ecs/entity';
 import type { RenderSystem } from '../../ecs/scheduler';
 import { teleport, Transform } from '../../ecs/transform';
 import { PlayerHud } from '../../ui/hud/player-hud';
@@ -128,9 +129,50 @@ export function sidewalkSpawn(layout: CityLayout, x: number, z: number): CourseS
   return { x: best.x, y: best.y, z: best.z, yaw: Math.PI };
 }
 
+/** The player in the world, without camera, HUD and settings. */
+export interface PlayerBody {
+  readonly player: PlayerCharacter;
+  readonly entity: Entity;
+  readonly presentation: PlayerPresentation;
+}
+
+/**
+ * Character, skeleton and the systems that move and pose them. Separate from `setupPlayer` so that
+ * the collision rig gets the same player as the game.
+ */
+export function createPlayerBody(
+  engine: Engine,
+  env: MotorEnvironment,
+  look: { readonly yaw: number; readonly pitch: number },
+  spawn: CourseSpot,
+  respawnPoint: () => CourseSpot,
+): PlayerBody {
+  const { gfx, physics, world, scheduler, bus, input } = engine;
+  const player = new PlayerCharacter(physics, env, input, bus, look, spawn.x, spawn.y, spawn.z, respawnPoint);
+  const entity = world.create();
+  world.add(entity, Transform);
+  teleport(world.soa(Transform), entity, spawn.x, spawn.y, spawn.z);
+  const rig = buildCharacter(PLAYER_APPEARANCE, createCharacterMaterial());
+  const view = new CharacterView(rig, PLAYER_APPEARANCE.body);
+  gfx.scene.add(view.root);
+  player.attachBody(view, PLAYER_APPEARANCE.body.height);
+  const presentation = new PlayerPresentation(
+    player,
+    view,
+    world,
+    entity,
+    physics,
+    buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION),
+    look,
+  );
+  scheduler.addFixed(createPlayerFixedSystem(player, world, entity));
+  scheduler.addRender(presentation);
+  return { player, entity, presentation };
+}
+
 /** Builds the on-foot player and everything around it: view, camera, HUD, menus, settings, debug. */
 export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: CourseSpot): PlayerHandle {
-  const { gfx, physics, world, scheduler, commands, probes, bus, input } = engine;
+  const { gfx, physics, scheduler, commands, probes, bus, input } = engine;
   const env: MotorEnvironment = {
     waterLevel: ctx.waterLevel,
     isWater: createWaterTest(ctx.terrain, ctx.layout),
@@ -156,30 +198,12 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
     },
   };
   let respawnPoint: () => CourseSpot = () => spawn;
-  const player = new PlayerCharacter(physics, env, input, bus, cameraView, spawn.x, spawn.y, spawn.z, () =>
+  const { player, entity, presentation } = createPlayerBody(engine, env, cameraView, spawn, () =>
     respawnPoint(),
-  );
-  const entity = world.create();
-  world.add(entity, Transform);
-  teleport(world.soa(Transform), entity, spawn.x, spawn.y, spawn.z);
-  const rig = buildCharacter(PLAYER_APPEARANCE, createCharacterMaterial());
-  const view = new CharacterView(rig, PLAYER_APPEARANCE.body);
-  gfx.scene.add(view.root);
-  player.attachBody(view, PLAYER_APPEARANCE.body.height);
-  const presentation = new PlayerPresentation(
-    player,
-    view,
-    world,
-    entity,
-    physics,
-    buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION),
-    cameraView,
   );
   camera = new PlayerCameraSystem(gfx.camera, physics, input, player, presentation);
   const cam = camera;
   engine.flyCamera.enabled = false;
-  scheduler.addFixed(createPlayerFixedSystem(player, world, entity));
-  scheduler.addRender(presentation);
   scheduler.addRender(cam);
   player.placeAt(spawn.x, spawn.z, spawn.y + 2, spawn.yaw);
 
@@ -439,7 +463,7 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
         cam.snapBehind();
       }
     },
-    restyle: (appearance) => restyleCharacter(rig, appearance),
+    restyle: (appearance) => restyleCharacter(presentation.view.rig, appearance),
     hud,
   };
 }

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EventBus, type GameEvents } from '../core/events';
+import { knownBug } from '../core/testing/known-bug';
 import type { ActorDef, MissionDef, StepDef } from './mission-def';
 import { MissionRunner, RUNNER } from './mission-runner';
 import type { MissionPlace } from './mission-world';
@@ -1278,5 +1279,25 @@ describe('MissionRunner — cutscenes, choices and pursuits', () => {
     r.run(0.1);
     expect(r.runner.step?.id).toBe('next');
     expect(r.runner.quiet).toBe(false);
+  });
+});
+
+describe('REG-M02: a mistake in a mission does not end the game', () => {
+  knownBug('a place that does not exist fails the mission with a message', () => {
+    const r = rig();
+    let error: unknown = null;
+    try {
+      r.runner.start(
+        mission([
+          { kind: 'goTo', id: 'first', text: 'Go to the start', place: 'start', radius: 5 },
+          { kind: 'goTo', id: 'lost', text: 'Go nowhere', place: 'nowhere', radius: 5 },
+        ]),
+      );
+      r.run(1);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeNull();
+    expect(r.events).toContainEqual(expect.stringMatching(/^failed ./));
   });
 });

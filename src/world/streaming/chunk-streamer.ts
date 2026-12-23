@@ -65,6 +65,24 @@ export interface StreamerStats {
   failed: number;
 }
 
+/** What is solid in a chunk: the ground as a triangle mesh and a hull for each tier of its buildings. */
+export function createChunkColliders(physics: PhysicsWorld, data: ColliderData): Collider[] {
+  const { rapier, world } = physics;
+  const colliders: Collider[] = [];
+  if (data.groundIndices.length > 0) {
+    const desc = rapier.ColliderDesc.trimesh(data.groundVertices, data.groundIndices)
+      .setCollisionGroups(GROUPS_STATIC_WORLD)
+      .setFriction(0.9);
+    colliders.push(world.createCollider(desc));
+  }
+  for (const hull of data.hulls) {
+    const desc = rapier.ColliderDesc.convexHull(hull);
+    if (desc)
+      colliders.push(world.createCollider(desc.setCollisionGroups(GROUPS_STATIC_WORLD).setFriction(0.7)));
+  }
+  return colliders;
+}
+
 /**
  * Keeps the right level of detail loaded around the camera. Pieces are requested from the
  * worker pool by priority (nearest first), uploaded under a per-frame time budget, shown with
@@ -283,20 +301,7 @@ export class ChunkStreamer {
   }
 
   private createColliders(chunk: ChunkRuntime, data: ColliderData): void {
-    const { rapier, world } = this.deps.physics;
-    const colliders: Collider[] = [];
-    if (data.groundIndices.length > 0) {
-      const desc = rapier.ColliderDesc.trimesh(data.groundVertices, data.groundIndices)
-        .setCollisionGroups(GROUPS_STATIC_WORLD)
-        .setFriction(0.9);
-      colliders.push(world.createCollider(desc));
-    }
-    for (const hull of data.hulls) {
-      const desc = rapier.ColliderDesc.convexHull(hull);
-      if (desc)
-        colliders.push(world.createCollider(desc.setCollisionGroups(GROUPS_STATIC_WORLD).setFriction(0.7)));
-    }
-    chunk.colliders = colliders;
+    chunk.colliders = createChunkColliders(this.deps.physics, data);
     this.deps.props.addColliders(chunk.contents.props);
   }
 

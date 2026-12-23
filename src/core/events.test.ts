@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EventBus } from './events';
+import { knownBug } from './testing/known-bug';
 
 interface TestEvents {
   'test:a': { value: number };
@@ -57,6 +58,25 @@ describe('EventBus', () => {
     bus.on('test:a', (p) => bus.emit('test:a', p));
     bus.emit('test:a', { value: 0 });
     expect(() => bus.flush(100)).toThrow(/feedback loop/);
+    expect(bus.pending).toBe(0);
+  });
+
+  knownBug('REG-R03: a handler that throws keeps no event from the others', () => {
+    const bus = new EventBus<TestEvents>();
+    const heard: number[] = [];
+    bus.on('test:a', ({ value }) => {
+      if (value === 1) throw new Error('broken handler');
+    });
+    bus.on('test:a', ({ value }) => heard.push(value));
+    bus.emit('test:a', { value: 1 });
+    bus.emit('test:a', { value: 2 });
+    // How the fault is reported is up to the bus; the events have to arrive.
+    try {
+      bus.flush();
+    } catch {
+      // Reported.
+    }
+    expect(heard).toEqual([1, 2]);
     expect(bus.pending).toBe(0);
   });
 });

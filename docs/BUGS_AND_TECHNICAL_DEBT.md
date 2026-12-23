@@ -200,6 +200,10 @@ nearby knockable props, and free those whose break speed is exceeded. A prototyp
 that loses 3 % of its speed on a bin, 5 to 7 % on a bench or lamp and 7 to 10 % on a hydrant, while the prop flies off
 at 7 to 23 m/s and the engine stays above 94 % (E40).
 
+**Added in P1-01.** In the test with real deliveries a van runs wide in a bend, touches a bin and stands in front of it
+until the time is up. The bin does not give way, and `PursuitDriver` only counts itself as stuck while it wants to drive
+faster than 3 m/s, which an obstacle right ahead prevents. The recovery of AI cars is P3-08.
+
 **Risk.** Props freed by a near miss would fall over for no reason, so the test needs the real path and a minimum
 speed. Trees, containers and bollards must stay fixed. A flying lamp can hit people, which then needs K-05.
 
@@ -249,6 +253,10 @@ cars (E47).
 **Why.** `NpcCharacter.freeze()` and `PlayerCharacter.stepDown()` set the lying height to the smaller of "ground height
 where the person stood before the hit" and "pelvis minus 0.1 m". Nobody looks at the ground under the body, and nobody
 checks whether a standing person fits there.
+
+**Added in P1-01.** On a 10 % slope single persons end up to 2.3 m too deep. Placing the player has the same gap: a
+player who respawns where a bus stands pushes the bus 0.63 m away, because `PlayerCharacter.placeAt()` does not test for
+free space either. Where a sedan stands, nothing moves.
 
 **Responsible.** `src/characters/npc/npc-character.ts` and `src/characters/player/player-character.ts`.
 
@@ -317,6 +325,9 @@ roofs.
 has lost the full 40 % that a single crash can cost. A crash at 160 km/h does no more. Between two cars the windows
 crack at 11 km/h and shatter in both at 25 km/h. After every wall hit the car stands still at once, without any
 rebound (E1, E7).
+
+**Added in P1-01.** More speed can even do less: a wall hit at 160 km/h leaves a dent of 4 cm, one at 10 km/h a dent of
+9 cm.
 
 **Why.** `VehicleDamage` divides the contact force of one physics step by the mass and compares it with fixed
 accelerations (`DAMAGE` in `src/vehicles/damage/vehicle-damage.ts`: crack 70, shatter 170, wheel 260 m/s²). One step
