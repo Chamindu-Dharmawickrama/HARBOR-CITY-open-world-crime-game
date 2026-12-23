@@ -152,6 +152,8 @@ export interface PoliceHandle {
   readonly services: readonly ServiceSpot[];
   /** Shows a short message under the heat badges. */
   message(text: string, seconds?: number): void;
+  /** While this returns true nothing the player does counts as a crime (scripted fights, cutscenes). */
+  truce: (() => boolean) | null;
 }
 
 /**
@@ -414,7 +416,7 @@ export function setupPolice(
   const lastCrime = new Map<CrimeId, number>();
   let time = 0;
   const commit = (id: CrimeId, victim = -1): void => {
-    if (!player.alive || player.cuffed) return;
+    if (!player.alive || player.cuffed || result.truce?.()) return;
     const def = crimeById(id);
     const repeat = time - (lastCrime.get(id) ?? -Infinity) < REPEAT;
     lastCrime.set(id, time);
@@ -846,7 +848,7 @@ export function setupPolice(
     const u = police.describe()['units'] as Record<string, number>;
     return `police L${wanted.level}${wanted.seen ? ' seen' : ' search'} heat ${Math.round(wanted.heat)} evade ${wanted.evade.toFixed(1)}/${wanted.stepTime}  cars ${u['cruisers']}+${u['swat']}+${u['armored']}  officers ${u['officers']}  heli ${u['helicopters']}  blocks ${u['roadblocks']}  arrest ${police.arrest.progress.toFixed(2)}`;
   });
-  return {
+  const result: PoliceHandle = {
     manager: police,
     officers,
     wanted,
@@ -871,5 +873,7 @@ export function setupPolice(
     charge,
     services,
     message: (text, seconds) => hud.message(text, seconds),
+    truce: null,
   };
+  return result;
 }

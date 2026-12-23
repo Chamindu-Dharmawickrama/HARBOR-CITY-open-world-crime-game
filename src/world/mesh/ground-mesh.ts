@@ -429,6 +429,42 @@ export function box(m: MeshBuilder, x: number, z: number, r: number, y0: number,
 }
 
 const VERGE_WIDTH = 3.5;
+/** The verge's back edge slopes down to open ground over this width, so cars drive up and down it (m). */
+const APRON_WIDTH = 1.1;
+/** No slope where the ground lies farther than this below or above the verge (embankments) (m). */
+const APRON_DROP = 0.6;
+/** The slope ends a little under the ground, without a gap (m). */
+const APRON_SINK = 0.02;
+
+/** The slope from a verge's back edge (o0–o1, raised by `top`) down to the open ground behind it. */
+function buildApron(
+  ctx: GroundContext,
+  m: MeshBuilder,
+  o0: Point3,
+  o1: Point3,
+  f0: Point3,
+  f1: Point3,
+  top: number,
+  side: number,
+): void {
+  const { surfaces, terrain } = ctx;
+  const midX = (f0.x + f1.x) / 2;
+  const midZ = (f0.z + f1.z) / 2;
+  const district = terrain.districtAt(midX, midZ);
+  if (!district || !terrain.isLand(f0.x, f0.z) || !terrain.isLand(f1.x, f1.z)) return;
+  if (surfaces.inRoad(midX, midZ)) return;
+  const under = surfaces.sample(midX, midZ, district);
+  if (under.offset !== 0 || under.surface === GroundSurface.sidewalk) return;
+  const y0 = terrain.heightAt(f0.x, f0.z) - APRON_SINK;
+  const y1 = terrain.heightAt(f1.x, f1.z) - APRON_SINK;
+  if (Math.abs(o0.y - y0) > APRON_DROP || Math.abs(o1.y - y1) > APRON_DROP) return;
+  const a = m.vertex(o0.x, o0.y + top, o0.z, o0.x, o0.z);
+  const b = m.vertex(o1.x, o1.y + top, o1.z, o1.x, o1.z);
+  const c = m.vertex(f1.x, y1, f1.z, f1.x, f1.z);
+  const d = m.vertex(f0.x, y0, f0.z, f0.x, f0.z);
+  if (side > 0) m.quadUp(a, d, c, b);
+  else m.quadUp(a, b, c, d);
+}
 
 /**
  * Sidewalk + kerb along road sides that no block borders (waterfront promenade, spurs, tunnel
@@ -444,6 +480,7 @@ function buildVergeSidewalks(ctx: GroundContext, m: MeshBuilder, chunk: ChunkCon
     for (const side of [-1, 1]) {
       const inner = offsetPolyline3(line, side * hw);
       const outer = offsetPolyline3(line, side * (hw + VERGE_WIDTH));
+      const foot = offsetPolyline3(line, side * (hw + VERGE_WIDTH + APRON_WIDTH));
       for (let s = piece.from; s < piece.to; s++) {
         const i0 = inner[s];
         const i1 = inner[s + 1];
@@ -468,6 +505,7 @@ function buildVergeSidewalks(ctx: GroundContext, m: MeshBuilder, chunk: ChunkCon
         if (side > 0) m.quadUp(a, d, c, b);
         else m.quadUp(a, b, c, d);
         m.setData(GroundSurface.concrete, 0, 0, 0);
+        buildApron(ctx, m, o0, o1, foot[s], foot[s + 1], top, side);
         // Kerb face toward the road.
         if (side > 0)
           m.wall(i1.x, i1.z, i0.x, i0.z, i1.y - ROAD_SINK, i1.y + top, i0.y - ROAD_SINK, i0.y + top, 0);

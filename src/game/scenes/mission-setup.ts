@@ -4,12 +4,13 @@ import { ENEMIES } from '../../content/enemies';
 import { MISSION_PLACES, MISSIONS, STORY_CHARACTERS } from '../../content/missions/catalog';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import { WEAPONS, weaponById } from '../../content/weapons';
-import { describeBinding, type Binding } from '../../core/input/bindings';
+import { describeBinding, type Binding, type BindingMap } from '../../core/input/bindings';
 import { Rng } from '../../core/rng';
 import { CommandError } from '../../debug/command-registry';
 import type { MarkerKind, MissionDef } from '../../missions/mission-def';
 import { MissionBoard } from '../../missions/mission-board';
 import { MissionMarkers } from '../../missions/mission-markers';
+import { SceneryView } from '../../missions/scenery-view';
 import { MissionRunner } from '../../missions/mission-runner';
 import { MissionStage } from '../../missions/mission-stage';
 import type { RaceView } from '../../missions/mission-runner';
@@ -27,6 +28,7 @@ import type { CombatHandle } from './combat-setup';
 import type { EnemyHandle } from './enemy-setup';
 import type { PlayerHandle } from './player-setup';
 import type { PoliceHandle } from './police-setup';
+import { setupCutscenes } from './cutscene-setup';
 import type { Population } from './population-setup';
 import type { VehicleWorld } from './vehicle-setup';
 
@@ -36,6 +38,21 @@ function keyName(label: string): string {
     .replace(/^(Shift|Control|Alt|Meta)(Left|Right)$/, '$1')
     .replace(/^Control$/, 'Ctrl')
     .replace(/^Arrow/, '');
+}
+
+/** The keys that walk forward, left, back and right: "WASD", or "Up / Left / Down / Right". */
+export function movementKeys(bindings: BindingMap): string {
+  const of = (list: readonly Binding[], sign: number): string => {
+    const b = list.find((x) => x.kind === 'key' && Math.sign(x.scale) === sign);
+    return b ? keyName(describeBinding(b)) : '?';
+  };
+  const names = [
+    of(bindings.moveY, 1),
+    of(bindings.moveX, -1),
+    of(bindings.moveY, -1),
+    of(bindings.moveX, 1),
+  ];
+  return names.every((n) => n.length === 1) ? names.join('') : names.join(' / ');
 }
 
 /** The flow around the runner: free roam, a mission, its title cards and the retry prompt. */
@@ -154,11 +171,19 @@ export function setupMissions(
   const hud = new MissionHud(root);
   const markers = new MissionMarkers(gfx.scene);
   gfx.addWarmUp(() => markers.warmUp(gfx.camera.position));
+  gfx.addWarmUp(() => {
+    const views = [new SceneryView('ferry'), new SceneryView('coffeeCart')];
+    for (const v of views) gfx.scene.add(v.root);
+    return () => {
+      for (const v of views) v.dispose();
+    };
+  });
   const bindingOf = (action: string): Binding | undefined =>
     (input.getBindings() as Record<string, readonly Binding[] | undefined>)[action]?.[0];
-  /** "{interact}" → the bound key. */
+  /** "{interact}" → the bound key; "{move}" → the four movement keys ("WASD"). */
   const keys = (text: string): string =>
     text.replace(/\{(\w+)\}/g, (all, action: string) => {
+      if (action === 'move') return movementKeys(input.getBindings());
       const b = bindingOf(action);
       return b ? keyName(describeBinding(b)) : all;
     });
@@ -166,6 +191,7 @@ export function setupMissions(
   // ---- the stage, the runner, the board -------------------------------------------------------------
   const camera = gfx.camera;
   const centre = { x: 0, z: 0 };
+  const ahead = new THREE.Vector3();
   const stage = new MissionStage({
     vehicles: vw.manager,
     npcs: vw.npcs,
@@ -201,11 +227,22 @@ export function setupMissions(
     placePlayer: (x, y, z, yaw) => handle.placePlayer({ x, y, z, yaw }),
     setClock: (hours) => engine.timeOfDay.set(hours),
     notify: (text) => hud.showHint(text, 4),
+    inView: (x, z) => {
+      camera.getWorldDirection(ahead);
+      const dx = x - camera.position.x;
+      const dz = z - camera.position.z;
+      return dx * ahead.x + dz * ahead.z > 0.35 * Math.hypot(dx, dz) * Math.hypot(ahead.x, ahead.z);
+    },
+    isPlayer: (character) => characters.has(character) && characters.get(character)?.look === null,
+    waterLevel: model.terrain.waterLevel,
+    presentation: handle.presentation,
     scene: gfx.scene,
   });
   stage.setPlaces(places.values());
   // Subtitles stay up until a line's rendered voice has been heard out.
   const runner = new MissionRunner(stage, bus, { voiceSeconds: lineVoiceSeconds(voiceCatalog()) });
+  // Fights the story asks for and cutscenes are nobody else's business.
+  police.truce = () => runner.quiet;
   const board = new MissionBoard(MISSIONS, (id) => places.get(id), broken);
 
   let flow: Flow = 'free';
@@ -272,6 +309,18 @@ export function setupMissions(
       if (flow !== 'retry' || !input.pressed('interact')) return;
       input.consume('interact');
       retryAsked = true;
+    },
+  });
+  setupCutscenes(engine, {
+    runner,
+    stage,
+    handle,
+    holster: (on) => {
+      combat.player.holstered = on;
+    },
+    keyName: (action) => {
+      const b = bindingOf(action);
+      return b ? keyName(describeBinding(b)) : action;
     },
   });
   scheduler.addFixed({
@@ -393,7 +442,7 @@ export function setupMissions(
       const line = runner.dialogue.current;
       const who = line ? characters.get(line.speaker) : undefined;
       const subtitled = line !== null && options.subtitles;
-      state.speaker = subtitled ? (who?.name ?? line.speaker) : '';
+      state.speaker = subtitled ? (line.tone === 'stranger' ? '???' : (who?.name ?? line.speaker)) : '';
       state.speakerColour = who?.colour ?? '#ffffff';
       state.line = subtitled ? line.text : '';
       // Waypoint: projected onto the screen, or an arrow on the edge pointing toward it.
@@ -424,7 +473,7 @@ export function setupMissions(
       // World markers.
       markers.begin(ctx.frameSeconds);
       if (flow === 'free') for (const m of board.available) markers.start(m.place.x, m.place.y, m.place.z);
-      if (running) {
+      if (running && !runner.cut) {
         const d = o.destination;
         if (d) markers.destinationAt(d.x, d.y, d.z, d.radius);
         stage.forEachPresent(showActor);

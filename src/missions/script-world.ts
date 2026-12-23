@@ -1,5 +1,12 @@
-import type { ActorDef } from './mission-def';
-import type { ActorStatus, DriveOrder, MissionPlace, MissionPlayer, MissionWorld } from './mission-world';
+import type { ActorDef, SoundCue } from './mission-def';
+import type {
+  ActorStatus,
+  DriveOrder,
+  MissionPlace,
+  MissionPlayer,
+  MissionWorld,
+  WalkOrder,
+} from './mission-world';
 
 interface ScriptActor {
   readonly def: ActorDef;
@@ -27,6 +34,7 @@ export class ScriptWorld implements MissionWorld {
     vehicle: null,
     speed: 0,
     used: false,
+    chose: -1,
   };
   heatLevel = 0;
   money = 0;
@@ -77,6 +85,7 @@ export class ScriptWorld implements MissionWorld {
       x: place.x + forward * s - right * c,
       y: place.y,
       z: place.z + forward * c + right * s,
+      yaw: place.yaw + (def.facing ?? 0),
       alive: true,
       health: def.kind === 'vehicle' ? (def.health ?? 1) : 1,
       speed: 0,
@@ -128,6 +137,46 @@ export class ScriptWorld implements MissionWorld {
     a.status.speed = 0;
     a.status.driver = 'none';
     a.status.driverAlive = false;
+  }
+
+  /** Pursuers sit on the player's bumper. */
+  pursue(vehicle: string, speed: number): void {
+    this.log.push(`pursue ${vehicle} ${speed}`);
+    const a = this.actors.get(vehicle);
+    if (a) a.order = null;
+  }
+
+  walk(actor: string, order: WalkOrder): void {
+    this.log.push(`walk ${actor}`);
+    const a = this.actors.get(actor);
+    if (!a) return;
+    a.status.x = order.x;
+    a.status.z = order.z;
+  }
+
+  mark(who: string, order: WalkOrder): void {
+    this.log.push(`mark ${who}`);
+    if (who === 'player') {
+      this.exitVehicle();
+      this.movePlayer(order.x, order.z);
+      return;
+    }
+    const a = this.actors.get(who);
+    if (!a) return;
+    a.status.x = order.x;
+    a.status.z = order.z;
+  }
+
+  face(who: string, toward: string): void {
+    this.log.push(`face ${who} ${toward}`);
+  }
+
+  sound(cue: SoundCue, at: string): void {
+    this.log.push(`sound ${cue} ${at}`);
+  }
+
+  settled(): boolean {
+    return this.pending.size === 0;
   }
 
   attack(actors: readonly string[]): void {

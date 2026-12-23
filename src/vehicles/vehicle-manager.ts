@@ -36,6 +36,8 @@ export interface VehicleInstance {
   driver: DriverKind;
   /** Engine damage (0 = destroyed) out of def.durability; body damage counts dents. */
   engineHealth: number;
+  /** Share of every knock the engine feels (1: all of it; story cars take less). */
+  frailty: number;
   onFire: boolean;
   /** Seconds the fire has burned (explodes after the fuse). */
   fireTime: number;
@@ -148,6 +150,7 @@ export class VehicleManager {
       locked: options.locked ?? false,
       driver: 'none',
       engineHealth: def.durability,
+      frailty: 1,
       onFire: false,
       fireTime: 0,
       wrecked: false,

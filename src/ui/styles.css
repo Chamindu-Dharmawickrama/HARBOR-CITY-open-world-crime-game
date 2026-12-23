@@ -1684,3 +1684,176 @@ body {
 .hc-story-complete .hc-button {
   text-align: center;
 }
+
+/* ---- cutscenes and choices -------------------------------------------------------------------- */
+.hc-letterbox-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 18;
+  height: 11vh;
+  background: #000;
+  transition: transform 0.35s ease;
+  pointer-events: none;
+}
+
+.hc-letterbox-bar:first-child {
+  top: 0;
+  transform: translateY(-101%);
+}
+
+.hc-letterbox-bar:last-child {
+  bottom: 0;
+  transform: translateY(101%);
+}
+
+.hc-cutscene .hc-letterbox-bar {
+  transform: none;
+}
+
+/* The scene has the screen: only subtitles, title cards, menus and the bars themselves stay. */
+.hc-cutscene .hc-hud-vitals,
+.hc-cutscene .hc-heat,
+.hc-cutscene .hc-police-toast,
+.hc-cutscene .hc-weapon,
+.hc-cutscene .hc-crosshair,
+.hc-cutscene .hc-hitmarker,
+.hc-cutscene .hc-lock,
+.hc-cutscene .hc-scope,
+.hc-cutscene .hc-minimap,
+.hc-cutscene .hc-prompt,
+.hc-cutscene .hc-vehicle-hud,
+.hc-cutscene .hc-speedo,
+.hc-cutscene .hc-objective,
+.hc-cutscene .hc-waypoint,
+.hc-cutscene .hc-mission-prompt,
+.hc-cutscene .hc-place-prompt,
+.hc-cutscene .hc-mission-hint,
+.hc-cutscene .hc-activity,
+.hc-cutscene .hc-radio-toast,
+.hc-cutscene .hc-radio-line,
+.hc-cutscene .hc-hint {
+  visibility: hidden;
+}
+
+.hc-cutscene .hc-subtitle {
+  bottom: 13.5vh;
+}
+
+/* A question on screen: the line that asks it stays readable above the cards. */
+.hc-choosing .hc-subtitle {
+  bottom: calc(14vh + 172px);
+}
+
+.hc-cut-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 17;
+  background: #000;
+  pointer-events: none;
+}
+
+.hc-cut-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  pointer-events: none;
+}
+
+/* The mouth of a car trunk: the lid above, the sill below, dark carpet at the sides. */
+.hc-cut-mask[data-mask='trunk'] {
+  background: radial-gradient(
+    ellipse 62% 60% at 50% 50%,
+    transparent 70%,
+    rgba(4, 4, 5, 0.86) 88%,
+    #020203 100%
+  );
+}
+
+.hc-cut-skip {
+  position: absolute;
+  right: 28px;
+  bottom: calc(5.5vh - 14px);
+  z-index: 23;
+  color: #aab3bd;
+  font: 13px var(--hc-mono);
+  pointer-events: none;
+}
+
+.hc-cut-skip-track {
+  height: 3px;
+  margin-top: 6px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.hc-cut-skip-fill {
+  height: 100%;
+  background: var(--hc-accent);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.hc-choice {
+  position: absolute;
+  left: 50%;
+  bottom: 14vh;
+  z-index: 23;
+  width: min(820px, 92vw);
+  transform: translateX(-50%);
+}
+
+.hc-choice-question {
+  margin-bottom: 14px;
+  color: #fff;
+  font: 700 clamp(18px, 2.2vw, 26px) var(--hc-sans);
+  text-align: center;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+}
+
+.hc-choice-cards {
+  display: flex;
+  gap: 16px;
+}
+
+.hc-choice-card {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 181, 71, 0.55);
+  border-radius: 6px;
+  background: rgba(8, 12, 18, 0.9);
+}
+
+.hc-choice-card kbd {
+  flex: none;
+  min-width: 34px;
+  padding: 5px 9px;
+  border-radius: 4px;
+  background: var(--hc-accent);
+  color: #14181d;
+  font: 700 17px var(--hc-mono);
+  text-align: center;
+}
+
+.hc-choice-text strong {
+  display: block;
+  color: #fff;
+  font: 700 17px var(--hc-sans);
+}
+
+.hc-choice-text span {
+  display: block;
+  margin-top: 4px;
+  color: #c0c8d0;
+  font: 14px var(--hc-sans);
+  line-height: 1.4;
+}
+
+.hc-choice[hidden],
+.hc-cut-skip[hidden],
+.hc-cut-mask[hidden],
+.hc-cut-fade[hidden] {
+  display: none;
+}

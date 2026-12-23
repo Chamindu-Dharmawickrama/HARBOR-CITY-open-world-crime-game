@@ -138,6 +138,31 @@ describe('pursuit driver (Rapier)', () => {
     expect(maxYawRate).toBeGreaterThan(0.5);
   });
 
+  it('backs up when told to, then goes on with its orders', () => {
+    const physics = pad();
+    const v = new RaycastVehicle(physics, def('interceptor'), 0, 0.05, 0, 0);
+    v.engineOn = true;
+    const driver = new PursuitDriver(v, null, () => Infinity);
+    const orders = emptyOrders();
+    orders.kind = 'goto';
+    orders.x = 0;
+    orders.z = 200;
+    orders.maxSpeed = 15;
+    const run = (seconds: number): void => {
+      for (let t = 0; t < seconds; t += DT) {
+        driver.drive(DT, orders);
+        v.step(DT);
+        physics.step();
+      }
+    };
+    driver.backUp(1.4);
+    run(1.4);
+    expect(v.body.translation().z).toBeLessThan(-0.8);
+    expect(Math.abs(v.body.translation().x)).toBeLessThan(0.3);
+    run(6);
+    expect(v.telemetry.forwardSpeed).toBeGreaterThan(8);
+  });
+
   it('pulls up short of a target standing on foot', () => {
     const physics = pad();
     const cop = new RaycastVehicle(physics, def('interceptor'), 0, 0.05, -80, 0);

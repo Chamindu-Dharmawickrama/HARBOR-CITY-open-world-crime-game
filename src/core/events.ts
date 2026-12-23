@@ -107,7 +107,11 @@ export interface GameEvents {
   /** The player walked away from a failed mission. */
   'mission:abandoned': { mission: string };
   /** A subtitle line started (speaker is a character id; the dialogue voice speaks it). */
-  'dialogue:line': { speaker: string; text: string; seconds: number };
+  'dialogue:line': { speaker: string; text: string; seconds: number; muffled: boolean };
+  /** A story sound at a spot (`cue`: missions/mission-def SOUND_CUES). */
+  'mission:sound': { cue: string; x: number; y: number; z: number };
+  /** A cutscene started or ended. */
+  'mission:scene': { on: boolean };
   /** The line on screen was cut short (mission failed, retried or reset): its voice stops. */
   'dialogue:stopped': { speaker: string };
   /** The weather started turning into another kind (`seconds` of transition). */

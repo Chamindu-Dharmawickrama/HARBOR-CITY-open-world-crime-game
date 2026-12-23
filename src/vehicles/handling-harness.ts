@@ -370,3 +370,32 @@ export function tunnelling(rapier: Rapier, def: VehicleDef, kmh: number): number
   }
   return maxZ - (wallZ - 0.15);
 }
+
+/**
+ * Drives over a kerb (a sidewalk's height, square edge) at a steady speed, meeting it `angle`
+ * radians off straight on: the share of the speed kept once the whole car is up (0: it got stuck).
+ */
+export function mountKerb(rapier: Rapier, def: VehicleDef, kmh: number, angle: number): number {
+  const kerbZ = 200;
+  const p = createPad(rapier, def, (physics) => {
+    physics.createFixedBox({
+      halfExtents: [60, 0.5, 40],
+      position: [0, 0.15 - 0.5, kerbZ + 40],
+      friction: 1,
+    });
+  });
+  const v = p.vehicle;
+  const v0 = kmh / KMH;
+  const back = def.length + 1;
+  v.teleport(-Math.sin(angle) * back, 0.05, kerbZ - Math.cos(angle) * back, angle);
+  p.step(0.5);
+  v.body.setLinvel({ x: Math.sin(angle) * v0, y: 0, z: Math.cos(angle) * v0 }, true);
+  for (const w of v.wheels) w.omega = v0 / def.wheelRadius;
+  const limit = 4 + (3 * back) / v0;
+  for (let t = 0; t < limit; t += DT) {
+    v.controls.throttle = v.telemetry.forwardSpeed < v0 ? 0.5 : 0;
+    p.step();
+    if (v.body.translation().z > kerbZ + def.length * 0.6) return v.telemetry.forwardSpeed / v0;
+  }
+  return 0;
+}

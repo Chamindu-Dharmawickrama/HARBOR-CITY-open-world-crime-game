@@ -26,6 +26,12 @@ const CHARACTER_DIRECT = /* glsl */ `
   reflectedLight.directDiffuse += hcIrradiance * diffuseBRDF * ( 1.0 - F ) + hcSheen;
 `;
 
+/**
+ * Fill light on people's faces in cutscenes, from the camera (0: none): a low sun behind someone
+ * would leave their face in the dark. One value for every character material.
+ */
+export const characterFill: { value: number } = { value: 0 };
+
 /** Uniform holder: lamp light and night amount (linked to the city's shared uniforms). */
 interface CharacterUniforms {
   shared: SharedMaterialUniforms;
@@ -51,6 +57,7 @@ export function createCharacterMaterial(shared?: SharedMaterialUniforms): THREE.
   material.userData['characterUniforms'] = holder;
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uNight'] = holder.shared.uNight;
+    shader.uniforms['uFill'] = characterFill;
     bindWeatherUniforms(shader.uniforms, holder.shared);
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -79,6 +86,7 @@ vCharWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`,
         '#include <common>',
         `#include <common>
 uniform float uNight;
+uniform float uFill;
 varying vec4 vCharSurf;
 varying vec3 vCharWorld;
 ${GLSL_NOISE}
@@ -96,6 +104,9 @@ ${GLSL_WEATHER}`,
   float hcAo = vCharSurf.w;
   reflectedLight.indirectDiffuse *= hcAo;
   reflectedLight.indirectSpecular *= hcAo * hcAo;
+  // Cutscene fill: a soft light beside the camera, dimmer at night.
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * uFill * ( 1.0 - 0.8 * uNight ) * hcAo
+    * ( 0.3 + 0.7 * saturate( dot( normal, geometryViewDir ) ) );
   // Street lamps light people from above at night.
   if ( uNight > 0.001 ) {
     float hcUp = saturate( dot( normal, ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) * 0.5 + 0.6 );
@@ -104,7 +115,7 @@ ${GLSL_WEATHER}`,
 }`,
       );
   };
-  material.customProgramCacheKey = () => 'character-v2';
+  material.customProgramCacheKey = () => 'character-v3';
   return material;
 }
 

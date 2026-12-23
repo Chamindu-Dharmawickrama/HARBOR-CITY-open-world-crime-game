@@ -27,11 +27,12 @@ export const M02_TAILGATE: MissionDef = {
       start: [
         ...spawn(marla, brakker),
         say(
-          ['marla', 'Nico Pell keeps my books. Eats at the Copperpot diner every night, same booth.'],
-          ['marla', "Tonight he's taking those books to the precinct in Meridian instead."],
+          ['marla', 'You remember Nico. He eats at the Copperpot diner every night, same booth.'],
+          ['cass', 'I drove him here in a trunk. We talked.'],
+          ['marla', "Tonight he's taking my books to the precinct in Meridian instead."],
           ['marla', "Stop his car before he gets there. I don't care how, as long as he can still talk."],
           ['cass', "And if he doesn't want to stop?"],
-          ['marla', 'Then you make the car stop wanting to go. Take the Brakker.'],
+          ['marla', "Then you make the car stop wanting to go. Take Brack's Brakker. He doesn't need it."],
         ),
       ],
     },
@@ -67,7 +68,7 @@ export const M02_TAILGATE: MissionDef = {
       escape: { distance: 150, seconds: 6, text: 'Nico got away.' },
       start: [
         drive('nico', 'precinctLane', 25, 'flee'),
-        say(['nico', 'Oh no. No, no, no.']),
+        say(['nico', 'Oh no. Not you. Not another car!']),
         help('Ram his car until the engine gives out. Stay close or he gets away.', 8),
       ],
       fail: [{ when: nearPlace('nico', 'precinctLane', 30), reason: 'Nico reached the precinct.' }],

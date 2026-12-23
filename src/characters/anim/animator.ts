@@ -15,7 +15,18 @@ export type CarryStyle = 'none' | 'melee' | 'pistol' | 'rifle';
 export type HitReactZone = 'head' | 'torso' | 'pelvis' | 'armL' | 'armR' | 'legL' | 'legR';
 /** One-shot upper-body moves (strikes, throws, reloads, pump/bolt cycles). */
 export type ActionClip =
-  'punch' | 'jab' | 'hook' | 'batSwing' | 'batOverhead' | 'throw' | 'reloadPistol' | 'reloadRifle' | 'pump';
+  | 'punch'
+  | 'jab'
+  | 'hook'
+  | 'batSwing'
+  | 'batOverhead'
+  | 'throw'
+  | 'reloadPistol'
+  | 'reloadRifle'
+  | 'pump'
+  | TalkClip;
+/** Gestures of someone speaking (`content/animations.ts`). */
+export type TalkClip = 'talkOpen' | 'talkPoint' | 'talkShrug' | 'talkBeat';
 
 /** What the animation needs to know about the character each frame. */
 export interface AnimatorInput {
@@ -88,6 +99,10 @@ export const REQUIRED_CLIPS = [
   'pump',
   'recoil',
   'handsUp',
+  'talkOpen',
+  'talkPoint',
+  'talkShrug',
+  'talkBeat',
 ] as const;
 
 type ClipName = (typeof REQUIRED_CLIPS)[number];

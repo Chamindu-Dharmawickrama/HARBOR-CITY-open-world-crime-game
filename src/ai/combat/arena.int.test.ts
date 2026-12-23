@@ -29,7 +29,7 @@ beforeAll(async () => {
 
 const DT = 1 / 60;
 
-function setup() {
+function setup(fighters: readonly string[] = ARENA_SQUAD) {
   const physics = new PhysicsWorld(rapier);
   const arena = buildArenaPhysics(physics, COMBAT_ARENA, 0, 0, 1.2);
   const cover = new CoverIndex();
@@ -93,7 +93,7 @@ function setup() {
     appearance: (def, rng) => ({ ...randomAppearance(rng), top: def.top, bottom: def.bottom }),
   });
   const squad = manager.newSquad();
-  const enemies: Enemy[] = ARENA_SQUAD.map((id, i) => {
+  const enemies: Enemy[] = fighters.map((id, i) => {
     const def = enemyById(id);
     const spot = COMBAT_ARENA.enemySpawns[i];
     if (!def || !spot) throw new Error(`enemy ${id}`);
@@ -288,4 +288,71 @@ describe('enemy AI in the test arena', () => {
       expect(p.y).toBeGreaterThan(0);
     }
   }, 60_000);
+});
+
+describe('fist fighters of the opening mission', () => {
+  /** One of Brack's cousins, face to face with a stand-in that only takes the punches. */
+  function brawl() {
+    const s = setup(['cousin']);
+    s.setShooting(false);
+    const cousin = s.enemies[0];
+    const p = cousin.npc.motor.position;
+    s.dummyNpc.motor.teleport(
+      p.x + Math.sin(cousin.npc.motor.yaw) * 2,
+      p.y,
+      p.z + Math.cos(cousin.npc.motor.yaw) * 2,
+    );
+    return { ...s, cousin };
+  }
+
+  it('land punches with a pause between them and never floor the player', () => {
+    const { cousin, dummyNpc, run } = brawl();
+    const hits: number[] = [];
+    let last = dummyNpc.health;
+    let t = 0;
+    let floored = false;
+    run(20, () => {
+      t += DT;
+      if (dummyNpc.health < last) hits.push(t);
+      last = dummyNpc.health;
+      floored ||= dummyNpc.knockedDown;
+    });
+    const gap = cousin.def.strikeGap?.[0] ?? 0;
+    expect(gap).toBeGreaterThan(0);
+    expect(hits.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < hits.length; i++) expect(hits[i] - hits[i - 1]).toBeGreaterThan(gap * 0.95);
+    expect(floored).toBe(false);
+  }, 30_000);
+
+  it('get up after a knock-down and fight on; at their limit they give up instead of dying', () => {
+    const { cousin, dummy, run } = brawl();
+    run(1.5);
+    const hit = emptyHit();
+    const outcome = { dealt: 0, killed: false, knockedDown: false };
+    hit.attacker = dummy.id;
+    hit.attackerFaction = 'player';
+    hit.dz = 1;
+    hit.push = 3;
+    hit.damage = 10;
+    hit.knockdown = true;
+    cousin.target.applyHit(hit, outcome);
+    run(0.2);
+    expect(cousin.npc.knockedDown).toBe(true);
+    // Before: they lay there for good, and the fight could not be finished.
+    run(7);
+    expect(cousin.npc.knockedDown).toBe(false);
+    expect(cousin.state).toBe('combat');
+
+    cousin.npc.healthFloor = cousin.npc.maxHealth * 0.35;
+    hit.knockdown = false;
+    hit.damage = 500;
+    cousin.target.applyHit(hit, outcome);
+    expect(outcome.killed).toBe(false);
+    expect(cousin.npc.health).toBeCloseTo(cousin.npc.healthFloor);
+    cousin.surrender();
+    run(1);
+    expect(cousin.state).toBe('surrendered');
+    expect(cousin.fighting).toBe(false);
+    expect(cousin.alive).toBe(true);
+  }, 30_000);
 });

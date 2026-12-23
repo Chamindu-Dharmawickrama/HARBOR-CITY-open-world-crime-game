@@ -26,6 +26,8 @@ import {
 import {
   renderConcreteHit,
   renderDoor,
+  renderTrunkLid,
+  renderTrunkThump,
   renderFleshHit,
   renderGlass,
   renderMetalImpact,
@@ -83,6 +85,9 @@ export function renderSoundLibrary(
   add('flesh', 3, () => renderFleshHit(sr, rng));
   add('tyreBurst', 1, () => renderTyreBurst(sr, rng));
   add('door', 2, () => renderDoor(sr, rng));
+  add('trunkThump', 3, () => renderTrunkThump(sr, rng));
+  add('trunkOpen', 1, () => renderTrunkLid(sr, rng, true));
+  add('trunkShut', 1, () => renderTrunkLid(sr, rng, false));
   for (const surface of FOOTSTEP_SURFACES)
     for (const gait of FOOTSTEP_GAITS)
       for (const sole of FOOTSTEP_SOLES)

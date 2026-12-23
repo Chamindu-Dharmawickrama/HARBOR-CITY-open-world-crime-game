@@ -37,11 +37,12 @@ external art or audio assets.
 | Street level: AI traffic and pedestrians at rush hour | Driving a taken police cruiser: chase camera, gear and speed readout |
 | ![A firefight in the combat test arena](docs/screenshots/combat-arena.jpg) | ![A molotov fire on the road at dusk](docs/screenshots/molotov.jpg) |
 | The combat test arena: the squad in cover, bullet holes in the wall | Molotov: ground fire and smoke at dusk |
-| ![Mission 1 title card, objective and route on the minimap](docs/screenshots/mission-start.jpg) | ![Dez greets Cass on the corner, with a subtitle](docs/screenshots/mission-dialogue.jpg) |
-| Mission 1 starts: title card, objective, waypoint and route | Dez greets Cass on the corner: subtitles with the speaker's name |
+| ![The opening cutscene: Cass on the quay with the ferry behind, and the title card](docs/screenshots/mission-start.jpg) | ![Mr. Brack and his cousins talk to Dez and Cass at the coffee cart, with a subtitle](docs/screenshots/mission-dialogue.jpg) |
+| Mission 1 opens on the quay: a cutscene, with the ferry Cass came on | The coffee cart: Mr. Brack has come about Dez's debt |
 
 <sub>Every screenshot was captured in the game on a Radeon 780M at 1920 × 1080: the city on the Medium preset, the
-character lab (`?scene=lab`, third row except the last) on High. Retaken for the cars and city update (15 December 2026).</sub>
+character lab (`?scene=lab`, third row except the last) on High. Retaken for the cars and city update (15 December 2026);
+the two Mission 1 pictures for its rebuild (23 December 2026, RTX 3050).</sub>
 
 ---
 
@@ -66,9 +67,9 @@ character lab (`?scene=lab`, third row except the last) on High. Retaken for the
 
 ## The game
 
-Cass Moreno steps off the ferry into Harbor City with $500 and nothing else. An old friend, Dez, has a car waiting.
-Marla Voss, who runs a smuggling yard on the docks, needs a driver. Teo Krane, a club owner, has bigger plans for
-Cass, until he sells Cass out to a police captain. Over ten story missions Cass goes from delivering a borrowed car
+Cass Moreno steps off the ferry into Harbor City with $500 and nothing else. An old friend, Dez, is waiting on the
+quay with a car, a lot of promises and a loan shark behind him. Marla Voss, who runs a smuggling yard on the docks, needs a driver. Teo Krane, a club owner, has bigger plans for
+Cass, until he sells Cass out to a police captain. Over ten story missions Cass goes from driving a stolen car
 across the bridge to storming Krane's tower. On the way there are car chases, an escort through an ambush, a
 midnight stealth job, a bank getaway, a speedboat chase, a sniper's roof, a rooftop fight and a run through
 police roadblocks.
@@ -214,8 +215,10 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 
 ### Story missions
 - Ten story missions, paying $500 to $15,000 each; better guns unlock at Ironside Arms as the story goes on.
-  1. **Fresh Off the Ferry** (tutorial): meet Dez, take the car, drive it across the bridge to Marla's yard in Gantry
-     Point. Hints show the keys as you go.
+  1. **Fresh Off the Ferry**: Dez wrote that he owns a restaurant. He doesn't. He owes $11,000 to Mr. Brack, who turns
+     up at the coffee cart with his cousins. Fight them off, take Brack's red car, and outrun two more cousins over the
+     Copperline Bridge. Then find out what keeps knocking in the trunk, and decide what happens to Brack. The mission
+     teaches walking, driving, fighting and the getaway one at a time, with key hints, and has two endings.
   2. **Tailgate**: Nico Pell is taking Marla's books to the police. Find his car outside the diner and wreck it before
      he reaches the precinct, then lose the heat.
   3. **Precious Cargo**: escort Benny's van from the container yard, fight off a Tidebreakers ambush at their
@@ -237,6 +240,10 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Passing the finale ends the story with a closing card: a short epilogue and your play statistics. Then the city
   stays open: free roam, every side activity, the Stashes and the Export Board go on.
 - An amber column marks where the next mission starts. Walk into it (or stop a car in it) with no heat.
+- The first mission plays its story in cutscenes: shots are framed from where the people stand (close-ups, over the
+  shoulder, two-shots), they walk to their marks, turn to each other and use their hands while they talk. Hold **Space**
+  to skip a scene; nothing that happens in it is lost. When a mission asks for a decision, two cards show what each
+  choice means, and the characters remember it later.
 - On screen: the objective, subtitles with the speaker's name, a waypoint (or an arrow at the screen edge when it is
   behind you), title cards and key hints.
 - Mission characters drive by themselves: they plan a route through the city's lanes and brake for whatever is in
@@ -316,7 +323,7 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   own voice and names the song that just played and the one coming up. Stations keep going while you are tuned away,
   so switching back picks up mid-song.
 - Story characters speak their lines in clear English, each with their own voice. Every mission line, DJ link,
-  station ident and ad is spoken (about 22 minutes of speech in 627 clips, 5 MB). The clips are rendered offline
+  station ident and ad is spoken (about 26 minutes of speech in 737 clips, 6 MB). The clips are rendered offline
   with the open Kokoro-82M speech model (`npm run voices`, below) and stored as Opus files. A pronunciation list fixes
   the city's names, every clip is levelled to the same loudness, and a speech recogniser compares each clip with its
   words and lists the ones to listen to again. The subtitles stay up until the line has been spoken. While someone
@@ -401,7 +408,7 @@ ambient occlusion, wet-road reflections, longer shadows and detailed cars to a g
 1. **Start.** Choose **New game** in the title menu, then click the view to capture the mouse (this also turns the
    sound on). Cass stands on a Meridian sidewalk near the ferry landing with $500.
 2. **The first mission.** The amber column a short walk away starts **Fresh Off the Ferry**. It shows the keys as
-   you need them: running, getting into a car, driving across the bridge. After each mission the minimap marks
+   you need them: running, getting into a car, driving, fighting, the handbrake in a chase. After each mission the minimap marks
    where the next one starts. A mission starts only when you have no heat.
 3. **Money.** Missions pay $500 to $15,000. Side jobs, races, Mayhem, the Export Board, Stashes and the cash people
    drop add more. Spend it at **Ironside Arms** (armour, weapons and ammo; more guns unlock as the story goes on) and
@@ -411,8 +418,10 @@ ambient occlusion, wet-road reflections, longer shadows and detailed cars to a g
    costs a fine and your weapons; being **FLATLINED** costs a hospital bill and your armour.
 5. **Saving.** Save at any of the three safehouses (three slots; saving also restores your health). The game
    autosaves at mission checkpoints and when a mission passes. A mission or side job in progress is not saved.
-6. **Failing.** If a mission fails, press **F** within 15 seconds to retry from the last checkpoint.
-7. **After the story.** Passing the finale shows a closing card with your statistics. Then free roam goes on with
+6. **Scenes and choices.** Hold **Space** (gamepad **A**) to skip a cutscene. When a mission gives you a choice, press
+   **1** or **2** (gamepad: D-pad left or right).
+7. **Failing.** If a mission fails, press **F** within 15 seconds to retry from the last checkpoint.
+8. **After the story.** Passing the finale shows a closing card with your statistics. Then free roam goes on with
    every side activity still open.
 
 ## Controls
@@ -478,6 +487,11 @@ driver out.
 Walk into an amber column to start the next mission (you need zero heat; the minimap shows where). After a failed
 mission, press **F** (gamepad **Y**) within 15 seconds to retry from the last checkpoint. At a marked door or roof
 edge, **F** takes the stairs or the lift.
+
+| Action | Keyboard / mouse | Gamepad |
+|---|---|---|
+| Skip a cutscene (hold) | Space | A |
+| First / second choice | 1 or ← / 2 or → | D-pad left / right |
 
 ## Developer tools
 
@@ -749,8 +763,9 @@ finished game was verified against is the Definition of Done in [PLAN.md §9](PL
 | + | People: bodies and motion (after M12) | ✅ Done | Anatomical bodies with sculpted heads and layered clothes, walking and running synthesised from foot paths, a personal motion style for everyone, idle weight shifts and arm habits, no more shaking while standing or walking, character lab |
 | + | Spoken dialogue (after M12) | ✅ Done | Story characters, DJs and ads speak real English lines: 627 clips rendered offline with Kokoro-82M, a pronunciation list, loudness levelling and a speech-recognition check; subtitles timed to the voice, ducking, phone and in-car sound |
 | + | Cars and city look (after M12) | ✅ Done | Cars modelled in detail (lofted bodies, wrap-around lamps, full cabins, steering front wheels, clear-coat paint) with a light distant model; facades with recessed windows and rooms behind them, brick, panels, siding and weathering; worn roads with cracks, patches and manholes; new trees and street furniture; bounce light and a colour grade |
+| + | Mission 1 rebuilt (after M12) | ✅ Done | Fresh Off the Ferry as a full opening: cutscenes with staged people and camera shots, a fist fight, a bridge chase, a voice in the trunk and a choice with two endings; 110 new spoken lines; the map route plans like a driver, cars climb kerbs, and beaten fighters get up again |
 
-**Tests:** 898 unit and physics integration tests and 69 Playwright end-to-end tests. Every story mission and every
+**Tests:** 951 unit and physics integration tests and 73 Playwright end-to-end tests. Every story mission and every
 side activity is played through headless on each test run, including a retry from every checkpoint. A scripted
 playthrough in the real engine passed nine of the ten missions with no console errors; the tenth, Wheelman, needs a
 real drive with the crew aboard, which the script's skips cannot give, and its headless play-through passes.
@@ -785,7 +800,9 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
   silent strangers; mission helicopters are scenery that lands and takes you away in a cut. The Export Board wants the
   factory paint, so a Fresh Coat respray can spoil a match. Stashes lie on the ground, never on roofs.
 - A mission or side job in progress is not saved: loading a game starts in free roam (the checkpoint autosaves keep everything up
-  to that point). Dialogue plays as spoken lines with subtitles and no cutscene camera.
+  to that point).
+- Only Fresh Off the Ferry has cutscenes and a choice. In the other nine missions dialogue plays as spoken lines with
+  subtitles while you keep control.
 - Saves live in this browser only. Garages keep a car's model and colour, not its damage. The graphics preset changes
   at the next start (resolution scale and view distance change at once). The map is drawn once from the city layout,
   without live traffic.

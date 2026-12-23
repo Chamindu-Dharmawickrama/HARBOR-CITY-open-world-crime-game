@@ -1,13 +1,17 @@
+import { SOUND_CUES } from './mission-def';
 import type {
   ActionDef,
   ActorDef,
+  CameraDef,
   Condition,
   FailRule,
+  LineDef,
   MissionDef,
   PlaceDef,
   StepDef,
   TriggerDef,
 } from './mission-def';
+import { cameraSubjects } from './shot-camera';
 
 /** Every id a mission may refer to. */
 export interface MissionCatalog {
@@ -93,6 +97,8 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
           err(where, `actor "${a.id}": unknown driver "${a.driver}"`);
         if (a.health !== undefined && !(a.health > 0 && a.health <= 1))
           err(where, `actor "${a.id}": health ${a.health} must be in (0, 1]`);
+        if (a.frailty !== undefined && !(a.frailty > 0 && a.frailty <= 1))
+          err(where, `actor "${a.id}": frailty must be in (0, 1]`);
         break;
       case 'person':
         if (a.character !== 'random' && !catalog.characters.has(a.character))
@@ -104,6 +110,11 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
           err(where, `actor "${a.id}": unknown character "${a.character}"`);
         if (a.toughness !== undefined && !(a.toughness > 0))
           err(where, `actor "${a.id}": toughness must be > 0`);
+        if (a.yieldAt !== undefined && !(a.yieldAt > 0 && a.yieldAt < 1))
+          err(where, `actor "${a.id}": yieldAt must be in (0, 1)`);
+        break;
+      case 'scenery':
+        if (a.speed !== undefined && !(a.speed >= 0)) err(where, `actor "${a.id}": speed must be ≥ 0`);
         break;
       case 'pickup':
       case 'heli':
@@ -114,6 +125,26 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
     checkActorDef(where, a);
     if (cast.has(a.id)) err(where, `actor "${a.id}" spawned while it already exists`);
     cast.set(a.id, a);
+  };
+  /** Choice steps passed so far: step id → option ids. */
+  const choices = new Map<string, readonly string[]>();
+  const spoken = (where: string, lines: readonly LineDef[]): void => {
+    for (const l of lines) {
+      if (!catalog.characters.has(l.speaker)) err(where, `say: unknown speaker "${l.speaker}"`);
+      if (!l.text.trim()) err(where, 'say: empty line');
+      if (l.seconds !== undefined && !(l.seconds > 0)) err(where, 'say: seconds must be > 0');
+    }
+  };
+  /** 'player', an actor here, or (with `places`) a place. */
+  const someone = (where: string, cast: Cast, id: string, places = false): void => {
+    if (id === 'player' || (places && catalog.places.has(id))) return;
+    actor(where, cast, id);
+  };
+  const camera = (where: string, cast: Cast, c: CameraDef): void => {
+    for (const id of cameraSubjects(c)) someone(where, cast, id, c.kind === 'frame');
+    if (c.kind !== 'frame' && cameraSubjects(c)[0] === cameraSubjects(c)[1])
+      err(where, `camera ${c.kind}: needs two different people`);
+    if (c.fov !== undefined && !(c.fov >= 10 && c.fov <= 90)) err(where, 'camera: fov must be 10..90');
   };
   const condition = (where: string, cast: Cast, c: Condition): void => {
     switch (c.kind) {
@@ -149,6 +180,12 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
         break;
       case 'dialogueDone':
         break;
+      case 'chose': {
+        const options = choices.get(c.step);
+        if (!options) err(where, `chose: no earlier choice step "${c.step}"`);
+        else if (!options.includes(c.option)) err(where, `chose: "${c.step}" has no option "${c.option}"`);
+        break;
+      }
       case 'alerted':
         targets(where, cast, c.targets);
         break;
@@ -184,11 +221,36 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
           break;
         case 'say':
           if (a.lines.length === 0) err(where, 'say: no lines');
-          for (const l of a.lines) {
-            if (!catalog.characters.has(l.speaker)) err(where, `say: unknown speaker "${l.speaker}"`);
-            if (!l.text.trim()) err(where, 'say: empty line');
-            if (l.seconds !== undefined && !(l.seconds > 0)) err(where, 'say: seconds must be > 0');
-          }
+          spoken(where, a.lines);
+          break;
+        case 'pursue':
+          targets(where, cast, a.targets);
+          for (const v of cast.values())
+            if (
+              (a.targets.includes(v.id) || (v.group !== undefined && a.targets.includes(v.group))) &&
+              (v.kind !== 'vehicle' || v.driver === undefined)
+            )
+              err(where, `pursue: "${v.id}" is not a vehicle with a driver`);
+          if (!(a.speed > 0)) err(where, 'pursue: speed must be > 0');
+          break;
+        case 'walk':
+          actor(where, cast, a.actor, ['person']);
+          someone(where, cast, a.to, true);
+          if (a.toward !== undefined) someone(where, cast, a.toward);
+          if (a.speed !== undefined && !(a.speed > 0)) err(where, 'walk: speed must be > 0');
+          break;
+        case 'mark':
+          if (a.actor !== 'player') actor(where, cast, a.actor, ['person', 'vehicle']);
+          someone(where, cast, a.at, true);
+          if (a.toward !== undefined) someone(where, cast, a.toward);
+          break;
+        case 'face':
+          if (a.actor !== 'player') actor(where, cast, a.actor, ['person']);
+          someone(where, cast, a.toward, true);
+          break;
+        case 'sound':
+          if (!SOUND_CUES.includes(a.sound)) err(where, `sound: unknown sound "${a.sound as string}"`);
+          someone(where, cast, a.at, true);
           break;
         case 'drive': {
           const v = actor(where, cast, a.vehicle, ['vehicle']);
@@ -250,6 +312,32 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
       case 'steal':
       case 'exit':
         break;
+      case 'scene':
+        if (s.shots.length === 0) err(where, 'scene: no shots');
+        s.shots.forEach((shot, i) => {
+          const at = `${where}/shot ${i + 1}`;
+          if (shot.when) condition(at, cast, shot.when);
+          actions(at, cast, shot.do);
+          camera(at, cast, shot.camera);
+          spoken(at, shot.lines ?? []);
+          if (!shot.lines?.length && !((shot.seconds ?? 0) > 0)) err(at, 'needs lines or seconds');
+        });
+        break;
+      case 'choice': {
+        camera(where, cast, s.camera);
+        if (!s.question.trim()) err(where, 'choice: empty question');
+        if (s.options[0].id === s.options[1].id) err(where, 'choice: the options need different ids');
+        for (const o of s.options) {
+          if (!o.id || !o.label.trim() || !o.detail.trim()) err(where, 'choice: an option is incomplete');
+          // Either branch may be taken: what one spawns or removes, the steps after must not rely on.
+          actions(`${where}/${o.id}`, new Map(cast), o.do);
+        }
+        choices.set(
+          s.id,
+          s.options.map((o) => o.id),
+        );
+        break;
+      }
       case 'evade':
         if (s.place !== undefined) place(where, s.place, 'evade');
         break;
@@ -276,6 +364,7 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
         if (s.place !== undefined) place(where, s.place, 'goTo');
         if (s.actor !== undefined) actor(where, cast, s.actor);
         if (!(s.radius > 0)) err(where, 'radius must be > 0');
+        if (s.vehicle !== undefined) labelled(where, actor(where, cast, s.vehicle, ['vehicle']));
         if (s.use !== undefined && !s.use.trim()) err(where, 'goTo: empty use text');
         break;
       case 'enter':
@@ -347,11 +436,19 @@ export function validateMission(def: MissionDef, catalog: MissionCatalog): strin
   const all: Cast = new Map();
   for (const s of def.steps) {
     for (const a of s.checkpoint?.spawn ?? []) all.set(a.id, a);
-    for (const list of [s.start, s.done, ...(s.triggers ?? []).map((t) => t.do)])
-      for (const a of list ?? []) if (a.kind === 'spawn') all.set(a.actor.id, a.actor);
+    for (const list of actionLists(s))
+      for (const a of list) if (a.kind === 'spawn') all.set(a.actor.id, a.actor);
   }
   rules('fail', all, def.fail);
   return errors;
+}
+
+/** Every list of actions a step can run. */
+export function actionLists(s: StepDef): (readonly ActionDef[])[] {
+  const out = [s.start, s.done, s.checkpoint?.actions, ...(s.triggers ?? []).map((t) => t.do)];
+  if (s.kind === 'scene') out.push(...s.shots.map((shot) => shot.do));
+  if (s.kind === 'choice') out.push(...s.options.map((o) => o.do));
+  return out.filter((list) => list !== undefined);
 }
 
 /** Checks a set of missions: each one, unique ids and story orders, and no requirement cycles. */
@@ -407,6 +504,14 @@ export function validatePlaces(places: readonly PlaceDef[]): string[] {
 /** Every place id a mission refers to (start, actors, objectives, conditions, drives, checkpoints). */
 export function placesOf(def: MissionDef): Set<string> {
   const out = new Set<string>([def.start]);
+  const actors = new Set<string>(['player']);
+  for (const s of def.steps) {
+    for (const a of s.checkpoint?.spawn ?? []) actors.add(a.id);
+    for (const list of actionLists(s)) for (const a of list) if (a.kind === 'spawn') actors.add(a.actor.id);
+  }
+  const either = (id: string): void => {
+    if (!actors.has(id)) out.add(id);
+  };
   const condition = (c: Condition): void => {
     if ((c.kind === 'near' || c.kind === 'far') && c.place !== undefined) out.add(c.place);
     if (c.kind === 'all' || c.kind === 'any') for (const x of c.of) condition(x);
@@ -423,21 +528,27 @@ export function placesOf(def: MissionDef): Set<string> {
         out.add(a.place);
         if (a.back !== undefined) out.add(a.back);
       }
+      // These name a place or someone of the cast; `placesOf` reports only what is not an actor.
+      if (a.kind === 'walk') either(a.to);
+      if (a.kind === 'mark') either(a.at);
+      if (a.kind === 'face') either(a.toward);
+      if (a.kind === 'sound') either(a.at);
     }
   };
   for (const r of def.fail ?? []) condition(r.when);
   for (const s of def.steps) {
-    actions(s.start);
-    actions(s.done);
-    for (const t of s.triggers ?? []) {
-      condition(t.when);
-      actions(t.do);
-    }
+    for (const list of actionLists(s)) actions(list);
+    for (const t of s.triggers ?? []) condition(t.when);
+    if (s.kind === 'scene')
+      for (const shot of s.shots) {
+        if (shot.when) condition(shot.when);
+        for (const id of cameraSubjects(shot.camera)) either(id);
+      }
+    if (s.kind === 'choice') for (const id of cameraSubjects(s.camera)) either(id);
     for (const r of s.fail ?? []) condition(r.when);
     if (s.checkpoint) {
       out.add(s.checkpoint.player.place);
       for (const a of s.checkpoint.spawn ?? []) out.add(a.at);
-      actions(s.checkpoint.actions);
     }
     if (
       (s.kind === 'goTo' && s.place !== undefined) ||

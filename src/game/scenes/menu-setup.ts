@@ -277,7 +277,7 @@ export function setupMenus(engine: Engine, deps: MenuSceneDeps): MenuHandle {
         !driving.busy &&
         !handle.flying();
       if (!wheel.isOpen) {
-        if (canWheel && input.pressedThisFrame('weaponWheel')) openWheel();
+        if (canWheel && player.controlsEnabled && input.pressedThisFrame('weaponWheel')) openWheel();
         return;
       }
       if (!canWheel) {

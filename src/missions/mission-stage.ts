@@ -1,16 +1,21 @@
+import type { Collider } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { EnemyDef } from '../ai/combat/enemy-def';
 import type { Enemy } from '../ai/combat/enemy';
 import type { EnemyManager, Squad } from '../ai/combat/enemy-manager';
+import type { ActionClip, Animator } from '../characters/anim/animator';
 import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
 import type { PlayerCharacter } from '../characters/player/player-character';
 import type { CharacterAppearance } from '../characters/rig/appearance';
 import type { EventBus, GameEvents } from '../core/events';
-import { Group, interactionGroups } from '../physics/collision-groups';
+import { Group, GROUPS_STATIC_PROP, interactionGroups } from '../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
 import { createHeliMaterials, HeliFlight, HeliView, type HeliMaterials } from '../police/helicopter';
 import type { LaneRouter } from '../police/lane-router';
 import { emptyOrders, PursuitDriver, type PursuitOrders } from '../police/pursuit-driver';
+import { createLanePoint } from '../ai/traffic/lane-network';
+import { bodyForward } from '../ai/traffic/physics-driver';
+import { clamp } from '../core/math';
 import type { VehicleDamage } from '../vehicles/damage/vehicle-damage';
 import type { ParkedVehicles } from '../vehicles/parked/parked-vehicles';
 import type { PlayerVehicleController } from '../vehicles/player/player-vehicle-controller';
@@ -20,8 +25,17 @@ import { parkedControls } from '../vehicles/sim/vehicle-controls';
 import type { VehicleDef } from '../vehicles/vehicle-def';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
 import { pilotBoat } from './boat-pilot';
-import type { ActorDef } from './mission-def';
-import type { ActorStatus, DriveOrder, MissionPlace, MissionPlayer, MissionWorld } from './mission-world';
+import { SceneryView } from './scenery-view';
+import type { ActorDef, SceneryModel, SoundCue } from './mission-def';
+import type {
+  ActorStatus,
+  DriveOrder,
+  MissionPlace,
+  MissionPlayer,
+  MissionWorld,
+  WalkOrder,
+} from './mission-world';
+import { walkAround } from './walk-around';
 
 export const STAGE = {
   /** Actors appear once their spot is this far inside the collider ring (m). */
@@ -56,6 +70,45 @@ export const STAGE = {
   heliFrom: 140,
   heliHeight: 70,
   heliSeconds: 14,
+  /** `walk` actions end this close to the mark (m). */
+  markReach: 0.12,
+  /** People turn to whom they face at this rate (rad/s). */
+  turnRate: 4,
+} as const;
+
+/** Cars that hunt the player's (the `pursue` action). */
+export const HUNT = {
+  /** Seen (chased off the lanes) within this distance (m). */
+  sight: 60,
+  /** Speed cap by distance: a little slower on the bumper, faster when falling behind. */
+  nearShare: 0.85,
+  farShare: 1.35,
+  farDistance: 70,
+  /** Farther away than this (m), or stuck out of reach, for this long (s): back into the chase out of view. */
+  lostDistance: 85,
+  stuckDistance: 28,
+  stuckSpeed: 1.5,
+  rejoinAfter: 2.5,
+  /** Two cars never come back within this long of each other (s): they would share the spot. */
+  rejoinGap: 1.6,
+  /** Rejoin spots: distance from the player (m), at least this far behind their heading (dot). */
+  rejoinNear: 38,
+  rejoinFar: 75,
+  /**
+   * A chaser bumps, then drops back: after leaning on the player's car this long (s, centres within
+   * `leanDistance` m) it follows for `easeTime` s at a share of the player's speed. Without this one
+   * car alongside pushed the player over the sea wall, and pinned a stopped one for good.
+   */
+  leanDistance: 5.2,
+  leanTime: 0.7,
+  easeTime: 3,
+  easeShare: 0.75,
+  /** The gap it leaves then (m), room enough to back out of a wall. */
+  easeGap: 12,
+  pinnedSpeed: 3,
+  backTime: 1.4,
+  /** A player on foot: pull up this far away (m). */
+  footStop: 12,
 } as const;
 
 const GROUND = interactionGroups(0xffff, Group.WORLD);
@@ -96,6 +149,14 @@ export interface StageHost {
   placePlayer(x: number, y: number, z: number, yaw: number): void;
   setClock(hours: number): void;
   notify(text: string): void;
+  /** Is this story character the player's own? */
+  isPlayer(character: string): boolean;
+  /** Could the player see a car at (x, z) right now? */
+  inView(x: number, z: number): boolean;
+  /** The player's body on screen (gestures in cutscenes). */
+  readonly presentation: { readonly animator: Animator };
+  /** Height of the sea (ferries). */
+  readonly waterLevel: number;
   /** Where helicopter actors are drawn. */
   readonly scene: THREE.Object3D;
 }
@@ -103,11 +164,11 @@ export interface StageHost {
 interface Actor {
   readonly def: ActorDef;
   readonly status: ActorStatus;
-  /** Where it appears (place + offset). */
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly yaw: number;
+  /** Where it appears (place + offset, or its last mark). */
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
   vehicle: VehicleInstance | null;
   /** The person, the enemy's body, or the vehicle's driver. */
   npc: NpcCharacter | null;
@@ -131,6 +192,18 @@ interface Actor {
   ride: Ride | null;
   /** Helicopters. */
   heli: HeliActor | null;
+  /** Scenery, with the collider that keeps people out of it (null: none). */
+  scenery: SceneryView | null;
+  solid: Collider | null;
+  /** Vehicles: hunting the player's car, up to this speed (0: not), and how long it has been out of reach (s). */
+  hunt: number;
+  lost: number;
+  /** A hunting car: how long it has leaned on the player's, and how long it still drops back (s). */
+  lean: number;
+  ease: number;
+  /** People: where they are walking (null: standing), and whom they face ('' nobody). */
+  walk: WalkOrder | null;
+  facing: string;
 }
 
 interface Ride {
@@ -149,6 +222,17 @@ interface HeliActor {
 }
 
 const doorWorld = new THREE.Vector3();
+const local = new THREE.Vector3();
+const corner = { x: 0, z: 0 };
+const forward = { x: 0, z: 1 };
+/** Eye height as a share of body height. */
+const FACE_SHARE = 0.93;
+
+/** Turns `yaw` toward `want` by at most `step` (rad), the short way round. */
+function turnToward(yaw: number, want: number, step: number): number {
+  const diff = Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw));
+  return yaw + Math.sign(diff) * Math.min(Math.abs(diff), step);
+}
 
 /**
  * The missions' `MissionWorld` in the running game: actors become real vehicles (with NPC drivers
@@ -171,6 +255,7 @@ export class MissionStage implements MissionWorld {
     vehicle: null,
     speed: 0,
     used: false,
+    chose: -1,
   };
   private readonly hit = createRayHit();
   private readonly spot = { x: 0, y: 0, z: 0 };
@@ -178,6 +263,13 @@ export class MissionStage implements MissionWorld {
   private heliMaterials: HeliMaterials | null = null;
   /** The player pressed interact for a `use` step this tick (the game's input system sets it). */
   used = false;
+  /** Option picked on the choice cards this tick (−1: none). */
+  chose = -1;
+  /** Whom the player turns to (a cutscene; '' nobody). */
+  private playerFacing = '';
+  private readonly lanes: number[] = [];
+  private rejoinCool = 0;
+  private readonly lanePoint = createLanePoint();
   /** Seat the player in this vehicle actor once it exists (retry into a car). */
   private seatIn: string | null = null;
   /** Spawned this attempt (seed strings for looks). */
@@ -234,7 +326,7 @@ export class MissionStage implements MissionWorld {
       drive: a.driver?.state ?? null,
       free: Number(a.free.toFixed(1)),
       blocker: this.blockerName(a),
-      order: a.order?.to.id ?? null,
+      order: a.order?.to.id ?? (a.hunt > 0 ? 'hunt' : null),
       arrived: a.arrived,
       frozen: a.frozen,
     }));
@@ -297,6 +389,7 @@ export class MissionStage implements MissionWorld {
     me.inVehicle = v !== null && driving.driving;
     me.vehicle = me.inVehicle && v ? this.actorOf(v) : null;
     me.used = this.used;
+    me.chose = this.chose;
     return me;
   }
 
@@ -329,6 +422,7 @@ export class MissionStage implements MissionWorld {
         x,
         y: place.y,
         z,
+        yaw: place.yaw + (def.facing ?? 0),
         alive: true,
         health: def.kind === 'vehicle' ? (def.health ?? 1) : 1,
         speed: 0,
@@ -362,12 +456,22 @@ export class MissionStage implements MissionWorld {
       via: 0,
       ride: null,
       heli: null,
+      scenery: null,
+      solid: null,
+      hunt: 0,
+      lost: 0,
+      lean: 0,
+      ease: 0,
+      walk: null,
+      facing: 'player',
     };
     this.actors.set(def.id, a);
     if (def.kind === 'vehicle') this.host.parked.reserve(`mission:${def.id}`, x, z, STAGE.reserveRadius);
     // Pickups are only a point and a marker.
     if (def.kind === 'pickup') a.status.present = true;
     if (def.kind === 'heli') this.spawnHeli(a, def.colour);
+    // A ferry is there at once (open water); a cart waits for the sidewalk it stands on.
+    if (def.kind === 'scenery' && def.model === 'ferry') this.showScenery(a, def.model, this.host.waterLevel);
   }
 
   remove(id: string): void {
@@ -378,10 +482,7 @@ export class MissionStage implements MissionWorld {
     if (this.seatIn === id) this.seatIn = null;
     const { npcs, vehicles, driving } = this.host;
     if (a.ride?.seated) this.unseat(a);
-    if (a.heli) {
-      a.heli.view.dispose();
-      a.heli = null;
-    }
+    this.disposeScenery(a);
     const v = a.vehicle;
     if (v) {
       for (const r of this.actors.values()) if (r.ride?.seated === v) this.unseat(r);
@@ -403,15 +504,205 @@ export class MissionStage implements MissionWorld {
     const a = this.actors.get(vehicle);
     if (!a || a.def.kind !== 'vehicle') return;
     a.order = order;
+    a.hunt = 0;
     a.arrived = false;
     a.via = 0;
     a.driver?.reset();
+  }
+
+  pursue(vehicle: string, speed: number): void {
+    const a = this.actors.get(vehicle);
+    if (!a || a.def.kind !== 'vehicle') return;
+    a.order = null;
+    a.hunt = speed;
+    a.lost = 0;
+    a.driver?.reset();
+  }
+
+  walk(actor: string, order: WalkOrder): void {
+    const a = this.actors.get(actor);
+    if (!a || a.def.kind !== 'person') return;
+    a.walk = order;
+    if (order.toward) a.facing = order.toward;
+  }
+
+  mark(who: string, order: WalkOrder): void {
+    if (who === 'player') {
+      if (this.host.driving.busy) this.host.driving.forceExit();
+      this.seatIn = null;
+      this.playerFacing = order.toward;
+      const p = this.player();
+      this.host.placePlayer(order.x, p.y, order.z, this.yawToward(order.x, order.z, order.toward, 0));
+      return;
+    }
+    const a = this.actors.get(who);
+    if (a?.def.kind === 'vehicle') this.park(a, order);
+    if (!a || a.def.kind !== 'person') return;
+    a.walk = null;
+    if (order.toward) a.facing = order.toward;
+    // Someone who is not here (too far away until now) appears on the mark.
+    a.x = order.x;
+    a.z = order.z;
+    const npc = a.npc;
+    if (!npc) {
+      a.ride = null;
+      a.status.x = order.x;
+      a.status.z = order.z;
+      return;
+    }
+    if (a.ride?.seated) this.unseat(a);
+    a.ride = null;
+    const y = this.groundY(order.x, npc.motor.position.y + 4, order.z) ?? npc.motor.position.y;
+    a.y = y;
+    const yaw = this.yawToward(order.x, order.z, a.facing, npc.motor.yaw);
+    npc.placeAt(order.x, y, order.z, yaw, this.host.npcs.transformStore);
+    npc.state = 'idle';
+    npc.driven = false;
+    a.status.x = order.x;
+    a.status.z = order.z;
+  }
+
+  /** Stands a car on its mark, stopped (one that is not here yet appears there). */
+  private park(a: Actor, order: WalkOrder): void {
+    a.x = a.status.x = order.x;
+    a.z = a.status.z = order.z;
+    a.yaw = a.status.yaw = order.yaw;
+    const v = a.vehicle;
+    if (!v) return;
+    const y = this.groundY(order.x, a.status.y + 4, order.z);
+    if (y === null) return;
+    v.sim.teleport(order.x, y + 0.05, order.z, order.yaw);
+    a.status.y = y;
+    a.status.speed = 0;
+  }
+
+  face(who: string, toward: string): void {
+    if (who === 'player') this.playerFacing = toward;
+    else {
+      const a = this.actors.get(who);
+      if (a) a.facing = toward;
+    }
+  }
+
+  sound(cue: SoundCue, at: string): void {
+    const p = at === 'player' ? this.player() : (this.actors.get(at)?.status ?? this.places.get(at));
+    if (p) this.host.bus.emit('mission:sound', { cue, x: p.x, y: p.y, z: p.z });
+  }
+
+  settled(): boolean {
+    if (this.host.player.placing) return false;
+    const c = this.host.centre();
+    for (const a of this.actors.values()) {
+      if (a.status.present || a.status.gone) continue;
+      if ((a.x - c.x) ** 2 + (a.z - c.z) ** 2 < (this.host.ring - STAGE.spawnInside) ** 2) return false;
+    }
+    return true;
+  }
+
+  /** A story character moves their hands while speaking (nothing when they are not here on their feet). */
+  gesture(character: string, clip: ActionClip, seconds: number): void {
+    for (const a of this.actors.values()) {
+      const d = a.def;
+      if (d.kind !== 'person' || d.character !== character) continue;
+      if (a.npc?.alive === true && !a.npc.seat && !a.npc.knockedDown)
+        a.npc.animator.playAction(clip, seconds);
+      return;
+    }
+    const { player, presentation } = this.host;
+    if (this.host.isPlayer(character) && !player.controlsEnabled && !player.seated)
+      presentation.animator.playAction(clip, seconds);
+  }
+
+  /** The cutscene is over: the player looks where they like again. */
+  freePlayer(): void {
+    this.playerFacing = '';
+  }
+
+  /** Where someone of a shot is on screen: feet, facing and face height (null: not here). */
+  shotPoint(id: string, out: { x: number; y: number; z: number; yaw: number; face: number }): boolean {
+    if (id === 'player') {
+      const m = this.host.player.motor;
+      out.x = m.position.x;
+      out.y = m.position.y;
+      out.z = m.position.z;
+      out.yaw = m.yaw;
+      out.face = m.height * FACE_SHARE;
+      return true;
+    }
+    const a = this.actors.get(id);
+    if (!a) {
+      const p = this.places.get(id);
+      if (!p) return false;
+      out.x = p.x;
+      out.y = p.y;
+      out.z = p.z;
+      out.yaw = p.yaw;
+      out.face = 0;
+      return true;
+    }
+    if (!a.status.present) return false;
+    out.x = a.status.x;
+    out.y = a.status.y;
+    out.z = a.status.z;
+    out.yaw = a.yaw;
+    out.face = 0;
+    if (a.def.kind === 'person' || a.def.kind === 'enemy') {
+      if (!a.npc) return false;
+      out.yaw = a.npc.motor.yaw;
+      out.face = a.npc.appearance.body.height * FACE_SHARE;
+      if (a.npc.knockedDown) {
+        // Lying or getting up: the camera stays on the head.
+        a.npc.view.headPosition(local);
+        out.x = local.x;
+        out.z = local.z;
+        out.face = local.y - out.y;
+      }
+    } else if (a.vehicle) {
+      const q = a.vehicle.sim.body.rotation();
+      out.yaw = 2 * Math.atan2(q.y, q.w);
+    }
+    return true;
+  }
+
+  private yawToward(x: number, z: number, toward: string, fallback: number): number {
+    const p =
+      toward === 'player' ? this.player() : (this.actors.get(toward)?.status ?? this.places.get(toward));
+    if (!p || (p.x - x) ** 2 + (p.z - z) ** 2 < 0.01) return fallback;
+    return Math.atan2(p.x - x, p.z - z);
+  }
+
+  private disposeScenery(a: Actor): void {
+    a.heli?.view.dispose();
+    a.heli = null;
+    a.scenery?.dispose();
+    a.scenery = null;
+    if (a.solid) this.host.physics.removeCollider(a.solid);
+    a.solid = null;
+  }
+
+  private showScenery(a: Actor, model: SceneryModel, y: number): void {
+    const view = new SceneryView(model);
+    view.root.position.set(a.x, y, a.z);
+    view.root.rotation.y = a.yaw;
+    this.host.scene.add(view.root);
+    a.scenery = view;
+    a.status.present = true;
+    a.status.y = y;
+    const box = view.solid;
+    if (box)
+      a.solid = this.host.physics.createFixedBox({
+        position: [a.x, y + box[1], a.z],
+        halfExtents: box,
+        rotation: [0, Math.sin(a.yaw / 2), 0, Math.cos(a.yaw / 2)],
+        groups: GROUPS_STATIC_PROP,
+      });
   }
 
   stop(vehicle: string): void {
     const a = this.actors.get(vehicle);
     if (!a) return;
     a.order = null;
+    a.hunt = 0;
     a.driver?.reset();
   }
 
@@ -419,6 +710,7 @@ export class MissionStage implements MissionWorld {
     const a = this.actors.get(vehicle);
     if (!a) return;
     a.order = null;
+    a.hunt = 0;
     a.bailing = true;
   }
 
@@ -499,8 +791,10 @@ export class MissionStage implements MissionWorld {
   halt(): void {
     for (const a of this.actors.values()) {
       a.order = null;
+      a.hunt = 0;
       a.bailing = false;
     }
+    this.playerFacing = '';
   }
 
   clear(): void {
@@ -514,10 +808,7 @@ export class MissionStage implements MissionWorld {
     for (const [id, a] of [...this.actors]) {
       this.host.parked.release(`mission:${id}`);
       if (a.ride?.seated) this.unseat(a);
-      if (a.heli) {
-        a.heli.view.dispose();
-        a.heli = null;
-      }
+      this.disposeScenery(a);
       const v = a.vehicle;
       if (v) {
         if (a.frozen && v.sim instanceof RaycastVehicle) this.thaw(a, v.sim);
@@ -528,7 +819,12 @@ export class MissionStage implements MissionWorld {
         this.byVehicle.delete(v.id);
       }
       const npc = a.npc;
-      if (a.def.kind === 'person' && npc) npc.pinned = false;
+      if (a.def.kind === 'person' && npc) {
+        npc.pinned = false;
+        npc.healthFloor = 0;
+        if (npc.state === 'walk') npc.state = 'idle';
+        npc.driven = false;
+      }
       // Fighters that never got close stay out of the world; the rest are the combat AI's.
       if (a.enemy && a.enemy.alive && Math.hypot(a.status.x - p.x, a.status.z - p.z) > 40 && npc)
         this.host.npcs.remove(npc);
@@ -569,8 +865,19 @@ export class MissionStage implements MissionWorld {
         case 'heli':
           this.stepHeli(a, dt);
           break;
+        case 'scenery': {
+          const speed = a.def.speed ?? 0;
+          if (a.def.model !== 'ferry') break;
+          const s = a.status;
+          s.x += Math.sin(a.yaw) * speed * dt;
+          s.z += Math.cos(a.yaw) * speed * dt;
+          a.scenery?.sail(s.x, this.host.waterLevel, s.z, dt);
+          break;
+        }
       }
     }
+    this.rejoinCool = Math.max(0, this.rejoinCool - dt);
+    this.turnPlayer(dt);
     // A retry into a vehicle: seat the player once it exists.
     const seat = this.seatIn ? this.actors.get(this.seatIn) : undefined;
     if (seat?.vehicle && !this.host.player.placing && this.host.player.alive) {
@@ -605,6 +912,7 @@ export class MissionStage implements MissionWorld {
         });
         v.persistent = true;
         v.engineHealth = vdef.durability * (def.health ?? 1);
+        v.frailty = def.frailty ?? 1;
         if (v.sim instanceof RaycastVehicle) parkedControls(v.sim.controls);
         a.vehicle = v;
         this.byVehicle.set(v.id, a);
@@ -640,6 +948,7 @@ export class MissionStage implements MissionWorld {
         const npc = host.npcs.spawn(host.appearance(def.character, def.id), at.x, y + 0.1, at.z);
         npc.motor.yaw = a.yaw;
         npc.pinned = true;
+        if (def.safe === true) npc.healthFloor = 1;
         a.npc = npc;
         break;
       }
@@ -654,12 +963,16 @@ export class MissionStage implements MissionWorld {
           e.npc.maxHealth *= def.toughness;
           e.npc.health = e.npc.maxHealth;
         }
+        if (def.yieldAt !== undefined) e.npc.healthFloor = e.npc.maxHealth * def.yieldAt;
         a.enemy = e;
         a.npc = e.npc;
         break;
       }
       case 'pickup':
       case 'heli':
+        break;
+      case 'scenery':
+        this.showScenery(a, def.model, y);
         break;
     }
     a.status.present = true;
@@ -674,6 +987,8 @@ export class MissionStage implements MissionWorld {
     s.x = t.x;
     s.y = t.y;
     s.z = t.z;
+    const facing = v.sim.body.rotation();
+    s.yaw = 2 * Math.atan2(facing.y, facing.w);
     s.speed = v.sim.speed;
     s.alive = !v.wrecked;
     s.health = Math.max(0, v.engineHealth / v.def.durability);
@@ -694,12 +1009,14 @@ export class MissionStage implements MissionWorld {
         sim.setKinematic(true);
       } else if (a.frozen && d < this.host.ring - STAGE.thawInside) this.thaw(a, sim);
     } else if (a.frozen) this.thaw(a, sim);
+    if (a.hunt > 0 && this.rejoin(a, v, sim, dt, p)) return;
     if (a.frozen) return;
     // The player took it, it burns out, or its driver is gone: the order ends.
     const npc = v.occupant;
     const driverOk = v.driver === 'npc' && npc !== null && npc.alive;
     if (!driverOk || v.wrecked) {
       a.order = null;
+      a.hunt = 0;
       a.bailing = false;
       v.aiDriven = false;
       return;
@@ -711,18 +1028,21 @@ export class MissionStage implements MissionWorld {
       return;
     }
     const order = a.order;
-    if (!order || v.held) {
-      v.aiDriven = order !== null;
+    if ((!order && a.hunt <= 0) || v.held) {
+      v.aiDriven = order !== null || a.hunt > 0;
       parkedControls(sim.controls);
       return;
     }
     v.aiDriven = true;
-    if (!a.driver) {
-      a.driver = new PursuitDriver(sim, this.host.router, (x, y, z, dx, dz, half, max) =>
-        this.ahead(a, sim, x, y, z, dx, dz, half, max),
-      );
-    }
+    a.driver ??= new PursuitDriver(sim, this.host.router, (x, y, z, dx, dz, half, max) =>
+      this.ahead(a, sim, x, y, z, dx, dz, half, max),
+    );
     const o = a.orders;
+    if (!order) {
+      this.hunt(a, o, t.x, t.z, p, dt);
+      a.driver.drive(dt, o);
+      return;
+    }
     const gx = order.to.x;
     const gz = order.to.z;
     if (!a.arrived && Math.hypot(t.x - gx, t.z - gz) < STAGE.arrive) a.arrived = true;
@@ -742,25 +1062,157 @@ export class MissionStage implements MissionWorld {
     s.x = q.x;
     s.y = q.y;
     s.z = q.z;
+    s.yaw = npc.motor.yaw;
     s.alive = npc.alive;
     s.health = npc.health / Math.max(1, npc.maxHealth);
     s.speed = npc.motor.speed;
+    if (npc.state === 'down' && npc.timer <= 0 && npc.alive) npc.getUp();
     if (a.ride) {
       this.stepRide(a, a.ride, npc, dt);
       return;
     }
+    if (a.walk) {
+      this.stepWalk(a, a.walk, npc, dt);
+      return;
+    }
     if (this.dormant(a, c)) return;
-    // Story characters turn toward the player who comes to talk.
-    if (npc.state === 'idle' && npc.alive && !p.inVehicle) {
-      const dx = p.x - q.x;
-      const dz = p.z - q.z;
-      if (dx * dx + dz * dz < STAGE.faceDistance ** 2) {
-        const want = Math.atan2(dx, dz);
-        let diff = want - npc.motor.yaw;
-        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-        npc.motor.yaw += Math.sign(diff) * Math.min(Math.abs(diff), 4 * dt);
+    // Story characters turn toward whom they talk to (the player who comes up to them).
+    if (npc.state !== 'idle' || !npc.alive || (a.facing === 'player' && p.inVehicle)) return;
+    const to =
+      a.facing === 'player' ? p : (this.actors.get(a.facing)?.status ?? this.places.get(a.facing) ?? null);
+    if (!to || (a.facing === 'player' && (to.x - q.x) ** 2 + (to.z - q.z) ** 2 > STAGE.faceDistance ** 2))
+      return;
+    npc.motor.yaw = turnToward(npc.motor.yaw, Math.atan2(to.x - q.x, to.z - q.z), STAGE.turnRate * dt);
+  }
+
+  /** A person on the way to their mark (straight there: marks are a few steps apart). */
+  private stepWalk(a: Actor, walk: WalkOrder, npc: NpcCharacter, dt: number): void {
+    if (!npc.alive || npc.knockedDown) return;
+    const q = npc.motor.position;
+    const dx = walk.x - q.x;
+    const dz = walk.z - q.z;
+    const d = Math.hypot(dx, dz);
+    if (d < STAGE.markReach) {
+      a.walk = null;
+      npc.state = 'idle';
+      npc.driven = false;
+      return;
+    }
+    const step = Math.min(d, walk.speed * dt);
+    const x = q.x + (dx / d) * step;
+    const z = q.z + (dz / d) * step;
+    const y = this.groundY(x, q.y + 1.2, z) ?? q.y;
+    const yaw = turnToward(npc.motor.yaw, Math.atan2(dx, dz), STAGE.turnRate * 2 * dt);
+    npc.state = 'walk';
+    npc.driven = true;
+    npc.moveTo(x, y, z, yaw, walk.speed, dt, this.host.npcs.transformStore);
+  }
+
+  /** In a cutscene the player turns to whoever they are talking to. */
+  private turnPlayer(dt: number): void {
+    const { player } = this.host;
+    if (!this.playerFacing || player.seated || player.placing) return;
+    const m = player.motor;
+    const to = this.actors.get(this.playerFacing)?.status ?? this.places.get(this.playerFacing);
+    if (!to) return;
+    m.yaw = turnToward(
+      m.yaw,
+      Math.atan2(to.x - m.position.x, to.z - m.position.z),
+      STAGE.turnRate * 1.5 * dt,
+    );
+  }
+
+  // ---- hunting the player ----------------------------------------------------------------------------
+
+  /** Orders for a car that hunts the player's: bump it on the road, pull up short of a player on foot. */
+  private hunt(a: Actor, o: PursuitOrders, x: number, z: number, p: MissionPlayer, dt: number): void {
+    const mine = p.inVehicle ? this.host.driving.vehicle : null;
+    const d = Math.hypot(p.x - x, p.z - z);
+    o.x = p.x;
+    o.z = p.z;
+    o.pit = false;
+    o.boxRole = 0;
+    if (!mine) {
+      o.kind = d < HUNT.footStop ? 'stop' : 'goto';
+      o.inVehicle = false;
+      o.maxSpeed = Math.min(a.hunt, 14);
+      return;
+    }
+    const v = mine.sim.body.linvel();
+    bodyForward(mine.sim.body.rotation(), forward);
+    o.kind = 'chase';
+    o.vx = v.x;
+    o.vz = v.z;
+    o.fx = forward.x;
+    o.fz = forward.z;
+    o.inVehicle = true;
+    o.length = mine.def.length;
+    o.width = mine.def.width;
+    o.visible = d < HUNT.sight;
+    const far = clamp(d / HUNT.farDistance, 0, 1);
+    o.maxSpeed = a.hunt * (HUNT.nearShare + (HUNT.farShare - HUNT.nearShare) * far);
+    a.ease = Math.max(0, a.ease - dt);
+    a.lean = d < HUNT.leanDistance ? a.lean + dt : Math.max(0, a.lean - dt * 0.5);
+    if (a.lean > HUNT.leanTime) {
+      a.lean = 0;
+      a.ease = HUNT.easeTime;
+      // The player is stopped, maybe against a wall: make room to back out.
+      if (p.speed < HUNT.pinnedSpeed) a.driver?.backUp(HUNT.backTime);
+    }
+    o.ram = a.ease <= 0;
+    o.stopDistance = HUNT.easeGap;
+    if (!o.ram) o.maxSpeed = Math.min(o.maxSpeed, p.speed * HUNT.easeShare);
+  }
+
+  /**
+   * A hunting car that was shaken off (far behind, held at the edge of the streamed ground, or
+   * stuck) comes back into the chase on a street behind the player, where they cannot see it.
+   */
+  private rejoin(a: Actor, v: VehicleInstance, sim: RaycastVehicle, dt: number, p: MissionPlayer): boolean {
+    const t = sim.body.translation();
+    const d = Math.hypot(t.x - p.x, t.z - p.z);
+    const shaken =
+      a.frozen || d > HUNT.lostDistance || (d > HUNT.stuckDistance && sim.speed < HUNT.stuckSpeed);
+    a.lost = shaken && p.inVehicle ? a.lost + dt : 0;
+    if (this.rejoinCool > 0 || a.lost < HUNT.rejoinAfter || v.wrecked || v.occupant?.alive !== true)
+      return false;
+    if (this.host.inView(t.x, t.z) && d < HUNT.lostDistance) return false;
+    const mine = this.host.driving.vehicle;
+    if (!mine) return false;
+    bodyForward(mine.sim.body.rotation(), forward);
+    const net = this.host.router.net;
+    net.lanesNear(p.x, p.z, HUNT.rejoinFar, this.lanes);
+    const at = this.lanePoint;
+    let best = Infinity;
+    const out = { x: 0, y: 0, z: 0, yaw: 0 };
+    for (const lane of this.lanes) {
+      if (net.connector[lane]) continue;
+      for (let s = 6; s < net.length[lane] - 6; s += 8) {
+        net.sample(lane, s, at);
+        const dx = p.x - at.x;
+        const dz = p.z - at.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < HUNT.rejoinNear || dist > HUNT.rejoinFar || dist >= best) continue;
+        // Behind the player, on a lane that runs toward them.
+        if (dx * forward.x + dz * forward.z < 0.35 * dist || at.dx * dx + at.dz * dz < 0.5 * dist) continue;
+        if (this.host.inView(at.x, at.z)) continue;
+        const y = this.groundY(at.x, at.y + 3, at.z);
+        if (y === null) continue;
+        if (this.host.physics.overlapsSphere(at.x, y + 1.2, at.z, 1.6, CAR_BLOCKERS)) continue;
+        best = dist;
+        out.x = at.x;
+        out.y = y;
+        out.z = at.z;
+        out.yaw = Math.atan2(at.dx, at.dz);
       }
     }
+    if (!Number.isFinite(best)) return false;
+    a.lost = 0;
+    this.rejoinCool = HUNT.rejoinGap;
+    a.frozen = false;
+    a.driver?.reset();
+    sim.resume(out.x, out.y + sim.def.wheelRadius + 0.35, out.z, out.yaw, 0, clamp(p.speed, 8, a.hunt));
+    return true;
   }
 
   private stepEnemy(a: Actor, c: { x: number; z: number }): void {
@@ -771,10 +1223,15 @@ export class MissionStage implements MissionWorld {
     s.x = q.x;
     s.y = q.y;
     s.z = q.z;
+    s.yaw = e.npc.motor.yaw;
     s.alive = e.alive;
     s.health = e.npc.health / Math.max(1, e.npc.maxHealth);
-    s.surrendered = e.state === 'surrendered';
+    // One who was beaten down gives up on his feet, hands in the air: the story goes on from there.
+    s.surrendered = e.state === 'surrendered' && !e.npc.knockedDown;
     s.fled = e.tactic === 'retreat';
+    if (a.def.kind === 'enemy' && a.def.yieldAt !== undefined && e.fighting) {
+      if (e.npc.health <= e.npc.healthFloor + 0.5) e.surrender();
+    }
     if (e.state === 'combat' && e.alive) s.alerted = true;
     s.speed = e.npc.motor.speed;
     // Untouched fighters far from the player wait offstage (they keep their post).
@@ -877,13 +1334,21 @@ export class MissionStage implements MissionWorld {
     }
     // A car still moving fast is not boarded; close by, they wait for it to stop.
     if (v.sim.speed > STAGE.boardWaitSpeed && d < 8) return;
-    const step = Math.min(d, STAGE.boardSpeed * dt);
-    const x = q.x + (dx / d) * step;
-    const z = q.z + (dz / d) * step;
+    // Around the car, not through it (a walker shoves what is in the way).
+    local.set(q.x, q.y, q.z);
+    v.view.mesh.worldToLocal(local);
+    walkAround(local.x, local.z, door.x, door.z, v.def.width / 2, v.def.length / 2, corner);
+    local.set(corner.x, door.y, corner.z).applyMatrix4(v.view.mesh.matrixWorld);
+    const wx = local.x - q.x;
+    const wz = local.z - q.z;
+    const way = Math.max(1e-3, Math.hypot(wx, wz));
+    const step = Math.min(way, STAGE.boardSpeed * dt);
+    const x = q.x + (wx / way) * step;
+    const z = q.z + (wz / way) * step;
     const y = this.groundY(x, q.y + 1.2, z) ?? q.y;
     npc.state = 'walk';
     npc.driven = true;
-    npc.moveTo(x, y, z, Math.atan2(dx, dz), STAGE.boardSpeed, dt, this.host.npcs.transformStore);
+    npc.moveTo(x, y, z, Math.atan2(wx, wz), STAGE.boardSpeed, dt, this.host.npcs.transformStore);
   }
 
   /** Index of a free passenger seat in `v` (0 = front passenger, then the rear), or -1. */
@@ -1060,7 +1525,14 @@ export class MissionStage implements MissionWorld {
   private rammed(vehicle: number, force: number): void {
     const a = this.byVehicle.get(vehicle);
     const v = a?.vehicle;
-    if (!a || !v || a.order?.style !== 'flee' || a.ramCooldown > 0 || force < STAGE.ramForce || v.wrecked)
+    if (
+      !a ||
+      !v ||
+      (a.order?.style !== 'flee' && a.hunt <= 0) ||
+      a.ramCooldown > 0 ||
+      force < STAGE.ramForce ||
+      v.wrecked
+    )
       return;
     const mine = this.host.player.seated ? this.host.driving.vehicle : null;
     if (!mine || mine === v) return;
@@ -1085,7 +1557,7 @@ export class MissionStage implements MissionWorld {
   ): number {
     const physics = this.host.physics;
     const mine = this.host.player.seated ? this.host.driving.vehicle : null;
-    const ignore = a.order?.style === 'flee' && mine ? mine.sim.body.handle : -1;
+    const ignore = (a.order?.style === 'flee' || a.hunt > 0) && mine ? mine.sim.body.handle : -1;
     let free = max;
     for (const side of SIDES) {
       const ox = x + dz * half * side;

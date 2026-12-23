@@ -36,15 +36,24 @@ interface MissionProbe {
   actors: { id: string; present: boolean; x: number; z: number }[];
 }
 
+interface CutsceneProbe {
+  on: boolean;
+  serial: number;
+  camera: string | null;
+  canSkip: boolean;
+  choice: { question: string; options: string[] } | null;
+  choices: Record<string, string>;
+  scenes: number;
+  skipped: number;
+  shots: number;
+}
+
 interface VehiclesProbe {
   list: {
     model: string;
     x: number;
     z: number;
     occupied: boolean;
-    engineOn: boolean;
-    gear: number;
-    rpm: number;
     throttle: number;
     speed: number;
     wheelSpin: number;
@@ -83,6 +92,19 @@ function mission(page: Page, check: (m: MissionProbe) => boolean, simSeconds = 6
   return waitProbe(page, 'mission', check, simSeconds);
 }
 
+/** Waits (simulated seconds) until the cutscene probe satisfies `check`. */
+function cutscene(page: Page, check: (c: CutsceneProbe) => boolean, simSeconds = 30): Promise<CutsceneProbe> {
+  return waitProbe(page, 'cutscene', check, simSeconds);
+}
+
+/** Holds the skip key until the cutscene on screen is over. */
+async function skipScene(page: Page): Promise<void> {
+  await cutscene(page, (c) => c.canSkip);
+  await key(page, 'Space', true);
+  await cutscene(page, (c) => !c.canSkip);
+  await key(page, 'Space', false);
+}
+
 /**
  * Walks the player to (x, z) with the real controls: the camera is turned toward the goal
  * (camera yaw 0 looks north, positive turns left) and W is held, re-aiming every few steps.
@@ -112,7 +134,7 @@ async function walkTo(page: Page, x: number, z: number, done: () => Promise<bool
 }
 
 test.describe('M7 — missions', () => {
-  test('walk into the first mission marker and complete its first objective', async ({ page }) => {
+  test('walk into the first mission marker, watch the arrival, skip it and meet Dez', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
     await settle(page);
     const board = await probe<MissionsProbe>(page, 'missions');
@@ -124,7 +146,7 @@ test.describe('M7 — missions', () => {
     if (!marker) return;
     expect(board.available).toHaveLength(1);
 
-    // Walk into the start marker: the mission starts by itself (no heat).
+    // Walk into the start marker: the mission starts by itself (no heat), with a cutscene.
     await walkTo(
       page,
       marker.x,
@@ -133,11 +155,27 @@ test.describe('M7 — missions', () => {
     );
     let m = await probe<MissionProbe>(page, 'mission');
     expect(m.id).toBe('fresh-off-the-ferry');
-    expect(m.step).toBe('meet');
-    expect(m.objective).toBe('Find Dez on the corner');
+    expect(m.step).toBe('arrival');
     expect(m.banner).toContain('FRESH OFF THE FERRY');
+    // The film: bars, a camera of its own, a spoken line, and the player cannot walk out of it.
+    await cutscene(page, (c) => c.on && c.camera === 'frame');
+    await mission(page, (x) => x.linesShown > 0);
+    await expect(page.locator('.hc-cutscene')).toHaveCount(1);
+    await expect(page.getByTestId('cut-skip')).toContainText('Space');
+    const before = await probe<PlayerProbe>(page, 'player');
+    await key(page, 'KeyW', true);
+    await waitTicks(page, 40);
+    await key(page, 'KeyW', false);
+    const after = await probe<PlayerProbe>(page, 'player');
+    expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeLessThan(0.05);
+    await screenshot(page, 'M7', 'mission-1-arrival');
+
+    await skipScene(page);
+    m = await mission(page, (x) => x.step === 'meet');
+    expect(m.objective).toBe('Walk along the quay to Dez');
     expect(m.hint).toContain('Shift');
-    // Dez appears on the corner (streamed ground under him) and the waypoint leads there.
+    await expect(page.locator('.hc-cutscene')).toHaveCount(0);
+    // Dez waits down the quay (streamed ground under him) and the waypoint leads there.
     m = await mission(page, (x) => x.actors.some((a) => a.id === 'dez' && a.present));
     expect(m.target).not.toBeNull();
     await screenshot(page, 'M7', 'mission-1-start');
@@ -150,13 +188,48 @@ test.describe('M7 — missions', () => {
       async () => (await probe<MissionProbe>(page, 'mission')).step !== 'meet',
     );
     m = await probe<MissionProbe>(page, 'mission');
-    expect(m.completed).toBeGreaterThanOrEqual(1);
-    expect(m.step).toBe('hello');
+    expect(m.step).toBe('reunion');
     expect(m.state).toBe('running');
-    // Dez starts talking: a subtitle line is on screen.
-    await mission(page, (x) => x.linesShown > 0);
-    await waitTicks(page, 30);
+    // They talk face to face: the camera has both, then cuts between them.
+    const first = await cutscene(page, (c) => c.camera === 'two');
     await screenshot(page, 'M7', 'mission-1-dez');
+    await cutscene(page, (c) => c.camera === 'over', 40);
+    expect((await probe<CutsceneProbe>(page, 'cutscene')).serial).toBeGreaterThan(first.serial);
+    expect(errors).toEqual([]);
+  });
+
+  test('beating Brack leaves the player a choice, and the story remembers it', async ({ page }) => {
+    const errors = await bootGame(page, BOOT);
+    await settle(page);
+    await command(page, 'mission start fresh-off-the-ferry');
+    await settle(page);
+    // Ahead to the fight on the quiet quay (each skip leaves the story as if the step was played).
+    for (let i = 0; i < 20 && (await probe<MissionProbe>(page, 'mission')).step !== 'boss'; i++)
+      await command(page, 'mission skip');
+    let m = await mission(
+      page,
+      (x) => x.step === 'boss' && x.actors.some((a) => a.id === 'brackFoe' && a.present),
+    );
+    expect(m.objective).toBe('Take down Mr. Brack');
+    // Beaten, he gives up on his feet: hands in the air, not dead.
+    await command(page, 'god');
+    await command(page, 'mission skip');
+    await mission(page, (x) => x.step === 'verdict');
+    const c = await cutscene(page, (x) => x.choice !== null);
+    expect(c.on).toBe(true);
+    expect(c.canSkip).toBe(false);
+    expect(c.choice?.options).toEqual(['Let him walk', 'Put him in the trunk']);
+    await expect(page.getByTestId('mission-choice-card')).toHaveCount(2);
+    await waitTicks(page, 60);
+    await screenshot(page, 'M7', 'mission-1-choice');
+    await key(page, 'Digit2', true);
+    await cutscene(page, (x) => x.choice === null);
+    await key(page, 'Digit2', false);
+    expect((await probe<CutsceneProbe>(page, 'cutscene')).choices).toEqual({ verdict: 'trunk' });
+    await expect(page.getByTestId('mission-choice')).toBeHidden();
+    await skipScene(page);
+    m = await mission(page, (x) => x.step === 'backIn');
+    expect(m.objective).toBe("Get back in Brack's car");
     expect(errors).toEqual([]);
   });
 
@@ -165,11 +238,13 @@ test.describe('M7 — missions', () => {
     await settle(page);
     await command(page, 'mission start fresh-off-the-ferry');
     await settle(page);
-    await command(page, 'mission skip');
-    await command(page, 'mission skip');
+    // Past the opening, to the step where Brack's car is to be taken.
+    for (let i = 0; i < 12 && (await probe<MissionProbe>(page, 'mission')).step !== 'takeCar'; i++)
+      await command(page, 'mission skip');
     let m = await probe<MissionProbe>(page, 'mission');
-    expect(m.step).toBe('take');
-    expect(m.checkpoint).toBe(2);
+    expect(m.step).toBe('takeCar');
+    const checkpoint = m.checkpoint;
+    expect(checkpoint).toBeGreaterThan(2);
 
     await command(page, 'kill');
     m = await mission(page, (x) => x.flow === 'failed');
@@ -182,18 +257,17 @@ test.describe('M7 — missions', () => {
     await waitTicks(page, 3);
     await key(page, 'KeyF', false);
     m = await mission(page, (x) => x.flow === 'running' && x.retries === 1);
-    expect(m.step).toBe('take');
+    expect(m.step).toBe('takeCar');
+    expect(m.checkpoint).toBe(checkpoint);
     await settle(page);
-    // Back on the corner with Dez, the car to take waiting at the kerb.
+    // Back at the coffee cart with Dez, the car to take waiting at the kerb.
     m = await mission(page, (x) => x.actors.some((a) => a.id === 'dez' && a.present));
     const p = await probe<PlayerProbe>(page, 'player');
     const dez = m.actors.find((a) => a.id === 'dez');
     expect(dez).toBeDefined();
     if (dez) expect(Math.hypot(p.x - dez.x, p.z - dez.z)).toBeLessThan(8);
-    expect(m.actors.map((a) => a.id).sort()).toEqual(['dez', 'ride']);
-    // The Brakker waits at the kerb with its driver and the engine running: it idles in a forward
-    // gear with every wheel still (held, it once engaged reverse against the handbrake: the engine
-    // at the limiter, a rear wheel spinning).
+    expect(m.actors.map((a) => a.id).sort()).toEqual(['brack', 'cart', 'dez', 'ride', 'vendor']);
+    // Brack's car stands empty at the kerb, on its spot and still: it is there to be taken.
     m = await mission(page, (x) => x.actors.some((a) => a.id === 'ride' && a.present));
     await waitTicks(page, 120);
     const ride = m.actors.find((a) => a.id === 'ride');
@@ -206,11 +280,8 @@ test.describe('M7 — missions', () => {
       .sort((a, b) => offSpot(a) - offSpot(b))[0];
     expect(brakker, JSON.stringify(cars.list.slice(0, 5))).toBeDefined();
     if (brakker) {
-      expect(brakker.occupied).toBe(true);
-      expect(brakker.engineOn).toBe(true);
-      expect(brakker.gear).toBeGreaterThan(0);
+      expect(brakker.occupied).toBe(false);
       expect(brakker.throttle).toBe(0);
-      expect(brakker.rpm).toBeLessThan(800); // idle 750
       expect(brakker.wheelSpin).toBeLessThan(0.5);
       expect(brakker.speed).toBeLessThan(0.3);
     }

@@ -1,4 +1,4 @@
-import type { ActorDef, ActorKind, DriveStyle } from './mission-def';
+import type { ActorDef, ActorKind, DriveStyle, SoundCue } from './mission-def';
 
 /** A place resolved in the generated city. */
 export interface MissionPlace {
@@ -26,6 +26,8 @@ export interface MissionPlayer {
   speed: number;
   /** Pressed the interact key this tick (only reported while the runner asks for it). */
   used: boolean;
+  /** Option picked this tick (0 or 1) while the runner asks for a choice, else −1. */
+  chose: number;
 }
 
 /** What the runner knows of one actor. */
@@ -39,6 +41,8 @@ export interface ActorStatus {
   x: number;
   y: number;
   z: number;
+  /** Facing (0 = +Z). */
+  yaw: number;
   /** People: alive; vehicles: not wrecked. Pending actors count as alive. */
   alive: boolean;
   /** 0..1: health (people) or engine health (vehicles). */
@@ -69,6 +73,16 @@ export interface DriveOrder {
   readonly via: readonly MissionPlace[];
 }
 
+/** A short walk: a spot in the world (already offset) and whom to face there ('' nobody). */
+export interface WalkOrder {
+  readonly x: number;
+  readonly z: number;
+  /** Facing of the place or car the mark belongs to: a car on its mark points this way. */
+  readonly yaw: number;
+  readonly speed: number;
+  readonly toward: string;
+}
+
 /**
  * The game as seen by the mission runner: queries and actions on actors (by mission actor id),
  * the player and the police. The game implements it with real vehicles, NPCs and fighters
@@ -88,6 +102,17 @@ export interface MissionWorld {
   drive(vehicle: string, order: DriveOrder): void;
   stop(vehicle: string): void;
   bail(vehicle: string): void;
+  /** The vehicle's driver hunts the player's car, up to `speed` m/s, until `stop`. */
+  pursue(vehicle: string, speed: number): void;
+  walk(actor: string, order: WalkOrder): void;
+  /** Stands a person or 'player' at a spot at once (speed unused). */
+  mark(who: string, order: WalkOrder): void;
+  /** Someone ('player' or an actor) turns to face someone. */
+  face(who: string, toward: string): void;
+  /** Plays a story sound at 'player', an actor or a place. */
+  sound(cue: SoundCue, at: string): void;
+  /** Everything the mission put near the player is in place: a cutscene may start. */
+  settled(): boolean;
   attack(actors: readonly string[]): void;
   give(weapon: string, ammo: number): void;
   help(text: string, seconds: number): void;

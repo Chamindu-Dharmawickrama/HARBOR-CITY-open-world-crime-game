@@ -15,6 +15,16 @@ export function emptyLocation(): LaneLocation {
 /** Fastest plausible speed on any lane (heuristic bound, m/s). */
 const MAX_SPEED = 32;
 
+/** Routes for a person at the wheel (`plan`): they change lanes, turn round and stop on either side. */
+export const PLAN = {
+  /** Lanes this much farther away than the nearest belong to the same road (m). */
+  road: 16,
+  /** Turning round counts as this many seconds: worth it only to save a real detour. */
+  turnRound: 9,
+  /** The goal lanes' ends lie within this distance of the destination, or cost no more to reach (m). */
+  goalSlack: 60,
+} as const;
+
 /**
  * Shortest-time routes over the directed lane graph (A* on lanes, cost = length / speed limit),
  * for vehicles that go somewhere on purpose (police). Allocation-free after construction.
@@ -31,6 +41,10 @@ export class LaneRouter {
   private heapSize = 0;
   private search = 0;
   private readonly near: number[] = [];
+  /** `plan`: where the trip may end on a lane (valid while its stamp is this search's). */
+  private readonly goalStamp: Uint32Array;
+  private readonly goalS: Float32Array;
+  private readonly startS: Float32Array;
   private readonly proj: LaneProjection = { s: 0, lat: 0, dist: 0 };
   private readonly point = createLanePoint();
   /** Lanes expanded by the last query (tests, budget). */
@@ -49,6 +63,9 @@ export class LaneRouter {
     this.from = new Int32Array(n);
     this.stamp = new Uint32Array(n);
     this.closed = new Uint32Array(n);
+    this.goalStamp = new Uint32Array(n);
+    this.goalS = new Float32Array(n);
+    this.startS = new Float32Array(n);
     this.heap = new Int32Array(n * 4);
     this.heapF = new Float64Array(n * 4);
   }
@@ -129,6 +146,95 @@ export class LaneRouter {
       }
     }
     return false;
+  }
+
+  /**
+   * The way a person would drive from (x, z), facing (hx, hz), to (tx, tz): any lane of the road
+   * they are on may start it (one that runs the other way costs a turn), any lane of the road
+   * they go to may end it. Fills `out` with the lanes in driving order, and where on the first and
+   * last lane it starts and ends. `turnRound` is the price of a turn in seconds (Infinity: only
+   * lanes that run the way they face, for drivers that cannot turn on the spot). False when there is no road within `radius` or no way there.
+   */
+  plan(
+    x: number,
+    z: number,
+    hx: number,
+    hz: number,
+    tx: number,
+    tz: number,
+    radius: number,
+    out: number[],
+    start: LaneLocation,
+    end: LaneLocation,
+    maxExpanded = 5000,
+    turnRound: number = PLAN.turnRound,
+  ): boolean {
+    out.length = 0;
+    const net = this.net;
+    const s = ++this.search;
+    if (!this.locate(tx, tz, radius, end, 0, 0, false)) return false;
+    for (const lane of this.near) {
+      if (net.connector[lane]) continue;
+      const p = net.project(lane, tx, tz, this.proj);
+      if (p.dist > end.dist + PLAN.road) continue;
+      this.goalStamp[lane] = s;
+      this.goalS[lane] = p.s;
+    }
+    if (!this.locate(x, z, radius, start, 0, 0, false)) return false;
+    this.heapSize = 0;
+    this.expanded = 0;
+    for (const lane of this.near) {
+      if (net.connector[lane]) continue;
+      const p = net.project(lane, x, z, this.proj);
+      if (p.dist > start.dist + PLAN.road) continue;
+      const at = p.s;
+      net.sample(lane, at, this.point);
+      const turn = this.point.dx * hx + this.point.dz * hz < 0 ? turnRound : 0;
+      if (turn === Infinity) continue;
+      const ends = this.goalStamp[lane] === s && this.goalS[lane] >= at;
+      this.startS[lane] = at;
+      this.g[lane] =
+        turn + ((ends ? this.goalS[lane] : net.length[lane]) - at) / Math.max(4, net.speed[lane]);
+      this.from[lane] = -1;
+      this.stamp[lane] = s;
+      this.push(lane, this.g[lane] + this.reach(lane, tx, tz));
+    }
+    while (this.heapSize > 0) {
+      const lane = this.pop();
+      if (this.closed[lane] === s) continue;
+      this.closed[lane] = s;
+      const first = this.from[lane] < 0;
+      // A goal behind the car on its own lane is not reached by driving on.
+      if (this.goalStamp[lane] === s && !(first && this.goalS[lane] < this.startS[lane])) {
+        for (let k = lane; k >= 0; k = this.from[k]) out.push(k);
+        out.reverse();
+        start.lane = out[0];
+        start.s = this.startS[out[0]];
+        end.lane = lane;
+        end.s = this.goalS[lane];
+        return true;
+      }
+      if (++this.expanded > maxExpanded) break;
+      const base = this.g[lane];
+      for (const next of net.next[lane]) {
+        if (this.closed[next] === s) continue;
+        const length = this.goalStamp[next] === s ? this.goalS[next] : net.length[next];
+        const cost = base + length / Math.max(4, net.speed[next]);
+        if (this.stamp[next] === s && this.g[next] <= cost) continue;
+        this.stamp[next] = s;
+        this.g[next] = cost;
+        this.from[next] = lane;
+        this.push(next, cost + this.reach(next, tx, tz));
+      }
+    }
+    return false;
+  }
+
+  /** Least time from the end of a lane to somewhere on the destination's road (s). */
+  private reach(lane: number, tx: number, tz: number): number {
+    const dx = this.endX[lane] - tx;
+    const dz = this.endZ[lane] - tz;
+    return Math.max(0, Math.sqrt(dx * dx + dz * dz) - PLAN.goalSlack) / MAX_SPEED;
   }
 
   private h(lane: number, tx: number, tz: number): number {

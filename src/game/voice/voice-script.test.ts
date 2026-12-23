@@ -48,6 +48,20 @@ describe('voice script', () => {
       ],
     } as unknown as MissionDef;
     expect(missionLines(def).map((l) => l.text)).toEqual(['one', 'two', 'three', 'four']);
+    const scenes = {
+      id: 'film',
+      steps: [
+        {
+          id: 's',
+          kind: 'scene',
+          shots: [{ camera: {}, lines: [{ speaker: 'dez', text: 'in a shot' }], do: [say('as it starts')] }],
+        },
+        { id: 'c', kind: 'choice', options: [{ id: 'a', do: [say('chosen')] }, { id: 'b' }] },
+      ],
+    } as unknown as MissionDef;
+    expect(new Set(missionLines(scenes).map((l) => l.text))).toEqual(
+      new Set(['in a shot', 'as it starts', 'chosen']),
+    );
   });
 
   it('covers every mission line and the radio talk once, all spoken by cast voices', () => {

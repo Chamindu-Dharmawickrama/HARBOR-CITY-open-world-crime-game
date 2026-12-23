@@ -52,6 +52,11 @@ export interface PlayerHandle {
   readonly status: StatusScreen;
   /** A menu or screen is open: the player stands still (the game is paused too). */
   readonly setUiOpen: (open: boolean) => void;
+  /**
+   * A cutscene holds the player: they stand still, cannot be hurt, and the follow camera gives way
+   * (it snaps back behind them afterwards).
+   */
+  readonly setSceneLock: (on: boolean) => void;
   /** Dresses the player (an outfit: same body, new clothes). */
   readonly restyle: (appearance: CharacterAppearance) => void;
   readonly hud: PlayerHud;
@@ -183,8 +188,10 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
   const status = new StatusScreen(engine.root);
   let flying = false;
   let uiOpen = false;
+  let inScene = false;
+  let vulnerable = true;
   const setControls = (): void => {
-    player.controlsEnabled = !flying && !uiOpen;
+    player.controlsEnabled = !flying && !uiOpen && !inScene;
   };
 
   const hudSystem: RenderSystem = {
@@ -224,7 +231,7 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
     if (on === flying) return;
     flying = on;
     setControls();
-    cam.enabled = !on;
+    cam.enabled = !on && !inScene;
     engine.flyCamera.enabled = on;
     if (on) {
       const c = gfx.camera;
@@ -418,6 +425,19 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
     setUiOpen: (open) => {
       uiOpen = open;
       setControls();
+    },
+    setSceneLock: (on) => {
+      if (on === inScene) return;
+      inScene = on;
+      setControls();
+      cam.enabled = !flying && !on;
+      if (on) {
+        vulnerable = !player.invulnerable;
+        player.invulnerable = true;
+      } else {
+        if (vulnerable) player.invulnerable = false;
+        cam.snapBehind();
+      }
     },
     restyle: (appearance) => restyleCharacter(rig, appearance),
     hud,

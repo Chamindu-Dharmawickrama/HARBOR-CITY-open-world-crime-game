@@ -7,6 +7,8 @@ export interface SpeakOptions {
   readonly gain: number;
   /** Through a phone: the telephone band and a little grit (the speaker is not here). */
   readonly phone: boolean;
+  /** Through a closed car trunk: only the low end gets out. */
+  readonly muffled?: boolean;
   /** Car-cabin reflections, 0..1 (both of you inside a vehicle). */
   readonly cabin: number;
   /** Send into the mixer's world reverb, 0..1 (talking outdoors). */
@@ -25,6 +27,9 @@ export const SPEECH_TUNING = {
   phoneMidHz: 1700,
   phoneMidDb: 5,
   phoneLevel: 0.85,
+  /** Trunk: low-pass and make-up level. */
+  muffledHz: 620,
+  muffledLevel: 1.5,
   cabinLevel: 0.35,
   /** Fade in / out of a line (s). */
   fadeIn: 0.008,
@@ -75,6 +80,7 @@ function softClip(): Float32Array<ArrayBuffer> {
 export class SpeechVoice {
   private readonly direct: GainNode;
   private readonly phoneIn: GainNode;
+  private readonly muffledIn: GainNode;
   private readonly cabinSend: GainNode;
   private readonly reverbSend: GainNode;
   private readonly input: GainNode;
@@ -130,6 +136,13 @@ export class SpeechVoice {
     const phoneLevel = new GainNode(ctx, { gain: T.phoneLevel });
     this.input.connect(this.phoneIn).connect(phoneLow).connect(phoneHigh).connect(phoneMid).connect(grit);
     grit.connect(phoneLevel).connect(compressor);
+    this.muffledIn = new GainNode(ctx, { gain: 0 });
+    const lid = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: T.muffledHz, Q: 0.8 });
+    const lid2 = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: T.muffledHz * 1.6, Q: 0.5 });
+    const boom = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 130, Q: 0.7 });
+    const muffledLevel = new GainNode(ctx, { gain: T.muffledLevel });
+    this.input.connect(this.muffledIn).connect(boom).connect(lid).connect(lid2).connect(muffledLevel);
+    muffledLevel.connect(compressor);
     compressor.connect(makeup).connect(output);
     this.cabinSend = new GainNode(ctx, { gain: 0 });
     const cabin = new ConvolverNode(ctx, { buffer: cabinImpulse(ctx) });
@@ -201,8 +214,10 @@ export class SpeechVoice {
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(o.gain, at + T.fadeIn);
     source.connect(gain).connect(this.input);
-    this.direct.gain.setValueAtTime(o.phone ? 0 : 1, at);
-    this.phoneIn.gain.setValueAtTime(o.phone ? 1 : 0, at);
+    const muffled = o.muffled === true;
+    this.direct.gain.setValueAtTime(o.phone || muffled ? 0 : 1, at);
+    this.phoneIn.gain.setValueAtTime(o.phone && !muffled ? 1 : 0, at);
+    this.muffledIn.gain.setValueAtTime(muffled ? 1 : 0, at);
     this.cabinSend.gain.setValueAtTime(o.cabin * T.cabinLevel, at);
     this.reverbSend.gain.setValueAtTime(o.reverb, at);
     source.start(at, offset);

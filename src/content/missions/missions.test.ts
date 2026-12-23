@@ -4,7 +4,7 @@ import type { ActionDef, MissionDef } from '../../missions/mission-def';
 import type { MissionPlace } from '../../missions/mission-world';
 import { resolvePlaces, type ResolvedPlaces } from '../../missions/places';
 import { playThrough } from '../../missions/script-play';
-import { validateMissions, validatePlaces, type MissionCatalog } from '../../missions/validate';
+import { actionLists, validateMissions, validatePlaces, type MissionCatalog } from '../../missions/validate';
 import { emptyLocation, LaneRouter } from '../../police/lane-router';
 import { generateCity, type CityModel } from '../../world/gen/city-layout';
 import { pointInPolygon, type Polygon } from '../../world/gen/geometry2d';
@@ -150,17 +150,51 @@ describe('mission places on the default city', () => {
     expect(lineOfSight(model, roof, steps)).toBe(true);
   });
 
-  it('each mission can be played through, and retried from every checkpoint', () => {
+  it('each mission can be played through, and retried from every checkpoint, whatever is chosen', () => {
     for (const m of MISSIONS) {
-      const first = playThrough(m, resolved.places, -1);
-      expect(first.state, m.id).toBe('passed');
-      expect(first.money, m.id).toBe(m.reward + first.bonuses);
-      m.steps.forEach((step, i) => {
-        if (!step.checkpoint) return;
-        const again = playThrough(m, resolved.places, i);
-        expect(again.state, `${m.id} retried at ${step.id}`).toBe('passed');
-        expect(again.retries, `${m.id} retried at ${step.id}`).toBe(1);
-      });
+      const picks = m.steps.some((s) => s.kind === 'choice') ? ([0, 1] as const) : ([0] as const);
+      for (const pick of picks) {
+        const what = `${m.id} (option ${pick})`;
+        const first = playThrough(m, resolved.places, -1, undefined, pick);
+        expect(first.state, what).toBe('passed');
+        expect(first.money, what).toBe(m.reward + first.bonuses);
+        m.steps.forEach((step, i) => {
+          if (!step.checkpoint) return;
+          const again = playThrough(m, resolved.places, i, undefined, pick);
+          expect(again.state, `${what} retried at ${step.id}`).toBe('passed');
+          expect(again.retries, `${what} retried at ${step.id}`).toBe(1);
+        });
+      }
+    }
+  });
+
+  it('Fresh Off the Ferry: both endings pay as promised and are talked about later', () => {
+    const m = MISSIONS.find((q) => q.id === 'fresh-off-the-ferry') as MissionDef;
+    const walk = playThrough(m, resolved.places, -1, undefined, 0);
+    const trunk = playThrough(m, resolved.places, -1, undefined, 1);
+    expect(walk.choices.get('verdict')).toBe('walk');
+    expect(trunk.choices.get('verdict')).toBe('trunk');
+    expect(trunk.bonuses - walk.bonuses).toBe(200);
+    const said = (p: typeof walk, text: string): boolean => p.lines.some((l) => l.text.includes(text));
+    expect(said(walk, 'He walked. He paid for it.')).toBe(true);
+    expect(said(walk, 'why is the trunk still knocking')).toBe(false);
+    expect(said(trunk, 'why is the trunk still knocking')).toBe(true);
+    expect(said(trunk, 'He walked.')).toBe(false);
+  });
+
+  it('people and cars take their marks in cutscenes on open ground, clear of the buildings', () => {
+    for (const m of MISSIONS) {
+      for (const a of allActions(m)) {
+        if (a.kind !== 'mark' && a.kind !== 'walk') continue;
+        const place = resolved.places.get(a.kind === 'mark' ? a.at : a.to);
+        if (!place) continue;
+        const [right, forward] = a.offset ?? [0, 0];
+        const x = place.x + forward * Math.sin(place.yaw) - right * Math.cos(place.yaw);
+        const z = place.z + forward * Math.cos(place.yaw) + right * Math.sin(place.yaw);
+        const what = `${m.id}: ${a.actor} at ${place.id}`;
+        expect(buildingUnder(model, x, z), what).toBeNull();
+        expect(model.terrain.isLand(x, z), what).toBe(true);
+      }
     }
   });
 });
@@ -182,10 +216,8 @@ function spawnPlace(model: CityModel): MissionPlace {
 function allActions(m: MissionDef): ActionDef[] {
   const out: ActionDef[] = [];
   for (const s of m.steps) {
-    out.push(...(s.start ?? []), ...(s.done ?? []));
-    for (const t of s.triggers ?? []) out.push(...t.do);
+    for (const list of actionLists(s)) out.push(...list);
     for (const a of s.checkpoint?.spawn ?? []) out.push({ kind: 'spawn', actor: a });
-    out.push(...(s.checkpoint?.actions ?? []));
   }
   return out;
 }

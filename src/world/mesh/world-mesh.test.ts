@@ -113,3 +113,45 @@ describe('ground mesh orientation', () => {
     expect(down).toEqual([]);
   });
 });
+
+describe('the sidewalk along the water', () => {
+  /** Height of the drawn ground (the collider too) at a point: the highest triangle over it. */
+  function groundAt(mesh: MeshData, x: number, z: number): number {
+    let best = -Infinity;
+    const { positions: p, indices } = mesh;
+    for (let t = 0; t < indices.length; t += 3) {
+      const a = indices[t] * 3;
+      const b = indices[t + 1] * 3;
+      const c = indices[t + 2] * 3;
+      const d = (p[b + 2] - p[c + 2]) * (p[a] - p[c]) + (p[c] - p[b]) * (p[a + 2] - p[c + 2]);
+      if (Math.abs(d) < 1e-9) continue;
+      const u = ((p[b + 2] - p[c + 2]) * (x - p[c]) + (p[c] - p[b]) * (z - p[c + 2])) / d;
+      const v = ((p[c + 2] - p[a + 2]) * (x - p[c]) + (p[a] - p[c]) * (z - p[c + 2])) / d;
+      if (u < 0 || v < 0 || u + v > 1) continue;
+      best = Math.max(best, u * p[a + 1] + v * p[b + 1] + (1 - u - v) * p[c + 1]);
+    }
+    return best;
+  }
+
+  it('slopes down to the open ground behind it: a car rolls over its edge', () => {
+    // Across the quay by the coffee cart (seed 74613): road, kerb, sidewalk, open ground.
+    const x = 270;
+    const meshes = new Map<string, MeshData>();
+    const profile: number[] = [];
+    for (let z = 812; z <= 830; z += 0.1) {
+      const key = factory.index.keys().find((k) => {
+        const c = factory.index.get(k)!;
+        return c.cx === Math.floor(x / 128) && c.cz === Math.floor(z / 128);
+      })!;
+      const mesh = meshes.get(key) ?? factory.build(key, 'groundDetail', false).mesh;
+      meshes.set(key, mesh);
+      profile.push(groundAt(mesh, x, z));
+    }
+    const top = Math.max(...profile);
+    const from = profile.lastIndexOf(top);
+    // One kerb on the road side; behind the sidewalk no step at all, down to the ground.
+    expect(top - profile[0]).toBeGreaterThan(0.1);
+    expect(top - profile[profile.length - 1]).toBeGreaterThan(0.1);
+    for (let i = from; i + 1 < profile.length; i++) expect(profile[i] - profile[i + 1]).toBeLessThan(0.03);
+  });
+});

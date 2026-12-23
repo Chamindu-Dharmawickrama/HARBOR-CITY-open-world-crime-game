@@ -430,11 +430,10 @@ test.describe('M9 — audio and radio', () => {
     await settle(page);
     // Nothing to see here: a frame drawn without a GPU can take longer than a line does.
     await page.evaluate(() => window.__HARBOR__?.holdDraws(true));
-    await command(page, 'mission skip');
     // The clip comes from the mission's voice pack and sounds on the voice bus, with the rest of
     // the mix ducked under it; no line falls back to babble.
     const line = await hearLine(page, 30);
-    expect(line.speaker).toBe(['dez', 'cass', 'dez', 'dez', 'dez'][line.number - 1]);
+    expect(line.speaker).toBe(['cass', 'dez', 'cass', 'dez'][line.number - 1]);
     expect(line.source).toBe('file');
     const a = await probe<AudioProbe>(page, 'audio');
     expect(a.dialogue.voiced).toBeGreaterThan(0);

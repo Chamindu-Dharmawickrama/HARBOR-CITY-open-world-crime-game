@@ -91,12 +91,16 @@ export interface VehicleActorDef extends ActorBase {
   readonly driver?: string;
   /** Engine health at the start, as a fraction of the model's durability (default 1). */
   readonly health?: number;
+  /** Share of every knock its engine feels, in (0, 1] (default 1: a car the story needs takes less). */
+  readonly frailty?: number;
 }
 
 export interface PersonActorDef extends ActorBase {
   readonly kind: 'person';
   /** Story character id (their look comes from the character catalogue). */
   readonly character: string;
+  /** Cannot be killed (someone the story still needs). */
+  readonly safe?: boolean;
 }
 
 export interface EnemyActorDef extends ActorBase {
@@ -107,6 +111,8 @@ export interface EnemyActorDef extends ActorBase {
   readonly character?: string;
   /** Health multiplier (bosses; default 1). */
   readonly toughness?: number;
+  /** Cannot be killed: gives up once health is down to this fraction (the story needs them alive). */
+  readonly yieldAt?: number;
 }
 
 export interface PickupActorDef extends ActorBase {
@@ -119,7 +125,17 @@ export interface HeliActorDef extends ActorBase {
   readonly colour?: number;
 }
 
-export type ActorDef = VehicleActorDef | PersonActorDef | EnemyActorDef | PickupActorDef | HeliActorDef;
+export type SceneryModel = 'ferry' | 'coffeeCart';
+
+/** Something to look at: a ferry sailing straight ahead at `speed` (m/s), a coffee cart on the sidewalk. */
+export interface SceneryActorDef extends ActorBase {
+  readonly kind: 'scenery';
+  readonly model: SceneryModel;
+  readonly speed?: number;
+}
+
+export type ActorDef =
+  VehicleActorDef | PersonActorDef | EnemyActorDef | PickupActorDef | HeliActorDef | SceneryActorDef;
 export type ActorKind = ActorDef['kind'];
 
 // ---- dialogue ------------------------------------------------------------------------------------
@@ -130,6 +146,83 @@ export interface LineDef {
   readonly text: string;
   /** Seconds on screen (default: from the text length). */
   readonly seconds?: number;
+  /** 'muffled': heard through a closed car trunk; 'stranger': so too, and the subtitle does not say who. */
+  readonly tone?: 'muffled' | 'stranger';
+}
+
+// ---- cutscene cameras ------------------------------------------------------------------------------
+
+/** Which side of the line between two people the camera takes: 1 = right of the first one's view of the second. */
+export type ShotSide = 1 | -1;
+
+interface CameraBase {
+  /** Vertical field of view (degrees, default 40). */
+  readonly fov?: number;
+  /** The camera moves this far toward what it looks at over the shot (m; negative: pulls back). */
+  readonly push?: number;
+}
+
+/**
+ * How a shot is framed. Cameras are computed from where people stand when the shot starts, so a
+ * scene works at whatever spot its place resolved to:
+ * `close` one face, seen from the side of `from` (whom they talk to); `over` a face past the
+ * shoulder of `from`; `two` two people side-on, `distance` away; `frame` a free camera, with `eye` and `look`
+ * in metres [right, up, forward] in the frame of a place or an actor.
+ */
+export type CameraDef =
+  | (CameraBase & {
+      readonly kind: 'close';
+      readonly who: string;
+      readonly from: string;
+      readonly side?: ShotSide;
+      readonly distance?: number;
+      /** Eye height above the face (m; negative looks up at them). */
+      readonly rise?: number;
+    })
+  | (CameraBase & {
+      readonly kind: 'over';
+      readonly who: string;
+      readonly from: string;
+      readonly side?: ShotSide;
+    })
+  | (CameraBase & {
+      readonly kind: 'two';
+      readonly who: string;
+      readonly and: string;
+      readonly side?: ShotSide;
+      readonly distance?: number;
+      readonly rise?: number;
+    })
+  | (CameraBase & {
+      readonly kind: 'frame';
+      /** Place or actor id ('player' for the player). */
+      readonly at: string;
+      readonly eye: readonly [right: number, up: number, forward: number];
+      readonly look: readonly [right: number, up: number, forward: number];
+    });
+
+/** One camera setup of a cutscene. It ends when its lines are spoken and `seconds` have passed. */
+export interface ShotDef {
+  readonly camera: CameraDef;
+  readonly lines?: readonly LineDef[];
+  /** Shortest time on screen (s). */
+  readonly seconds?: number;
+  /** Runs as the shot starts (people appear, turn, walk off). */
+  readonly do?: readonly ActionDef[];
+  /** The shot is left out unless this holds when its turn comes. */
+  readonly when?: Condition;
+  /** Black screen: `in` fades up from black, `out` fades to black, `black` stays black. */
+  readonly fade?: 'in' | 'out' | 'black';
+  /** Dark edges around the picture: looking out of a car trunk. */
+  readonly mask?: 'trunk';
+}
+
+export interface ChoiceOptionDef {
+  readonly id: string;
+  /** On the card: what the player does, and what it means for them. */
+  readonly label: string;
+  readonly detail: string;
+  readonly do?: readonly ActionDef[];
 }
 
 // ---- conditions (triggers and fail rules) -------------------------------------------------------
@@ -172,6 +265,8 @@ export type Condition =
   | { readonly kind: 'alerted'; readonly targets: readonly string[] }
   /** A person actor sits in the player's vehicle (or in the given vehicle actor). */
   | { readonly kind: 'aboard'; readonly actor: string; readonly vehicle?: string }
+  /** The player took this option of an earlier choice step. */
+  | { readonly kind: 'chose'; readonly step: string; readonly option: string }
   | { readonly kind: 'all'; readonly of: readonly Condition[] }
   | { readonly kind: 'any'; readonly of: readonly Condition[] }
   | { readonly kind: 'not'; readonly of: Condition };
@@ -204,6 +299,35 @@ export type ActionDef =
       readonly via?: readonly string[];
     }
   | { readonly kind: 'stop'; readonly vehicle: string }
+  /**
+   * The drivers of these vehicles (actor ids or groups) hunt the player's car and ram it, up to
+   * `speed` (m/s), until `stop`. They catch up out of view when they fall far behind.
+   */
+  | { readonly kind: 'pursue'; readonly targets: readonly string[]; readonly speed: number }
+  /** A person walks to a place (or an actor), with an offset in its frame, then turns to `toward`. */
+  | {
+      readonly kind: 'walk';
+      readonly actor: string;
+      readonly to: string;
+      readonly offset?: readonly [number, number];
+      readonly speed?: number;
+      readonly toward?: Who;
+    }
+  /**
+   * Puts a person, a car or the player (on foot) on their mark at once: only behind a cut or a black
+   * screen. A car points the way its place faces.
+   */
+  | {
+      readonly kind: 'mark';
+      readonly actor: Who;
+      readonly at: string;
+      readonly offset?: readonly [number, number];
+      readonly toward?: Who;
+    }
+  /** A person (or the player) turns to face someone. */
+  | { readonly kind: 'face'; readonly actor: Who; readonly toward: Who }
+  /** A one-off sound at an actor, a place or the player ('player'). */
+  | { readonly kind: 'sound'; readonly sound: SoundCue; readonly at: string }
   /** The driver gets out and runs. */
   | { readonly kind: 'bail'; readonly vehicle: string }
   /** Enemies (actor ids or groups) learn where the player is and attack. */
@@ -226,6 +350,10 @@ export type ActionDef =
   | { readonly kind: 'clock'; readonly hours: number }
   /** Pays extra money now, with a note on the screen. */
   | { readonly kind: 'bonus'; readonly amount: number; readonly text: string };
+
+/** Story sounds an action can play. */
+export const SOUND_CUES = ['trunkThump', 'trunkOpen', 'trunkShut', 'foghorn', 'carDoor'] as const;
+export type SoundCue = (typeof SOUND_CUES)[number];
 
 /** Runs `do` once while its step is active, after `when` has held for `for` seconds. */
 export interface TriggerDef {
@@ -263,12 +391,27 @@ interface StepBase {
   readonly time?: number;
   readonly timeoutText?: string;
   readonly checkpoint?: CheckpointDef;
+  /** Nobody calls the police about what happens in this step (a fight the story asks for). */
+  readonly quiet?: boolean;
 }
 
 export type StepDef =
   /** Waits for the dialogue started by this step (and anything queued before it). */
   | (StepBase & { readonly kind: 'talk' })
   | (StepBase & { readonly kind: 'wait'; readonly seconds: number })
+  /**
+   * A cutscene: camera shots with their lines, one after another. The player stands still and
+   * cannot be hurt, dialogue still running from before is cut, and holding the skip key jumps to
+   * the end (every remaining shot's actions still run).
+   */
+  | (StepBase & { readonly kind: 'scene'; readonly shots: readonly ShotDef[] })
+  /** The player picks one of two options (remembered: the `chose` condition). */
+  | (StepBase & {
+      readonly kind: 'choice';
+      readonly question: string;
+      readonly options: readonly [ChoiceOptionDef, ChoiceOptionDef];
+      readonly camera: CameraDef;
+    })
   /**
    * Reach a place (or an actor). `stop`: come to a halt there. `noHeat`: not with heat. `use`:
    * there, press the interact key (the prompt shows this text: "Take the stairs to the roof").
@@ -279,6 +422,8 @@ export type StepDef =
       readonly actor?: string;
       readonly radius: number;
       readonly mode?: TravelMode;
+      /** It counts only in this vehicle actor (losing it fails the mission). */
+      readonly vehicle?: string;
       readonly stop?: boolean;
       readonly noHeat?: boolean;
       readonly heatText?: string;

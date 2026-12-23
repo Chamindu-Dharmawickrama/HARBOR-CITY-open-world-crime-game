@@ -59,6 +59,13 @@ export class Dialogue {
     return this.line === null && this.queue.length === 0;
   }
 
+  /** Seconds until everything queued has been said (gaps included). */
+  get left(): number {
+    let t = this.line ? this.timer : 0;
+    for (const l of this.queue) t += DIALOGUE.gap + lineDuration(l, this.voiceSeconds);
+    return t;
+  }
+
   get queued(): number {
     return this.queue.length;
   }

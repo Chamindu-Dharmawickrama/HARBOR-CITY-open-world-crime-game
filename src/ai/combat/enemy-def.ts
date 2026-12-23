@@ -13,6 +13,10 @@ export interface EnemyDef {
   readonly reaction: number;
   /** Damage dealt per hit is scaled by this (difficulty). */
   readonly damageScale: number;
+  /** false: its blows never knock anyone off their feet (fighters for new players). */
+  readonly knocksDown?: false;
+  /** Hand to hand: waits this long between blows (s, from..to), so there is time to hit back. */
+  readonly strikeGap?: readonly [number, number];
   /** Starting / calm morale (0..1), and whether it gives up instead of running when broken. */
   readonly morale: number;
   readonly surrenders: boolean;

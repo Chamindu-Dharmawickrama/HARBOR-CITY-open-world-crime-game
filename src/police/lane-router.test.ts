@@ -20,6 +20,42 @@ beforeAll(() => {
 });
 
 describe('lane router', () => {
+  it('plans a trip the way a person drives: either side of the road, and turning round', () => {
+    const route: number[] = [];
+    const start = emptyLocation();
+    const end = emptyLocation();
+    const p = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+    const metres = (): number =>
+      route.reduce((sum, l) => sum + net.length[l], 0) - start.s - (net.length[end.lane] - end.s);
+    const rng = new Rng(11);
+    let shorter = 0;
+    for (let i = 0; i < 60; i++) {
+      const a = net.spawnLanes[rng.int(0, net.spawnLanes.length)];
+      const b = net.spawnLanes[rng.int(0, net.spawnLanes.length)];
+      net.sample(a, net.length[a] * 0.5, p);
+      const { x, z, dx, dz } = p;
+      net.sample(b, net.length[b] * 0.5, p);
+      if (!router.plan(x, z, dx, dz, p.x, p.z, 80, route, start, end, 20_000)) continue;
+      expect(route[0]).toBe(start.lane);
+      expect(route[route.length - 1]).toBe(end.lane);
+      for (let k = 1; k < route.length; k++) expect(net.next[route[k - 1]]).toContain(route[k]);
+      net.sample(end.lane, end.s, p);
+      const planned = metres();
+      expect(planned).toBeGreaterThanOrEqual(0);
+      if (router.route(a, b, route, 20_000)) {
+        const strict = route.reduce((sum, l) => sum + net.length[l], 0);
+        if (planned < strict - 200) shorter++;
+      }
+    }
+    expect(shorter).toBeGreaterThan(3);
+    // Along the south shore from the ferry quay: straight there, not round the island.
+    expect(router.plan(594, 829, -1, 0, 285, 824, 80, route, start, end, 20_000)).toBe(true);
+    expect(metres()).toBeLessThan(360);
+    // Facing the wrong way costs a turn, not a trip round the city.
+    expect(router.plan(594, 829, 1, 0, 285, 824, 80, route, start, end, 20_000)).toBe(true);
+    expect(metres()).toBeLessThan(360);
+  });
+
   it('finds connected routes between lanes across the city', () => {
     const rng = new Rng(5);
     const route: number[] = [];

@@ -55,6 +55,8 @@ interface Rig {
   world: ScriptWorld;
   runner: MissionRunner;
   events: string[];
+  /** Called when a cutscene takes the screen (true) or gives it back. */
+  onScene: (on: boolean) => void;
   /** Runs fixed ticks (world advances first, events flushed after each). */
   run(seconds: number): void;
 }
@@ -82,7 +84,9 @@ function rig(): Rig {
   };
   run(0);
   bus.flush();
-  return { world, runner, events, run };
+  const out: Rig = { world, runner, events, run, onScene: () => undefined };
+  bus.on('mission:scene', (e) => out.onScene(e.on));
+  return out;
 }
 
 let r: Rig;
@@ -957,5 +961,184 @@ describe('MissionRunner — M11 objectives and actions', () => {
   it('the clock action sets the time of day', () => {
     start(mission([{ kind: 'wait', id: 'w', seconds: 0.1, start: [{ kind: 'clock', hours: 23 }] }]));
     expect(r.world.hours).toBe(23);
+  });
+});
+
+describe('MissionRunner — cutscenes, choices and pursuits', () => {
+  const close = { kind: 'close', who: 'dez', from: 'player' } as const;
+  const two = { kind: 'two', who: 'dez', and: 'player' } as const;
+  const last: StepDef = { kind: 'goTo', id: 'walk', text: 'Walk', place: 'meet', radius: 5 };
+
+  function sceneRig(): { on: boolean[]; spawn: StepDef } {
+    const on: boolean[] = [];
+    r.onScene = (v) => on.push(v);
+    return { on, spawn: { kind: 'talk', id: 'cast', start: [{ kind: 'spawn', actor: friend }] } };
+  }
+
+  it('plays shots one after another: each lasts as long as its lines, or its seconds', () => {
+    const { on, spawn } = sceneRig();
+    const scene: StepDef = {
+      kind: 'scene',
+      id: 'hello',
+      shots: [
+        { camera: two, seconds: 1 },
+        { camera: close, lines: [{ speaker: 'dez', text: 'You came.', seconds: 1.5 }] },
+      ],
+    };
+    r.runner.start(mission([spawn, scene, last]));
+    r.run(0.1);
+    expect(r.runner.step?.id).toBe('hello');
+    expect(r.runner.cut?.shot?.camera).toEqual(two);
+    const first = r.runner.cut?.serial ?? 0;
+    r.run(0.7);
+    expect(r.runner.cut?.serial).toBe(first);
+    r.run(0.5);
+    expect(r.runner.cut?.shot?.camera).toEqual(close);
+    expect(r.runner.cut?.serial).toBe(first + 1);
+    expect(r.events).toContain('line dez: You came.');
+    expect(on).toEqual([true]);
+    r.run(3);
+    expect(r.runner.step?.id).toBe('walk');
+    expect(r.runner.cut).toBeNull();
+    expect(on).toEqual([true, false]);
+  });
+
+  it('waits behind a black screen for its people, but not for ever', () => {
+    const { spawn } = sceneRig();
+    r.world.spawnDelay = 120;
+    r.runner.start(
+      mission([spawn, { kind: 'scene', id: 's', shots: [{ camera: close, seconds: 1 }] }, last]),
+    );
+    r.run(1);
+    expect(r.runner.step?.id).toBe('s');
+    expect(r.runner.cut?.shot).toBeNull();
+    expect(r.runner.cut?.black).toBe(true);
+    expect(r.runner.canSkipScene).toBe(false);
+    r.run(1.2);
+    expect(r.runner.cut?.shot).not.toBeNull();
+    expect(r.runner.cut?.black).toBe(false);
+    expect(r.runner.canSkipScene).toBe(true);
+    // Someone who never appears does not stop the story.
+    r.runner.abandon();
+    r.world.spawnDelay = 1e9;
+    r.runner.start(
+      mission([spawn, { kind: 'scene', id: 's', shots: [{ camera: close, seconds: 1 }] }, last]),
+    );
+    r.run(RUNNER.sceneHold + 1.5);
+    expect(r.runner.step?.id).toBe('walk');
+  });
+
+  it('skipping cuts the talk but still runs what the shots do', () => {
+    const { spawn } = sceneRig();
+    const scene: StepDef = {
+      kind: 'scene',
+      id: 's',
+      shots: [
+        { camera: close, lines: [{ speaker: 'dez', text: 'A long story.', seconds: 20 }] },
+        { camera: two, seconds: 5, do: [{ kind: 'mark', actor: 'player', at: 'lot' }] },
+        {
+          camera: two,
+          seconds: 5,
+          when: { kind: 'health', actor: 'dez', below: 0.5 },
+          do: [{ kind: 'face', actor: 'dez', toward: 'player' }],
+        },
+      ],
+      done: [{ kind: 'sound', sound: 'foghorn', at: 'player' }],
+    };
+    r.runner.start(mission([spawn, scene, last]));
+    r.run(0.2);
+    expect(r.runner.skipScene()).toBe(true);
+    r.run(0.1);
+    expect(r.runner.step?.id).toBe('walk');
+    expect(r.runner.dialogue.idle).toBe(true);
+    expect(r.world.log).toContain('mark player');
+    expect(r.world.log).toContain('sound foghorn player');
+    // Its condition did not hold: left out, skipped or not.
+    expect(r.world.log).not.toContain('face dez player');
+    expect(r.runner.skipScene()).toBe(false);
+  });
+
+  it('a choice waits for the player, is remembered, and a retry from before it asks again', () => {
+    const { spawn } = sceneRig();
+    const choice: StepDef = {
+      kind: 'choice',
+      id: 'deal',
+      question: 'Take the deal?',
+      camera: close,
+      options: [
+        { id: 'yes', label: 'Yes', detail: 'Money.', do: [{ kind: 'bonus', amount: 100, text: 'Paid' }] },
+        { id: 'no', label: 'No', detail: 'Pride.' },
+      ],
+      checkpoint: { player: { place: 'meet' }, spawn: [friend] },
+    };
+    const after: StepDef = {
+      kind: 'scene',
+      id: 'after',
+      shots: [
+        { camera: close, seconds: 1, when: { kind: 'chose', step: 'deal', option: 'yes' } },
+        { camera: two, seconds: 1, when: { kind: 'chose', step: 'deal', option: 'no' } },
+      ],
+    };
+    r.runner.start(mission([spawn, choice, after, last]));
+    r.run(3);
+    expect(r.runner.objective.choice?.question).toBe('Take the deal?');
+    expect(r.runner.canSkipScene).toBe(false);
+    expect(r.runner.quiet).toBe(true);
+    r.world.me.chose = 1;
+    r.run(DT);
+    r.world.me.chose = -1;
+    r.run(0.1);
+    expect(r.runner.choices.get('deal')).toBe('no');
+    expect(r.runner.objective.choice).toBeNull();
+    expect(r.runner.cut?.shot?.camera).toEqual(two);
+    r.run(2);
+    expect(r.runner.step?.id).toBe('walk');
+    expect(r.runner.quiet).toBe(false);
+    r.runner.fail('Test.');
+    r.runner.retry();
+    r.run(0.2);
+    expect(r.runner.step?.id).toBe('deal');
+    expect(r.runner.choices.has('deal')).toBe(false);
+    expect(r.runner.objective.choice).not.toBeNull();
+  });
+
+  it('pursue sends every member of a group after the player', () => {
+    const tail = (id: string): ActorDef => ({
+      kind: 'vehicle',
+      id,
+      at: 'lot',
+      model: 'sedan',
+      group: 'tails',
+      driver: 'random',
+    });
+    r.runner.start(
+      mission([
+        {
+          ...last,
+          start: [
+            { kind: 'spawn', actor: tail('t1') },
+            { kind: 'spawn', actor: tail('t2') },
+            { kind: 'pursue', targets: ['tails'], speed: 27 },
+          ],
+        },
+        { ...last, id: 'next', place: 'yard' },
+      ]),
+    );
+    r.run(0.1);
+    expect(r.world.log).toEqual(expect.arrayContaining(['pursue t1 27', 'pursue t2 27']));
+  });
+
+  it('a `quiet` step keeps the police out of it', () => {
+    r.runner.start(
+      mission([
+        { ...last, quiet: true },
+        { ...last, id: 'next', place: 'yard' },
+      ]),
+    );
+    expect(r.runner.quiet).toBe(true);
+    r.world.movePlayer(0, 40);
+    r.run(0.1);
+    expect(r.runner.step?.id).toBe('next');
+    expect(r.runner.quiet).toBe(false);
   });
 });

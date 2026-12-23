@@ -193,6 +193,26 @@ describe('vehicles in the world (Rapier)', () => {
     expect(v.view.glass).not.toBe('intact');
   });
 
+  it('a car with a small frailty feels that share of the same crash', () => {
+    const lost = (frailty: number): number => {
+      const { manager, step } = setup();
+      const v = manager.spawn(def('meridian'), 0, 0.1, 0, 0);
+      v.frailty = frailty;
+      v.driver = 'player';
+      v.sim.engineOn = true;
+      v.sim.controls.throttle = 1;
+      v.sim.controls.brake = 0;
+      v.sim.controls.handbrake = false;
+      step(8);
+      return v.def.durability - v.engineHealth;
+    };
+    const full = lost(1);
+    const story = lost(0.35);
+    expect(full).toBeGreaterThan(50);
+    expect(story).toBeGreaterThan(0);
+    expect(story).toBeLessThan(full * 0.6);
+  });
+
   it('spawning on top of another vehicle does no damage (spawn grace)', () => {
     const { manager, step } = setup();
     const a = manager.spawn(def('brisa'), 30, 0.1, 0, 0);

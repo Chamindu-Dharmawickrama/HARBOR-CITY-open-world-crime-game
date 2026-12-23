@@ -113,10 +113,7 @@ export function setupMap(
     overlay.clearRoute();
     routes++;
     routeFailed = true;
-    const located =
-      router.locate(x, z, ROUTE_LOCATE, from, hx, hz, false) || router.locate(x, z, ROUTE_LOCATE, from);
-    if (!located || !router.locate(tx, tz, ROUTE_LOCATE * 2, to)) return;
-    if (!router.route(from.lane, to.lane, lanes, ROUTE_BUDGET)) return;
+    if (!router.plan(x, z, hx, hz, tx, tz, ROUTE_LOCATE, lanes, from, to, ROUTE_BUDGET)) return;
     routeFailed = false;
     overlay.addRoutePoint(x, z);
     for (let i = 0; i < lanes.length; i++) {

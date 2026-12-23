@@ -73,6 +73,8 @@ export interface PlayerCombatView {
   lock: THREE.Vector3 | null;
 }
 
+/** Someone this close is punched whichever way the camera looks (m). */
+const STRIKE_CLOSE = 1.7;
 const camForward = new THREE.Vector3();
 const shotDir = new THREE.Vector3();
 const origin = new THREE.Vector3();
@@ -169,11 +171,15 @@ export class PlayerCombat {
     return this.inventory.current;
   }
 
+  /** The weapon is put away (cutscenes: nobody talks to their family with a bat in hand). */
+  holstered = false;
+
   /** Can the player use weapons right now? */
   get armedState(): boolean {
     const p = this.player;
     const mode = p.motor.mode;
     return (
+      !this.holstered &&
       p.alive &&
       !p.seated &&
       !p.placing &&
@@ -262,7 +268,7 @@ export class PlayerCombat {
     // Presentation: pose styles, raised weapon while firing.
     const pres = this.presentation;
     pres.aimStyle = AIM_STYLE[def.hold];
-    pres.carry = CARRY[def.hold];
+    pres.carry = this.holstered ? 'none' : CARRY[def.hold];
     pres.raiseWeapon = usable && this.firing > 0 && def.kind !== 'melee';
     this.updateView(w, usable);
   }
@@ -447,7 +453,8 @@ export class PlayerCombat {
       const d = Math.hypot(dx, dz);
       if (d > reach + 1.3 || Math.abs(q.y - p.y) > 1.5) continue;
       const off = Math.abs(wrapAngle(Math.atan2(dx, dz) - viewYaw));
-      if (off > 1.1) continue;
+      // Someone within arm's reach is meant wherever the camera points.
+      if (off > 1.1 && d > STRIKE_CLOSE) continue;
       const score = d + off * 1.5;
       if (score < bestScore) {
         bestScore = score;

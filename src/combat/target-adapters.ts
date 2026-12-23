@@ -105,7 +105,7 @@ export class NpcTarget implements CombatTarget {
       amount -= absorbed;
       out.dealt += absorbed;
     }
-    const dealt = Math.min(npc.health, amount);
+    const dealt = Math.min(Math.max(0, npc.health - npc.healthFloor), amount);
     npc.health -= dealt;
     out.dealt += dealt;
     const killed = npc.health <= 0;

@@ -46,6 +46,8 @@ export interface MeleeSwing {
   weapon: string;
   /** Damage multiplier (difficulty for AI attackers). */
   damageScale?: number;
+  /** false: even the finishing blow leaves the target standing. */
+  knockdown?: boolean;
 }
 
 /**
@@ -154,7 +156,7 @@ export class Melee {
     hit.dy = 0;
     hit.dz = dz / len;
     hit.push = s.strike.push;
-    hit.knockdown = s.strike.knockdown;
+    hit.knockdown = s.strike.knockdown && s.knockdown !== false;
     if (s.faction === 'player' && this.sneak?.(target, s)) {
       hit.damage = Math.max(hit.damage, SNEAK.damage);
       hit.knockdown = true;

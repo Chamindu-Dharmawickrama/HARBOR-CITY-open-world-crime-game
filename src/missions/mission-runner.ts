@@ -1,6 +1,15 @@
 import type { EventBus, GameEvents } from '../core/events';
 import { Dialogue, type VoiceSeconds } from './dialogue';
-import type { ActionDef, ActorDef, Condition, FailRule, MissionDef, StepDef } from './mission-def';
+import type {
+  ActionDef,
+  ActorDef,
+  ChoiceOptionDef,
+  Condition,
+  FailRule,
+  MissionDef,
+  ShotDef,
+  StepDef,
+} from './mission-def';
 import type { ActorStatus, MissionPlayer, MissionWorld } from './mission-world';
 
 export type RunnerState = 'idle' | 'running' | 'failed' | 'passed';
@@ -22,7 +31,31 @@ export const RUNNER = {
   raceOnFoot: 12,
   /** Giving up a mission up on a roof (within this distance of it) takes the player back down. */
   returnRadius: 60,
+  /** A cutscene waits this long at most for its people to appear (s); the screen goes black after `holdBlack`. */
+  sceneHold: 6,
+  holdBlack: 0.15,
+  /** Walking speed of `walk` actions (m/s). */
+  walkSpeed: 1.5,
 } as const;
+
+/** The cutscene shot on screen. */
+export interface CutView {
+  /** Null while the scene waits for its people. */
+  shot: Pick<ShotDef, 'camera' | 'fade' | 'mask'> | null;
+  /** Counts shots started since boot (a new number is a cut). */
+  serial: number;
+  /** Seconds into the shot and its expected length. */
+  time: number;
+  length: number;
+  /** The screen is black (waiting for the scene to be set up). */
+  black: boolean;
+}
+
+/** An open choice on the HUD. */
+export interface ChoiceView {
+  readonly question: string;
+  readonly options: readonly [ChoiceOptionDef, ChoiceOptionDef];
+}
 
 /** The race shown on the HUD. */
 export interface RaceView {
@@ -52,6 +85,8 @@ export interface ObjectiveView {
   use: string;
   /** The running race (null: no race). */
   race: RaceView | null;
+  /** The choice the player has to make (null: none). */
+  choice: ChoiceView | null;
 }
 
 interface Point {
@@ -101,7 +136,15 @@ export class MissionRunner {
     timer: null,
     use: '',
     race: null,
+    choice: null,
   };
+  /** The cutscene shot (null: the player has the camera). */
+  cut: CutView | null = null;
+  /** Options taken, by choice step id (kept across retries from a later checkpoint). */
+  readonly choices = new Map<string, string>();
+  private readonly cutView: CutView = { shot: null, serial: 0, time: 0, length: 0, black: false };
+  /** Index of the current shot (−1: the scene waits for its people). */
+  private shotIndex = -1;
   /** Actors spawned in this attempt, by id. */
   private readonly spawned = new Map<string, ActorDef>();
   private readonly fired: boolean[] = [];
@@ -132,7 +175,12 @@ export class MissionRunner {
   ) {
     this.dialogue = new Dialogue(options.voiceSeconds);
     this.dialogue.onLine = (line, seconds) =>
-      bus.emit('dialogue:line', { speaker: line.speaker, text: line.text, seconds });
+      bus.emit('dialogue:line', {
+        speaker: line.speaker,
+        text: line.text,
+        seconds,
+        muffled: line.tone !== undefined,
+      });
     this.dialogue.onStop = (line) => bus.emit('dialogue:stopped', { speaker: line.speaker });
   }
 
@@ -160,6 +208,7 @@ export class MissionRunner {
     this.bonuses = 0;
     this.upPlace = null;
     this.backPlace = null;
+    this.choices.clear();
     this.spawned.clear();
     this.dialogue.clear();
     this.missionFailTimers.length = 0;
@@ -178,8 +227,9 @@ export class MissionRunner {
     this.time += dt;
     const player = this.world.player();
     this.player = player;
-    // Fail rules first: a failure in the same tick as a completion wins.
-    if (this.checkRules(def.fail, this.missionFailTimers, dt)) return;
+    if (this.cut) this.cut.time += dt;
+    // Fail rules first: a failure in the same tick as a completion wins. (Nothing fails in a cutscene.)
+    if (step.kind !== 'scene' && this.checkRules(def.fail, this.missionFailTimers, dt)) return;
     if (this.checkRules(step.fail, this.stepFailTimers, dt)) return;
     if (step.time !== undefined && this.stepTime > step.time) {
       this.fail(step.timeoutText ?? 'Out of time.');
@@ -212,6 +262,7 @@ export class MissionRunner {
     if (this.state !== 'running' || !this.def) return;
     this.state = 'failed';
     this.failReason = reason;
+    this.endCut();
     this.dialogue.clear();
     this.clearObjective();
     this.world.halt();
@@ -231,6 +282,10 @@ export class MissionRunner {
     this.retries++;
     this.missionFailTimers.fill(0);
     const at = this.checkpoint;
+    // Choices made before the checkpoint stand; later ones are open again.
+    def.steps.forEach((s, i) => {
+      if (i >= at) this.choices.delete(s.id);
+    });
     const step = def.steps[at];
     const cp = step?.checkpoint;
     if (cp) {
@@ -257,8 +312,33 @@ export class MissionRunner {
   skip(): boolean {
     const step = this.step;
     if (this.state !== 'running' || !step) return false;
-    this.finishStep(step);
+    if (step.kind === 'scene') this.runRemainingShots(step);
+    if (step.kind === 'choice' && !this.choices.has(step.id)) this.choose(step, 0);
+    if (this.state === 'running') this.finishStep(step);
     return true;
+  }
+
+  /** A cutscene is on screen and past its set-up: the player may skip it. */
+  get canSkipScene(): boolean {
+    return this.state === 'running' && this.step?.kind === 'scene' && this.shotIndex >= 0;
+  }
+
+  /** The player skips the cutscene: its remaining actions run at once and the story goes on. */
+  skipScene(): boolean {
+    const step = this.step;
+    if (!this.canSkipScene || step?.kind !== 'scene') return false;
+    this.runRemainingShots(step);
+    return true;
+  }
+
+  /** What happens now is part of the story: nobody calls the police about it. */
+  get quiet(): boolean {
+    const step = this.step;
+    return (
+      this.state === 'running' &&
+      step !== null &&
+      (step.quiet === true || step.kind === 'scene' || step.kind === 'choice')
+    );
   }
 
   /** Debug: passes the running mission now. */
@@ -270,6 +350,7 @@ export class MissionRunner {
 
   /** After a pass (or to drop everything): back to idle. */
   reset(): void {
+    this.endCut();
     this.state = 'idle';
     this.def = null;
     this.index = -1;
@@ -314,6 +395,10 @@ export class MissionRunner {
     this.farTimer = 0;
     this.closeTimer = 0;
     const step = def.steps[index];
+    const cinematic = step.kind === 'scene' || step.kind === 'choice';
+    if (step.kind === 'scene') this.dialogue.clear();
+    if (cinematic) this.beginCut(step);
+    else this.endCut();
     const triggers = step.triggers?.length ?? 0;
     this.fired.length = triggers;
     this.fired.fill(false);
@@ -344,6 +429,7 @@ export class MissionRunner {
     const def = this.def;
     if (!def) return;
     this.state = 'passed';
+    this.endCut();
     this.clearObjective();
     this.world.pay(def.reward);
     this.world.release();
@@ -357,11 +443,19 @@ export class MissionRunner {
         return this.dialogue.idle;
       case 'wait':
         return this.stepTime >= step.seconds;
+      case 'scene':
+        return this.stepScene(step);
+      case 'choice': {
+        if (p.chose !== 0 && p.chose !== 1) return false;
+        this.choose(step, p.chose);
+        return this.state === 'running';
+      }
       case 'goTo': {
         const at = step.place !== undefined ? this.place(step.place) : this.actorPoint(step.actor ?? '');
         if (!at || !this.within(p, at, step.radius)) return false;
         const mode = step.mode ?? 'any';
         if ((mode === 'foot' && p.inVehicle) || (mode === 'vehicle' && !p.inVehicle)) return false;
+        if (step.vehicle !== undefined && p.vehicle !== step.vehicle) return false;
         if (step.stop && p.speed > RUNNER.stopSpeed) return false;
         if (step.noHeat && this.world.heat() > 0) return false;
         return step.use === undefined || p.used;
@@ -410,9 +504,10 @@ export class MissionRunner {
   /** Failures that come with an objective kind. True if the mission failed. */
   private builtInFailure(step: StepDef, p: MissionPlayer, dt: number): boolean {
     switch (step.kind) {
+      case 'goTo':
       case 'enter':
       case 'deliver': {
-        if (step.kind === 'enter' && step.any === true) return false;
+        if (step.vehicle === undefined || (step.kind === 'enter' && step.any === true)) return false;
         const s = this.world.actor(step.vehicle);
         if (s && !s.alive) {
           this.fail(`${capitalise(this.label(step.vehicle))} was wrecked.`);
@@ -482,8 +577,9 @@ export class MissionRunner {
         return false;
       }
       case 'talk':
+      case 'scene':
+      case 'choice':
       case 'wait':
-      case 'goTo':
       case 'steal':
       case 'exit':
       case 'kill':
@@ -505,9 +601,15 @@ export class MissionRunner {
     o.warningTime = 0;
     o.use = '';
     o.race = null;
+    o.choice = null;
     o.timer = step.time !== undefined ? Math.max(0, step.time - this.stepTime) : null;
     switch (step.kind) {
       case 'goTo': {
+        if (step.vehicle !== undefined && p.vehicle !== step.vehicle) {
+          o.text = `Get back in ${this.label(step.vehicle)}`;
+          this.setTarget(this.actorPoint(step.vehicle));
+          break;
+        }
         if (step.place !== undefined) {
           this.setDestination(this.place(step.place), step.radius);
           this.setTarget(this.place(step.place));
@@ -610,7 +712,11 @@ export class MissionRunner {
         o.race = this.describeRace(step, p);
         break;
       }
+      case 'choice':
+        o.choice = step;
+        break;
       case 'talk':
+      case 'scene':
       case 'wait':
       case 'steal':
       case 'exit':
@@ -640,6 +746,86 @@ export class MissionRunner {
       p !== null &&
       this.usable(step, p)
     );
+  }
+
+  // ---- cutscenes and choices -----------------------------------------------------------------------
+
+  private beginCut(step: Extract<StepDef, { kind: 'scene' | 'choice' }>): void {
+    const was = this.cut !== null;
+    const v = this.cutView;
+    this.shotIndex = -1;
+    this.cut = v;
+    v.time = 0;
+    v.length = 0;
+    if (step.kind === 'choice') {
+      v.shot = { camera: step.camera };
+      v.black = false;
+      v.serial++;
+    } else {
+      // Keep the picture of a scene that ran straight into this one.
+      if (!was) v.shot = null;
+      v.black = step.shots[0]?.fade === 'in' || step.shots[0]?.fade === 'black';
+    }
+    if (!was) this.bus.emit('mission:scene', { on: true });
+  }
+
+  private endCut(): void {
+    if (!this.cut) return;
+    this.cut = null;
+    this.cutView.shot = null;
+    this.bus.emit('mission:scene', { on: false });
+  }
+
+  /** Runs a cutscene; true once its last shot is over. */
+  private stepScene(step: Extract<StepDef, { kind: 'scene' }>): boolean {
+    if (this.shotIndex >= step.shots.length) return true;
+    const v = this.cutView;
+    if (this.shotIndex < 0) {
+      if (!this.world.settled() && v.time < RUNNER.sceneHold) {
+        if (v.time > RUNNER.holdBlack) v.black = true;
+        return false;
+      }
+      return this.nextShot(step);
+    }
+    const shot = step.shots[this.shotIndex];
+    if (!this.dialogue.idle || v.time < (shot.seconds ?? 0)) return false;
+    return this.nextShot(step);
+  }
+
+  /** Starts the next shot whose condition holds; true when there is none. */
+  private nextShot(step: Extract<StepDef, { kind: 'scene' }>): boolean {
+    for (;;) {
+      this.shotIndex++;
+      const shot = step.shots[this.shotIndex];
+      if (!shot) return true;
+      if (shot.when && !this.holds(shot.when)) continue;
+      const v = this.cutView;
+      v.shot = shot;
+      v.serial++;
+      v.time = 0;
+      v.black = shot.fade === 'out' || shot.fade === 'black';
+      this.run(shot.do ?? []);
+      if (shot.lines) this.dialogue.say(shot.lines);
+      v.length = Math.max(shot.seconds ?? 0, this.dialogue.left, 0.1);
+      return false;
+    }
+  }
+
+  private runRemainingShots(step: Extract<StepDef, { kind: 'scene' }>): void {
+    this.dialogue.clear();
+    while (this.shotIndex < step.shots.length && this.state === 'running') {
+      this.shotIndex++;
+      const shot = step.shots[this.shotIndex];
+      if (!shot || (shot.when && !this.holds(shot.when))) continue;
+      this.run(shot.do ?? []);
+    }
+    this.dialogue.clear();
+  }
+
+  private choose(step: Extract<StepDef, { kind: 'choice' }>, index: 0 | 1): void {
+    const option = step.options[index];
+    this.choices.set(step.id, option.id);
+    this.run(option.do ?? []);
   }
 
   // ---- races -------------------------------------------------------------------------------------
@@ -739,6 +925,33 @@ export class MissionRunner {
           break;
         case 'stop':
           w.stop(a.vehicle);
+          break;
+        case 'pursue':
+          for (const id of this.members(a.targets)) w.pursue(id, a.speed);
+          break;
+        case 'mark':
+        case 'walk': {
+          const to = this.spotOf(a.kind === 'walk' ? a.to : a.at);
+          if (!to) break;
+          const [right, forward] = a.offset ?? [0, 0];
+          const s = Math.sin(to.yaw);
+          const c = Math.cos(to.yaw);
+          const order = {
+            x: to.x + forward * s - right * c,
+            z: to.z + forward * c + right * s,
+            yaw: to.yaw,
+            speed: (a.kind === 'walk' ? a.speed : undefined) ?? RUNNER.walkSpeed,
+            toward: a.toward ?? '',
+          };
+          if (a.kind === 'walk') w.walk(a.actor, order);
+          else w.mark(a.actor, order);
+          break;
+        }
+        case 'face':
+          w.face(a.actor, a.toward);
+          break;
+        case 'sound':
+          w.sound(a.sound, a.at);
           break;
         case 'bail':
           w.bail(a.vehicle);
@@ -845,6 +1058,8 @@ export class MissionRunner {
       }
       case 'dialogueDone':
         return this.dialogue.idle;
+      case 'chose':
+        return this.choices.get(c.step) === c.option;
       case 'alerted':
         return this.members(c.targets).some((id) => this.world.actor(id)?.alerted === true);
       case 'aboard': {
@@ -927,6 +1142,14 @@ export class MissionRunner {
     return p;
   }
 
+  /** The frame of a mark: a place, or where an actor stands and faces. */
+  private spotOf(id: string): (Point & { yaw: number }) | null {
+    const p = this.world.place(id);
+    if (p) return p;
+    const a = this.actorPoint(id);
+    return a ? { x: a.x, y: a.y, z: a.z, yaw: this.world.actor(id)?.yaw ?? 0 } : null;
+  }
+
   private label(id: string): string {
     return this.spawned.get(id)?.label ?? id;
   }
@@ -969,5 +1192,6 @@ export class MissionRunner {
     o.timer = null;
     o.use = '';
     o.race = null;
+    o.choice = null;
   }
 }

@@ -31,6 +31,8 @@ import {
 
 export const GRAVITY = 9.81;
 const SUBSTEPS = 4;
+/** How a car's underside is cut away: up by `lift` over the overhangs and the sills (m). */
+const UNDERCUT = { lift: 0.2, overhang: 0.75, sill: 0.2 } as const;
 /** Below this forward speed the slip ratio uses a fixed denominator (keeps wheel spin stable). */
 const SLIP_SPEED_FLOOR = 4;
 /** Forward speed (m/s) below which the arcade gear logic treats the vehicle as stopped. */
@@ -271,12 +273,18 @@ export class RaycastVehicle implements VehicleSim {
     return [make(true, 1), make(true, -1), make(false, 1), make(false, -1)];
   }
 
-  /** Hull: a lower body box plus a cabin box; mass properties set explicitly (low CoM). */
+  /**
+   * Hull: a lower body plus a cabin box; mass properties set explicitly (low CoM). The body's underside
+   * is cut away toward its ends and sills, like a real bumper: the wheels reach a kerb before it does.
+   */
   private createColliders(shape: HullShape): void {
     const d = this.def;
     const { rapier, world } = this.physics;
     const { bodyHeight, centreZ, halfWidth } = shape;
-    const main = rapier.ColliderDesc.cuboid(halfWidth, bodyHeight / 2, d.length / 2)
+    // A bike's middle is high enough already (and its box lets it come to rest on its side).
+    const cut =
+      d.kind === 'bike' ? null : rapier.ColliderDesc.convexHull(bodyHull(halfWidth, bodyHeight, d.length));
+    const main = (cut ?? rapier.ColliderDesc.cuboid(halfWidth, bodyHeight / 2, d.length / 2))
       .setTranslation(0, d.clearance + bodyHeight / 2, centreZ)
       .setCollisionGroups(VEHICLE_GROUPS)
       .setFriction(0.45)
@@ -1001,6 +1009,26 @@ export class RaycastVehicle implements VehicleSim {
   wheelRpm(index: number): number {
     return ((this.wheels[index]?.omega ?? 0) * RAD_S_TO_RPM) | 0;
   }
+}
+
+/**
+ * Corners of a car's lower body around its middle: straight sides, the underside cut away by
+ * `UNDERCUT` at the nose, the tail and the sills.
+ */
+function bodyHull(halfWidth: number, height: number, length: number): Float32Array {
+  const h = height / 2;
+  const l = length / 2;
+  const lift = Math.min(UNDERCUT.lift, height * 0.4);
+  const inW = halfWidth - Math.min(UNDERCUT.sill, halfWidth * 0.5);
+  const inL = l - Math.min(UNDERCUT.overhang, l * 0.5);
+  const points: number[] = [];
+  for (const x of [-1, 1])
+    for (const z of [-1, 1]) {
+      points.push(x * inW, -h, z * inL);
+      points.push(x * halfWidth, -h + lift, z * l);
+      points.push(x * halfWidth, h, z * l);
+    }
+  return new Float32Array(points);
 }
 
 /** Quaternion for a heading (yaw about +Y, 0 = +Z) and a pitch (+ = nose up). */

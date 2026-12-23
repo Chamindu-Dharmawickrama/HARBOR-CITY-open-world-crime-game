@@ -538,7 +538,13 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
     );
   };
   /** Speaks a line; `phone` null: over the phone when the speaker is not near the player. */
-  const playLine = (speaker: string, text: string, seconds: number, phone: boolean | null): void => {
+  const playLine = (
+    speaker: string,
+    text: string,
+    seconds: number,
+    phone: boolean | null,
+    muffled = false,
+  ): void => {
     const parts = audio.parts;
     if (!parts || !audio.running) return;
     const serial = ++talk.serial;
@@ -561,7 +567,9 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
       if (serial !== talk.serial) return;
       const remote =
         phone ??
-        (!playerSpeakers.has(speaker) && (deps.speakerDistance?.(speaker) ?? 0) > TALK.phoneDistance);
+        (!muffled &&
+          !playerSpeakers.has(speaker) &&
+          (deps.speakerDistance?.(speaker) ?? 0) > TALK.phoneDistance);
       const inside = driving?.driving === true;
       talk.delayMs = Math.round((parts.ctx.currentTime - requested) * 1000);
       talk.voiced++;
@@ -570,6 +578,7 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
         at: parts.ctx.currentTime + 0.03,
         gain: TALK.gain,
         phone: remote,
+        muffled,
         cabin: inside ? (remote ? 0.5 : 1) : 0,
         reverb: inside || remote ? 0 : 0.08,
       });
@@ -583,7 +592,13 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
         else if (serial === talk.serial) babbleFallback(speaker, text, seconds);
       });
   };
-  bus.on('dialogue:line', (e) => playLine(e.speaker, e.text, e.seconds, null));
+  bus.on('dialogue:line', (e) => playLine(e.speaker, e.text, e.seconds, null, e.muffled));
+  // Story sounds: a knock from the trunk, the lid, a ferry's horn across the water.
+  bus.on('mission:sound', ({ cue, x, y, z }) => {
+    if (cue === 'foghorn') shot('foghorn', x, y + 10, z, 1.1, 60, 900);
+    else if (cue === 'carDoor') near('door', x, y + 0.8, z, 0.9, 60, 60);
+    else near(cue, x, y + 0.6, z, cue === 'trunkThump' ? 1.3 : 1.1, 90, 60);
+  });
   bus.on('dialogue:stopped', () => {
     talk.serial++;
     audio.parts?.speech.stop();

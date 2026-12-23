@@ -1,3 +1,4 @@
+import { clamp01 } from '../../core/math';
 import type { Rng } from '../../core/rng';
 import { addMode, Biquad, fadeEdges, normalize, OnePole, WhiteNoise } from './dsp';
 
@@ -157,4 +158,56 @@ export function renderDoor(sampleRate: number, rng: Rng): Float32Array {
   }
   addMode(out, sampleRate, 0, rng.range(380, 460), 0.15, 0.05);
   return fadeEdges(normalize(out, 0.85), sampleRate);
+}
+
+/** Someone inside a car trunk kicks the lid: a dull double knock through sheet metal. */
+export function renderTrunkThump(sampleRate: number, rng: Rng): Float32Array {
+  const out = buffer(0.7, sampleRate);
+  const noise = new WhiteNoise(rng.nextU32());
+  const lp = new OnePole(260, sampleRate);
+  const second = rng.range(0.19, 0.26);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sampleRate;
+    const w = lp.process(noise.next());
+    for (const [at, level] of [
+      [0, 1],
+      [second, 0.75],
+    ] as const) {
+      const u = t - at;
+      if (u < 0) continue;
+      out[i] +=
+        level * (Math.sin(2 * Math.PI * 88 * u) * Math.exp(-u / 0.07) + w * Math.exp(-u / 0.03) * 2.2);
+    }
+  }
+  for (const at of [0, second]) addMode(out, sampleRate, at, rng.range(170, 210), 0.3, 0.09);
+  return fadeEdges(normalize(out, 0.9), sampleRate);
+}
+
+/** A trunk lid: the latch pops and the springs creak open, or it drops shut with a slam. */
+export function renderTrunkLid(sampleRate: number, rng: Rng, open: boolean): Float32Array {
+  const out = buffer(open ? 0.75 : 0.6, sampleRate);
+  const noise = new WhiteNoise(rng.nextU32());
+  const latch = new Biquad('bandpass', open ? 2600 : 1900, 2.5, sampleRate);
+  const body = new OnePole(open ? 900 : 420, sampleRate);
+  let phase = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sampleRate;
+    const w = noise.next();
+    if (open) {
+      // Click, then a creak whose pitch climbs as the springs lift the lid.
+      const creak = clamp01((t - 0.08) / 0.1) * clamp01((0.6 - t) / 0.2);
+      phase += (2 * Math.PI * (140 + 190 * t)) / sampleRate;
+      out[i] =
+        latch.process(w) * Math.exp(-t / 0.006) * 2.4 +
+        body.process(w) * Math.exp(-t / 0.05) * 0.5 +
+        (Math.sin(phase) + 0.5 * Math.sin(phase * 2.6)) * creak * 0.12;
+    } else {
+      out[i] =
+        Math.sin(2 * Math.PI * 64 * t) * Math.exp(-t / 0.09) * 1.3 +
+        body.process(w) * Math.exp(-t / 0.06) * 2 +
+        (t > 0.03 ? latch.process(w) * Math.exp(-(t - 0.03) / 0.005) * 1.4 : 0);
+    }
+  }
+  if (!open) addMode(out, sampleRate, 0, rng.range(230, 280), 0.35, 0.12);
+  return fadeEdges(normalize(out, open ? 0.6 : 0.95), sampleRate);
 }

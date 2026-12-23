@@ -66,6 +66,9 @@ export const DEFAULT_BINDINGS: BindingMap = {
   menuRight: [key('ArrowRight'), key('KeyD'), padButton(15)],
   menuAccept: [key('Space'), padButton(0)],
   menuBack: [key('Backspace'), padButton(1)],
+  skipScene: [key('Space'), padButton(0)],
+  choiceA: [key('Digit1'), key('ArrowLeft'), padButton(14)],
+  choiceB: [key('Digit2'), key('ArrowRight'), padButton(15)],
 };
 
 export function cloneBindings(map: BindingMap): BindingMap {

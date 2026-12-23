@@ -8,6 +8,7 @@ import {
   highSpeedStability,
   jTurn,
   laneChange,
+  mountKerb,
   skidpad,
   stepSteer,
   topSpeed,
@@ -103,6 +104,15 @@ describe.each(VEHICLES.map((v) => [v.id, v] as const))('handling: %s', (_id, def
     const bend = brakeInTurn(rapier, def, kmh);
     expect(bend.maxSideslip, 'brake in a bend: no spin').toBeLessThan(0.4);
     expect(bend.decelG, 'brake in a bend: still stops hard').toBeGreaterThan(0.4);
+  });
+
+  it('drives up a kerb without getting caught on its bumper, slowly or at an angle', () => {
+    for (const [kmh, angle] of [
+      [8, 0],
+      [25, 0],
+      [25, 1],
+    ] as const)
+      expect(mountKerb(rapier, def, kmh, angle), `${kmh} km/h at ${angle} rad`).toBeGreaterThan(0.6);
   });
 
   it('does not tunnel through a thin wall at top speed', () => {

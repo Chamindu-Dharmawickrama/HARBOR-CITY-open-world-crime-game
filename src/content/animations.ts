@@ -713,6 +713,185 @@ const jab: ClipDef = {
   },
 };
 
+/** Talking: both palms opened to the listener, a small nod with it. */
+const talkOpen: ClipDef = {
+  name: 'talkOpen',
+  duration: 1.9,
+  loop: false,
+  tracks: {
+    chest: [
+      [0, 0, 0, 0],
+      [0.25, 2, 3, 0],
+      [0.7, 2, -2, 0],
+      [1, 0, 0, 0],
+    ],
+    head: [
+      [0, 0, 0, 0],
+      [0.3, 5, 0, 2],
+      [0.5, -2, 0, 0],
+      [0.75, 4, 0, -2],
+      [1, 0, 0, 0],
+    ],
+    upperArmL: [
+      [0, 2, 0, 7],
+      [0.25, -26, 0, 16],
+      [0.7, -22, 0, 18],
+      [1, 2, 0, 7],
+    ],
+    lowerArmL: [
+      [0, -12, 0, 0],
+      [0.25, -72, 0, 0],
+      [0.5, -62, 0, 0],
+      [0.7, -74, 0, 0],
+      [1, -12, 0, 0],
+    ],
+    upperArmR: [
+      [0, 2, 0, -7],
+      [0.28, -28, 0, -16],
+      [0.7, -24, 0, -18],
+      [1, 2, 0, -7],
+    ],
+    lowerArmR: [
+      [0, -12, 0, 0],
+      [0.28, -76, 0, 0],
+      [0.52, -64, 0, 0],
+      [0.72, -78, 0, 0],
+      [1, -12, 0, 0],
+    ],
+  },
+};
+
+/** Talking: the right hand makes the point, tapping the air twice. */
+const talkPoint: ClipDef = {
+  name: 'talkPoint',
+  duration: 1.7,
+  loop: false,
+  tracks: {
+    chest: [
+      [0, 0, 0, 0],
+      [0.3, 3, 8, 0],
+      [0.75, 3, 6, 0],
+      [1, 0, 0, 0],
+    ],
+    head: [
+      [0, 0, 0, 0],
+      [0.3, 3, -6, 0],
+      [0.55, 6, -5, 0],
+      [1, 0, 0, 0],
+    ],
+    upperArmL: [[0, 2, 0, 7]],
+    lowerArmL: [[0, -14, 0, 0]],
+    upperArmR: [
+      [0, 2, 0, -7],
+      [0.28, -44, 0, -8],
+      [0.42, -38, 0, -8],
+      [0.56, -46, 0, -8],
+      [0.72, -40, 0, -8],
+      [1, 2, 0, -7],
+    ],
+    lowerArmR: [
+      [0, -12, 0, 0],
+      [0.28, -66, 0, 0],
+      [0.42, -82, 0, 0],
+      [0.56, -60, 0, 0],
+      [0.72, -78, 0, 0],
+      [1, -12, 0, 0],
+    ],
+  },
+};
+
+/** Talking: a shrug, shoulders up and palms out. */
+const talkShrug: ClipDef = {
+  name: 'talkShrug',
+  duration: 1.6,
+  loop: false,
+  tracks: {
+    chest: [
+      [0, 0, 0, 0],
+      [0.35, -2, 0, 0],
+      [1, 0, 0, 0],
+    ],
+    head: [
+      [0, 0, 0, 0],
+      [0.35, 2, 0, 9],
+      [0.65, 2, 0, 8],
+      [1, 0, 0, 0],
+    ],
+    clavicleL: [
+      [0, 0, 0, 0],
+      [0.35, 0, 0, 13],
+      [0.6, 0, 0, 12],
+      [1, 0, 0, 0],
+    ],
+    clavicleR: [
+      [0, 0, 0, 0],
+      [0.35, 0, 0, -13],
+      [0.6, 0, 0, -12],
+      [1, 0, 0, 0],
+    ],
+    upperArmL: [
+      [0, 2, 0, 7],
+      [0.35, -10, 0, 24],
+      [0.6, -10, 0, 23],
+      [1, 2, 0, 7],
+    ],
+    lowerArmL: [
+      [0, -12, 0, 0],
+      [0.35, -82, 0, 0],
+      [0.6, -80, 0, 0],
+      [1, -12, 0, 0],
+    ],
+    upperArmR: [
+      [0, 2, 0, -7],
+      [0.35, -10, 0, -24],
+      [0.6, -10, 0, -23],
+      [1, 2, 0, -7],
+    ],
+    lowerArmR: [
+      [0, -12, 0, 0],
+      [0.35, -82, 0, 0],
+      [0.6, -80, 0, 0],
+      [1, -12, 0, 0],
+    ],
+  },
+};
+
+/** Talking: a small beat of the left hand. */
+const talkBeat: ClipDef = {
+  name: 'talkBeat',
+  duration: 1.4,
+  loop: false,
+  tracks: {
+    chest: [
+      [0, 0, 0, 0],
+      [0.35, 2, -4, 0],
+      [1, 0, 0, 0],
+    ],
+    head: [
+      [0, 0, 0, 0],
+      [0.3, 6, 3, 0],
+      [0.6, 0, 3, -2],
+      [1, 0, 0, 0],
+    ],
+    upperArmL: [
+      [0, 2, 0, 7],
+      [0.32, -30, 0, 10],
+      [0.5, -24, 0, 10],
+      [0.66, -30, 0, 10],
+      [1, 2, 0, 7],
+    ],
+    lowerArmL: [
+      [0, -12, 0, 0],
+      [0.32, -84, 0, 0],
+      [0.5, -66, 0, 0],
+      [0.66, -82, 0, 0],
+      [1, -12, 0, 0],
+    ],
+    upperArmR: [[0, 2, 0, -7]],
+    lowerArmR: [[0, -14, 0, 0]],
+  },
+};
+
 /** Right hook: wind up, swing the arm round with the shoulders. */
 const hook: ClipDef = {
   name: 'hook',
@@ -1131,6 +1310,10 @@ export const ANIMATION_CLIPS: readonly ClipDef[] = [
   pump,
   recoil,
   handsUp,
+  talkOpen,
+  talkPoint,
+  talkShrug,
+  talkBeat,
 ];
 
 /**

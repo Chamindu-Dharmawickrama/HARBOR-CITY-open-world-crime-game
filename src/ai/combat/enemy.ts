@@ -286,6 +286,8 @@ export class Enemy implements NpcController {
       if (this.state !== 'dead') this.die();
       return;
     }
+    // Knocked off their feet: they lie a moment, then get up and go on.
+    if (npc.state === 'down' && npc.timer <= 0) npc.getUp();
     if (npc.knockedDown) return;
     if (npc.state === 'idle') npc.state = 'combat';
     this.suppression = Math.max(0, this.suppression - dt * 0.35);
@@ -848,7 +850,9 @@ export class Enemy implements NpcController {
     }
   }
 
-  private surrender(): void {
+  /** Gives up the fight: hands up, no longer a threat (the squad sees it). */
+  surrender(): void {
+    if (!this.alive || this.state === 'surrendered') return;
     this.state = 'surrendered';
     this.tactic = null;
     this.stop();
@@ -922,8 +926,11 @@ export class Enemy implements NpcController {
       const q = foe.view.root.position;
       const d = Math.hypot(q.x - p.x, q.z - p.z);
       if (def.kind === 'melee') {
+        this.burstPause -= dt;
         t.pressed =
-          d < this.def.range + 0.4 && Math.abs(wrapAngle(this.yawTo(q.x, q.z) - npc.motor.yaw)) < 0.6;
+          this.burstPause <= 0 &&
+          d < this.def.range + 0.4 &&
+          Math.abs(wrapAngle(this.yawTo(q.x, q.z) - npc.motor.yaw)) < 0.6;
       } else if (this.aimTime > this.def.reaction && d < def.range) {
         if (def.fireMode === 'auto') {
           if (this.burstPause > 0) this.burstPause -= dt;
@@ -951,11 +958,14 @@ export class Enemy implements NpcController {
         if (this.burstLeft <= 0) this.burstPause = this.rng.range(0.35, 0.9);
       }
     }
-    if (r.strikeStarted)
+    if (r.strikeStarted) {
       npc.animator.playAction(
         r.strikeStarted.clip as 'jab',
         r.strikeStarted.windup + r.strikeStarted.active + r.strikeStarted.recover,
       );
+      const gap = this.def.strikeGap;
+      if (gap) this.burstPause = this.rng.range(gap[0], gap[1]);
+    }
     if (r.strike) {
       const p = npc.motor.position;
       this.world.combat.melee.swing({
@@ -969,6 +979,7 @@ export class Enemy implements NpcController {
         strike: r.strike,
         weapon: def.id,
         damageScale: this.def.damageScale,
+        knockdown: this.def.knocksDown,
       });
     }
   }

@@ -250,7 +250,7 @@ export class PursuitDriver {
     } else {
       // On the lanes toward the goal.
       this.state = 'route';
-      this.ensureRoute(p.x, p.z, o.x, o.z, fwd.x, fwd.z);
+      this.ensureRoute(p.x, p.z, o.x, o.z, fwd.x, fwd.z, o.kind === 'chase');
       const f = this.follower;
       if (f?.active) {
         const off = f.track(p.x, p.z);
@@ -294,6 +294,12 @@ export class PursuitDriver {
     }
   }
 
+  /** Backs straight up for a while (s), whatever the orders say. */
+  backUp(seconds: number): void {
+    this.reverse = Math.max(this.reverse, seconds);
+    this.reverseSteer = 0;
+  }
+
   /** Drops the route (new orders elsewhere). */
   reset(): void {
     this.follower?.clear();
@@ -302,7 +308,16 @@ export class PursuitDriver {
     this.pitTimer = 0;
   }
 
-  private ensureRoute(x: number, z: number, gx: number, gz: number, hx: number, hz: number): void {
+  /** Someone chased may be on either side of the road (`chase`); a trip ends on the goal's own lane. */
+  private ensureRoute(
+    x: number,
+    z: number,
+    gx: number,
+    gz: number,
+    hx: number,
+    hz: number,
+    chase: boolean,
+  ): void {
     const f = this.follower;
     const router = this.router;
     if (!f || !router) return;
@@ -312,6 +327,10 @@ export class PursuitDriver {
     this.planTimer = PURSUIT.replanTime;
     this.planned.x = gx;
     this.planned.z = gz;
+    if (chase && router.plan(x, z, hx, hz, gx, gz, 60, this.route, this.loc, this.goalLoc, 5000, Infinity)) {
+      f.set(this.route, this.loc.s);
+      return;
+    }
     if (
       !router.locate(x, z, 14, this.loc, hx, hz) ||
       !router.locate(gx, gz, 60, this.goalLoc, 0, 0, false) ||

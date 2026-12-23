@@ -218,8 +218,9 @@ export class VehicleDamage {
     return () => this.scene.remove(mesh);
   }
 
-  damage(v: VehicleInstance, amount: number): void {
+  damage(v: VehicleInstance, blow: number): void {
     if (v.wrecked) return;
+    const amount = blow * v.frailty;
     v.engineHealth = Math.max(0, v.engineHealth - amount);
     this.bus.emit('vehicle:damaged', { vehicle: v.id, engineHealth: v.engineHealth, amount });
     if (v.engineHealth <= v.def.durability * DAMAGE.fireAt && !v.onFire) this.ignite(v);

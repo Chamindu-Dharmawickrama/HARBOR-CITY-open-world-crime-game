@@ -139,6 +139,120 @@ describe('validateMission', () => {
     expect(errors).toContain('radius must be > 0');
     expect(errors).toContain('time must be > 0');
   });
+
+  it('accepts a cutscene, a choice and what depends on it', () => {
+    const def = mission({
+      steps: [
+        {
+          kind: 'scene',
+          id: 'hello',
+          start: [
+            { kind: 'spawn', actor: { kind: 'person', id: 'dez', at: 'meet', character: 'dez' } },
+            { kind: 'mark', actor: 'player', at: 'dez', offset: [0, 1.5], toward: 'dez' },
+          ],
+          shots: [
+            { camera: { kind: 'frame', at: 'meet', eye: [0, 2, 8], look: [0, 1, 0] }, seconds: 2 },
+            {
+              camera: { kind: 'close', who: 'dez', from: 'player' },
+              lines: [{ speaker: 'dez', text: 'Well?' }],
+            },
+          ],
+        },
+        {
+          kind: 'choice',
+          id: 'deal',
+          question: 'Take it?',
+          camera: { kind: 'over', who: 'dez', from: 'player' },
+          options: [
+            { id: 'yes', label: 'Yes', detail: 'Money.' },
+            { id: 'no', label: 'No', detail: 'Pride.' },
+          ],
+        },
+        {
+          kind: 'goTo',
+          id: 'go',
+          place: 'yard',
+          radius: 5,
+          triggers: [
+            {
+              when: { kind: 'chose', step: 'deal', option: 'yes' },
+              do: [{ kind: 'face', actor: 'dez', toward: 'yard' }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(validateMission(def, catalog)).toEqual([]);
+  });
+
+  it('checks cutscenes, choices and pursuits', () => {
+    const def = mission({
+      steps: [
+        { kind: 'scene', id: 'none', shots: [] },
+        {
+          kind: 'scene',
+          id: 's',
+          start: [
+            {
+              kind: 'spawn',
+              actor: { kind: 'vehicle', id: 'empty', at: 'lot', model: 'sedan', frailty: 2 },
+            },
+            { kind: 'spawn', actor: { kind: 'enemy', id: 'thug', at: 'lot', enemy: 'gunman', yieldAt: 1 } },
+            { kind: 'pursue', targets: ['empty'], speed: 0 },
+            { kind: 'walk', actor: 'thug', to: 'yard' },
+            { kind: 'sound', sound: 'kazoo' as never, at: 'lot' },
+          ],
+          shots: [
+            { camera: { kind: 'close', who: 'ghost', from: 'player' }, seconds: 1 },
+            { camera: { kind: 'two', who: 'player', and: 'player', fov: 170 } },
+            {
+              camera: { kind: 'frame', at: 'nowhere', eye: [0, 0, 0], look: [0, 0, 1] },
+              seconds: 1,
+              when: { kind: 'chose', step: 'later', option: 'yes' },
+            },
+          ],
+        },
+        {
+          kind: 'choice',
+          id: 'later',
+          question: ' ',
+          camera: { kind: 'frame', at: 'lot', eye: [0, 0, 0], look: [0, 0, 1] },
+          options: [
+            { id: 'yes', label: 'Yes', detail: 'Money.' },
+            { id: 'yes', label: '', detail: 'Pride.' },
+          ],
+        },
+        {
+          kind: 'goTo',
+          id: 'go',
+          place: 'yard',
+          radius: 5,
+          triggers: [{ when: { kind: 'chose', step: 'later', option: 'maybe' }, do: [] }],
+        },
+      ],
+    });
+    const errors = validateMission(def, catalog).join('\n');
+    for (const problem of [
+      'scene: no shots',
+      'frailty must be in (0, 1]',
+      'yieldAt must be in (0, 1)',
+      '"empty" is not a vehicle with a driver',
+      'pursue: speed must be > 0',
+      'is a enemy, expected person',
+      'unknown sound "kazoo"',
+      '"ghost" does not exist',
+      'needs two different people',
+      'fov must be 10..90',
+      'needs lines or seconds',
+      '"nowhere" does not exist',
+      'no earlier choice step "later"',
+      'empty question',
+      'the options need different ids',
+      'an option is incomplete',
+      '"later" has no option "maybe"',
+    ])
+      expect(errors).toContain(problem);
+  });
 });
 
 describe('validateMissions', () => {

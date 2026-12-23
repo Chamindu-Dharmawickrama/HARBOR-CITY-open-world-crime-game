@@ -49,6 +49,9 @@ export const BUTTON_ACTIONS = [
   'menuRight',
   'menuAccept',
   'menuBack',
+  'skipScene',
+  'choiceA',
+  'choiceB',
 ] as const;
 
 export type AxisAction = (typeof AXIS_ACTIONS)[number];
@@ -100,13 +103,16 @@ export const ACTION_LABELS: Record<InputAction, string> = {
   menuRight: 'Menu right / increase',
   menuAccept: 'Menu select',
   menuBack: 'Menu back',
+  skipScene: 'Skip a cutscene (hold)',
+  choiceA: 'First choice',
+  choiceB: 'Second choice',
 };
 
 /**
  * Where an action is used. Rebinding a control removes it only from actions that can be active
  * at the same time (same context, or a global action), so W can drive both on foot and in a car.
  */
-export type ActionContext = 'foot' | 'vehicle' | 'global' | 'menu' | 'debug';
+export type ActionContext = 'foot' | 'vehicle' | 'global' | 'menu' | 'scene' | 'debug';
 
 export const ACTION_CONTEXT: Record<InputAction, ActionContext> = {
   moveX: 'foot',
@@ -152,18 +158,23 @@ export const ACTION_CONTEXT: Record<InputAction, ActionContext> = {
   menuRight: 'menu',
   menuAccept: 'menu',
   menuBack: 'menu',
+  skipScene: 'scene',
+  choiceA: 'scene',
+  choiceB: 'scene',
   flyY: 'debug',
 };
 
 /**
  * True if both actions can be live at once (so one control must not drive both). Menu actions
- * only run while a menu is open (and the game is paused), so they share controls with play.
+ * only run while a menu is open (and the game is paused) and scene actions while a cutscene holds
+ * the player still, so both share controls with play.
  */
 export function actionsConflict(a: InputAction, b: InputAction): boolean {
   const ca = ACTION_CONTEXT[a];
   const cb = ACTION_CONTEXT[b];
   if (ca === 'debug' || cb === 'debug') return ca === cb;
   if (ca === 'menu' || cb === 'menu') return ca === cb;
+  if (ca === 'scene' || cb === 'scene') return ca === cb;
   return ca === cb || ca === 'global' || cb === 'global';
 }
 

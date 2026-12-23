@@ -59,6 +59,11 @@ export class CharacterView {
     rig.far.layers.set(rig.mesh.visible ? SHADOW_PROXY_LAYER : 0);
   }
 
+  /** Where the head is right now, in the world (as last drawn). */
+  headPosition(out: THREE.Vector3): THREE.Vector3 {
+    return out.setFromMatrixPosition(this.bones[BONE_INDEX.head].matrixWorld);
+  }
+
   /** Facing yaw (rad) of the last transform. */
   get heading(): number {
     return this.yaw;

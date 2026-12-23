@@ -26,6 +26,11 @@ export const VOICE_CAST: Readonly<Record<string, VoiceCastEntry>> = {
   dez: { voice: 'am_michael', speed: 1.02 },
   marla: { voice: 'af_heart', speed: 0.95 },
   nico: { voice: 'bm_fable', speed: 1.12 },
+  // Soft and precise: he is never the one who raises his voice.
+  brack: { voice: 'bm_lewis', blend: { voice: 'bm_george', share: 0.4 }, speed: 0.96 },
+  lyle: { voice: 'am_adam', speed: 0.94 },
+  ned: { voice: 'am_liam', speed: 1.04 },
+  vendor: { voice: 'af_sarah', speed: 1 },
   benny: { voice: 'bm_george', speed: 0.95 },
   teo: { voice: 'am_fenrir', speed: 0.92 },
   jules: { voice: 'am_echo', speed: 1.02 },

@@ -154,6 +154,8 @@ export class NpcCharacter {
   readonly interpolated: PoseOut = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
   health = 100;
   maxHealth = 100;
+  /** Hits never take the health below this (someone the story still needs). */
+  healthFloor = 0;
   /** Body armour: soaks two thirds of incoming damage while it lasts. */
   armor = 0;
   /** Vehicle id while seated (−1 on foot). */
@@ -369,6 +371,18 @@ export class NpcCharacter {
     this.rootY = y;
     const half = yaw / 2;
     setPose(transforms, this.entity, x, y, z, 0, Math.sin(half), 0, Math.cos(half));
+  }
+
+  /**
+   * Puts them somewhere else at once (a cutscene mark). Moving there with `moveTo` would sweep the
+   * capsule across everything in between in one step, and fling away a parked car on the line.
+   */
+  placeAt(x: number, y: number, z: number, yaw: number, transforms: TransformStore): void {
+    this.motor.teleport(x, y, z);
+    this.motor.yaw = yaw;
+    this.rootY = y;
+    const half = yaw / 2;
+    teleport(transforms, this.entity, x, y, z, 0, Math.sin(half), 0, Math.cos(half));
   }
 
   /** Thrown as a ragdoll with the given velocity (the motor's capsule is switched off). */

@@ -96,7 +96,7 @@ export function songTitles(content: StationContent): string[] {
   return first.flatMap((a) => second.map((b) => songTitle(a, b)));
 }
 
-/** Every line a mission can say (a deep walk: steps, triggers, checkpoints, fail rules). */
+/** Every line a mission can say (a deep walk: steps, triggers, cutscene shots, checkpoints, fail rules). */
 export function missionLines(def: MissionDef): LineDef[] {
   const out: LineDef[] = [];
   const seen = new Set<object>();
@@ -108,7 +108,9 @@ export function missionLines(def: MissionDef): LineDef[] {
       return;
     }
     const o = value as Record<string, unknown>;
-    if (o['kind'] === 'say' && Array.isArray(o['lines'])) out.push(...(o['lines'] as LineDef[]));
+    // `say` actions, and the lines of cutscene shots (the objects with a camera).
+    if ((o['kind'] === 'say' || 'camera' in o) && Array.isArray(o['lines']))
+      out.push(...(o['lines'] as LineDef[]));
     for (const item of Object.values(o)) walk(item);
   };
   walk(def);
