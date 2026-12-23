@@ -52,7 +52,7 @@ describe('REG-K04: nobody gets up under the ground or inside something', () => {
     });
   }
 
-  knownBug('beside and on top of a car', () => {
+  it('beside and on top of a car', () => {
     const rig = new CollisionRig(rapier);
     const rng = new Rng('cars');
     const models = ['meridian', 'brisa', 'courier', 'brakker'];
@@ -154,7 +154,7 @@ describe('REG-K04: nobody gets up under the ground or inside something', () => {
     expect(engine).toBe(1);
   });
 
-  knownBug('a player who respawns where a bus stands leaves it alone', () => {
+  it('a player who respawns where a bus stands leaves it alone', () => {
     expect(respawnInto('linewalker').moved).toBeLessThan(0.05);
   });
 });

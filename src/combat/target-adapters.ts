@@ -63,6 +63,9 @@ export class NpcTarget implements CombatTarget {
   get height(): number {
     return this.npc.appearance.body.height;
   }
+  get feet(): Readonly<{ x: number; y: number; z: number }> {
+    return this.npc.motor.position;
+  }
   get alive(): boolean {
     return this.npc.alive;
   }
@@ -132,6 +135,10 @@ export class NpcTarget implements CombatTarget {
     }
     this.onHit?.(hit, out);
   }
+
+  shove(dx: number, dz: number): void {
+    this.npc.motor.shift(dx, dz);
+  }
 }
 
 /** The player as a combat target (armour through the player's vitals; knockdowns ragdoll). */
@@ -155,6 +162,9 @@ export class PlayerTarget implements CombatTarget {
 
   get height(): number {
     return this.build.height;
+  }
+  get feet(): Readonly<{ x: number; y: number; z: number }> {
+    return this.player.motor.position;
   }
   get alive(): boolean {
     return this.player.alive;
@@ -214,5 +224,9 @@ export class PlayerTarget implements CombatTarget {
     } else if (hit.knockdown) out.knockedDown = player.knockdown(vel.x, vel.y, vel.z);
     else if (out.dealt >= 30 && (hit.kind === 'bullet' || hit.kind === 'melee'))
       player.stagger(hit.dx, hit.dz, Math.min(1, out.dealt / 50));
+  }
+
+  shove(dx: number, dz: number): void {
+    this.player.motor.shift(dx, dz);
   }
 }

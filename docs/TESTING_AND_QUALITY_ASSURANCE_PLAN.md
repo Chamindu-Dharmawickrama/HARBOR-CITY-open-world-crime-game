@@ -282,7 +282,7 @@ section 4.
 |---|---|---|---|---|---|
 | **REG-K01** | Every road vehicle against a wall, a sedan also at 70° to 20°; ten cars in a pile-up; the resolver alone (`src/physics/contacts.int.test.ts`) | One impact per pair of bodies; normal within 10°, speed within 5 %; a scrape as long as the contact | 1 to 11 events, no direction | Rig | P1-02, P5-08 |
 | **REG-K02** | Sedan at 50 and 80 km/h into bin, bench, lamp, traffic light, hydrant | At most 12 % of the speed lost (bin 10 %), engine above 90 %; the prop flies off; passing at 0.3 m knocks nothing over; trees and bollards still stop the car | Standstill in one step | Rig, Browser | P1-07 |
-| **REG-K03** | 24 people, a car across the sidewalk, 60 s; a car at 11 km/h into a person; the player on a car roof | Car moves less than 5 cm, no damage; the person is pushed aside; the player stands and is blocked by the side of the car | Up to 10 m, engine destroyed in 4 of 6 runs | Rig, Browser | P1-03, P2-03 |
+| **REG-K03** | 24 people, a car or a bus across the sidewalk, 60 s; the player walking against a car; a car at 11 km/h into a person; the player on a car roof | Car moves less than 5 cm, no damage; the person is pushed aside; the player stands and is blocked by the side of the car | Up to 10 m, engine destroyed in 4 of 6 runs | Rig, Browser | P1-03, P2-03 |
 | **REG-K04** | 200 falls: slopes of 5 and 10 %, on cars, beside walls, on roofs; NPC and player | Nobody ends more than 5 cm below the ground or inside something | 0.51 and 0.94 m too deep; 30 of 40 inside the car | Rig, Browser | P1-05 |
 | **REG-K05** | The same car at 3, 5, 10 and 20 m/s into a civilian, an officer, a fighter, a story character and the player | Same damage, same kind of result, exactly one event with person, vehicle, cause and speed | Two sets of rules | Rig | P1-04 |
 | **REG-K06** | A car rolls towards and away from a person at 3 m/s | Nothing happens when it moves away | Damage when it moves away | Rig | P1-04 |
@@ -320,6 +320,7 @@ section 4.
 | **REG-C06** | Every reaction of P2-02; ten minutes of a street at noon | Each reaction names a clip that exists; at least five activities appear | Three arm positions | Unit, City | P2-09 |
 | **REG-C07** | Standing and walking on 10 % slopes | Heel and toe within 2 cm of the ground | Feet stay level | Unit | P2-06 |
 | **REG-C08** | Block, dodge, grab | Written together with P2-11, if the owner wants it | – | Unit | P2-11 |
+| **REG-C09** | Running against a wall, along it, off its end; jumping onto a ledge | No speed into the wall is left; the ledge is still reached | 4.6 m/s left while standing still | Rig | P2-06 |
 
 ### People and traffic
 

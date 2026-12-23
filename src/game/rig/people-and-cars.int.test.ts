@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { given, knownBug } from '../../core/testing/known-bug';
 import { loadRapier, type Rapier } from '../../physics/rapier';
 import { DRIVE } from '../../vehicles/player/player-vehicle-controller';
-import { CollisionRig, vehicleModel } from './collision-rig';
+import { CollisionRig, vehicleModel, type Solid } from './collision-rig';
 import { crash, crowdPast, KMH, noseOf, stateOf, type CrashReport, type Obstacle } from './scenarios';
 
 let rapier: Rapier;
@@ -12,17 +12,28 @@ beforeAll(async () => {
 
 describe('REG-K03: people cannot push vehicles', () => {
   for (const panic of [false, true]) {
-    knownBug(`24 people ${panic ? 'run' : 'walk'} past a car parked across the sidewalk`, () => {
+    it(`24 people ${panic ? 'run' : 'walk'} past a car parked across the sidewalk`, () => {
       const r = crowdPast(rapier, { model: 'meridian', people: 24, seconds: panic ? 20 : 60, panic });
       given(r.people > 12, 'the sidewalk is full');
       expect(r.moved, 'the car was moved').toBeLessThan(0.05);
       expect(r.end.engine).toBe(1);
       expect(r.end.glass).toBe('intact');
+      expect(r.passed, 'people who got past it').toBeGreaterThan(5);
+      expect(r.inside, 'share of the time inside the car').toBeLessThan(0.005);
     });
   }
 
+  it('round the nose of a bus whose tail stands against a wall', () => {
+    const tail = vehicleModel('linewalker').length - noseOf('linewalker');
+    const wall: Solid = { at: [-tail - 0.75, 2, 0], half: [0.5, 2, 20] };
+    const r = crowdPast(rapier, { model: 'linewalker', people: 24, seconds: 40, solids: [wall] });
+    expect(r.moved, 'the bus was moved').toBeLessThan(0.05);
+    expect(r.passed, 'people who got past it').toBeGreaterThan(3);
+    expect(r.inside, 'share of the time inside the bus').toBeLessThan(0.005);
+  });
+
   for (const crowd of [true, false]) {
-    knownBug(`a car at 11 km/h pushes ${crowd ? 'a pedestrian' : 'an officer'} aside and rolls on`, () => {
+    it(`a car at 11 km/h pushes ${crowd ? 'a pedestrian' : 'an officer'} aside and rolls on`, () => {
       const r = crash(rapier, { speed: 11 * KMH, into: { kind: 'person', crowd }, seconds: 1.5 });
       given(r.before.speed > 2.5, 'the car reaches the person');
       expect(r.after.speed, 'speed of the car after the touch').toBeGreaterThan(0.7 * r.before.speed);
@@ -60,7 +71,7 @@ describe('REG-K03: people cannot push vehicles', () => {
     expect(x).toBeLessThan(stateOf(car).position.x - half + 0.1);
   });
 
-  knownBug('a player who walks against a car does not move it', () => {
+  it('a player who walks against a car does not move it', () => {
     const rig = new CollisionRig(rapier, { player: { x: -3, z: 0, yaw: Math.PI / 2 } });
     const car = rig.park('meridian', { x: 0, z: 0 });
     rig.run(1);

@@ -8,6 +8,7 @@ import { emptyBlast } from '../../combat/explosions';
 import { PlayerCombat } from '../../combat/player/player-combat';
 import { NpcTarget, PlayerTarget } from '../../combat/target-adapters';
 import { emptyHit, type CombatTarget, type HitOutcome } from '../../combat/targets';
+import { PeopleAndVehicles } from '../../combat/people-and-vehicles';
 import { VehicleImpacts } from '../../combat/vehicle-impacts';
 import type { WeaponDef } from '../../combat/weapons/weapon-def';
 import { PLAYER_APPEARANCE } from '../../characters/rig/appearance';
@@ -122,15 +123,20 @@ export function setupCombatCore(engine: Engine, vw: VehicleWorld, water: WaterQu
 
   let playerTarget: PlayerTarget | null = null;
   scheduler.addFixed(world.createFixedSystem());
-  const impacts = new VehicleImpacts(vw.manager, world.targets, world.gunfire, (t) => {
+  const onOwnFeet = (t: CombatTarget): boolean => {
     if (t === playerTarget) return true;
     const npc = (t as NpcTarget).npc;
     return npc !== undefined && !npc.driven && !npc.seat;
-  });
+  };
+  const impacts = new VehicleImpacts(vw.manager, world.targets, world.gunfire, onOwnFeet);
+  const people = new PeopleAndVehicles(vw.manager, world.targets, onOwnFeet);
   scheduler.addFixed({
     name: 'vehicleImpacts',
     phase: 'postPhysics',
-    fixedUpdate: (ctx) => impacts.fixedUpdate(ctx.dt),
+    fixedUpdate: (ctx) => {
+      impacts.fixedUpdate(ctx.dt);
+      people.fixedUpdate(ctx.dt);
+    },
   });
   scheduler.addRender(world.createRenderSystem(gfx.camera));
   return {

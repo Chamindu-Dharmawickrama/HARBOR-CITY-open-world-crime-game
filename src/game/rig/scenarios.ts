@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Pedestrian } from '../../ai/pedestrians/crowd';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
 import { BONE_INDEX } from '../../characters/rig/skeleton-def';
 import { upOf } from '../../core/attitude';
@@ -325,16 +326,26 @@ export interface CrowdReport {
   readonly end: VehicleState;
   /** Share of the time each person spent inside the vehicle's outline. */
   readonly inside: number;
+  /** How often somebody got from one side of it to the other. */
+  readonly passed: number;
   readonly people: number;
 }
 
 /** People of the crowd walk (or run away) along a sidewalk with a vehicle parked across it. */
 export function crowdPast(
   rapier: Rapier,
-  spec: { model: string; people: number; seconds: number; panic?: boolean; seed?: number },
+  spec: {
+    model: string;
+    people: number;
+    seconds: number;
+    panic?: boolean;
+    seed?: number;
+    solids?: readonly Solid[];
+  },
 ): CrowdReport {
   const rig = new CollisionRig(rapier, {
     seed: spec.seed,
+    solids: spec.solids,
     crowd: { x: 0, z0: -120, z1: 120, people: spec.people },
   });
   const vehicle = rig.park(spec.model, { x: 0, z: 0, yaw: Math.PI / 2 });
@@ -346,11 +357,16 @@ export function crowdPast(
   let topSpeed = 0;
   let inside = 0;
   let samples = 0;
+  let passed = 0;
+  const sides = new Map<Pedestrian, number>();
   rig.run(spec.seconds, () => {
     topSpeed = Math.max(topSpeed, sim.speed);
     const p = sim.body.translation();
     for (const ped of crowd?.peds ?? []) {
       samples++;
+      const side = Math.sign(ped.pos.z - p.z);
+      if (sides.get(ped) === -side) passed++;
+      sides.set(ped, side);
       if (Math.abs(ped.pos.x - p.x) < def.length / 2 - 0.2 && Math.abs(ped.pos.z - p.z) < def.width / 2 - 0.1)
         inside++;
     }
@@ -363,6 +379,7 @@ export function crowdPast(
     topSpeed,
     end,
     inside: inside / Math.max(1, samples),
+    passed,
     people: crowd?.count ?? 0,
   };
 }

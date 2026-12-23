@@ -72,6 +72,8 @@ export interface CombatTarget {
   readonly hitboxes: HitboxSet;
   /** Standing height (m). */
   readonly height: number;
+  /** Where they stand in the simulation (the picture, `view`, is a moment behind). */
+  readonly feet: { readonly x: number; readonly y: number; readonly z: number };
   readonly alive: boolean;
   /** False while it cannot be hit at all (hidden, being placed). */
   readonly hittable: boolean;
@@ -87,6 +89,8 @@ export interface CombatTarget {
   readonly speed: number;
   readonly crouched: boolean;
   applyHit(hit: CombatHit, out: HitOutcome): void;
+  /** Pushed aside by (dx, dz) m, as far as there is room. */
+  shove(dx: number, dz: number): void;
 }
 
 /** Every damageable character in the world. */

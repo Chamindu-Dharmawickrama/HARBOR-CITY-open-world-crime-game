@@ -113,12 +113,18 @@ frame time (14).
   50 km/h, a sedan also at 70°, 45° and 30°. Ten cars in a pile-up cost 0.03 ms on average and 0.1 ms in the 95th
   percentile. Listeners use the change of speed instead of a force; the amount of damage is unchanged until P1-08.
 
-**P1-03 · People cannot push vehicles** · K-03 · Complexity Medium · Priority **Critical** · after P1-01
+**P1-03 · People cannot push vehicles** · K-03 · Complexity Medium · Priority **Critical** · after P1-01 · **done**
 
 - Solver groups on capsules and vehicles so that the pair no longer meets in the solver. Persons who overlap a vehicle are
   moved out by the shortest free way.
 - *Done when* a full crowd moves a car on the sidewalk by less than 5 cm in 60 s without damage, a slow car pushes a
   person aside without stopping, and the player can still stand on a car roof.
+- *Result:* capsules and vehicles no longer meet in the physics step (collision groups of the capsule, because solver
+  groups alone still woke parked cars). `PeopleAndVehicles` in `src/combat` moves whoever overlaps a vehicle out by the
+  shortest way, and to the side when its nose or tail pushes. 24 people who walk (60 s) or run (20 s) past a car move
+  it by 0.00 m, and so does the player who walks against it. The crowd walks round standing cars and buses, past the free
+  end when the other one is blocked. As a side effect nobody stays inside a car after getting up or respawning (part of
+  P1-05).
 
 **P1-04 · One system for vehicles against people** · K-05, K-06, K-07 · Complexity Medium · Priority High · after P1-02,
 P1-03
@@ -219,7 +225,7 @@ P1-03
 | Field | |
 |---|---|
 | Objective | Civilians notice what they could notice, decide by character and situation, and move accordingly |
-| Existing problems | N-01 to N-04, N-09, C-02 to C-08, W-03, part of K-03 and F-01 |
+| Existing problems | N-01 to N-04, N-09, C-02 to C-09, W-03, part of K-03 and F-01 |
 | Proposed solution | Stimuli and senses; traits, memory and scored choice; walking round obstacles; movement in all directions; better falls and injuries; new clips |
 | Affected systems | Crowd, animation, ragdolls, fighters (shared senses), police witnesses, voices (prepared) |
 | Relevant files | `src/ai/pedestrians/crowd.ts`, `src/ai/pedestrians/sidewalk-nav.ts`, `src/ai/combat/perception.ts`, `src/ai/combat/tactics.ts`, `src/ai/combat/local-planner.ts`, `src/characters/anim/animator.ts`, `src/characters/anim/blend-1d.ts`, `src/characters/anim/gait.ts`, `src/characters/anim/motion-style.ts`, `src/content/animations.ts`, `src/content/population.ts`, `src/game/scenes/combat-setup.ts` |
@@ -234,10 +240,10 @@ P1-03
 |---|---|---|---|---|---|
 | **P2-01 Stimuli and senses** | A list of stimuli per step; one shared spatial index for people, vehicles and props; seeing with distance, angle, light and walls; hearing with distance and walls; a delay before the reaction; the field "controlled by" (REC-18) | N-01, N-02 | High | High | In a test street, people with a clear view notice a crash within 1.5 s; those behind a building only hear it; cost at most 0.15 ms for 48 people |
 | **P2-02 Traits, memory, choice** | `Crowd` split into population, steering and mind. Traits from the appearance seed. Scored actions: ignore, look, step back, watch, film, help, call, freeze, hide, flee, confront. The panic rule is removed at the end | N-01, N-02 | High | High | Twenty onlookers do at least four different things; the same seed gives the same choice; choices can be read in the overlay |
-| **P2-03 Walking round things** | Furniture lists per sidewalk link, walking line moved aside; parked cars and wrecks as temporary obstacles; dodging tests the free side with a ray | N-03, K-03, W-03 | Medium | High | No walk through trees, lamps, cars or walls in 60 s per district; the crowd test stays smooth |
+| **P2-03 Walking round things** | Furniture lists per sidewalk link, walking line moved aside; parked cars and wrecks as temporary obstacles (a first version came with P1-03); dodging tests the free side with a ray | N-03, K-03, W-03 | Medium | High | No walk through trees, lamps, cars or walls in 60 s per district; the crowd test stays smooth |
 | **P2-04 Fleeing and shelter** | Attacker's position passed on; routes scored by their first 10 m; corners, cars and shop doors as shelter | N-04 | Medium | Medium | At least 90 % of first steps lead away from the attacker |
 | **P2-05 Movement in all directions** | Velocity in body axes; side, back and diagonal gaits; blend by direction and speed | C-03 | High | High | The standing foot slips less than 5 cm per step in eight directions |
-| **P2-06 Start, stop, turn, feet** | Clips for starting, stopping, turning on the spot; feet tilt with the ground; slightly softer acceleration | C-04, C-07 | Medium | Medium | Input is visible within 100 ms; feet touch a 10 % slope with heel and toe |
+| **P2-06 Start, stop, turn, feet** | Clips for starting, stopping, turning on the spot; feet tilt with the ground; slightly softer acceleration; walls take away the speed into them | C-04, C-07, C-09 | Medium | Medium | Input is visible within 100 ms; feet touch a 10 % slope with heel and toe; no speed is left at a wall |
 | **P2-07 Limits and muscle tone** | Adapter for ball joints in `src/physics`; limits per axis; tone by state of consciousness; new settling rule | C-02 | Medium | Medium | Joints stay within 15° of their limits (median); unhurt people act again after 3 s (median) |
 | **P2-08 Injuries** | Injury level from hits, falls and crashes: limp, crawl, lie and call | C-05 | Medium | Medium | A leg hit at walking speed leads to a limp; severe injuries wait for help or end after a time |
 | **P2-09 Clips and activities** | About 15 clips: phone, film, point, argue, wave, hands on head, examine, help up, lean, sit, eat, look around, limp idle, flinch, beckon. Activity points at benches, walls, shop windows, bus stops | C-06 | High | Medium | Each reaction of P2-02 has a visible gesture; a street at noon shows at least five activities |

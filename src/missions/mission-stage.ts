@@ -38,7 +38,7 @@ import type {
   MissionWorld,
   WalkOrder,
 } from './mission-world';
-import { walkAround } from './walk-around';
+import { walkAround } from '../vehicles/walk-around';
 
 export const STAGE = {
   /** Actors appear once their spot is this far inside the collider ring (m). */

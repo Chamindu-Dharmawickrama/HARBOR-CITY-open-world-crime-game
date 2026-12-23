@@ -13,6 +13,7 @@ import type { Crosswalk, DistrictId } from '../../world/gen/types';
 import { Walk, type WalkState } from '../traffic/signals';
 import type { TrafficView } from '../traffic/traffic-manager';
 import { emptyLinkPoint, type PoiKind, type SidewalkNav } from './sidewalk-nav';
+import { StandingCar } from './standing-cars';
 
 export type ArchetypeId = 'commuter' | 'shopper' | 'jogger' | 'dockWorker' | 'nightCrowd';
 
@@ -105,8 +106,10 @@ export class Pedestrian {
   railGap = 0;
   rejoining = false;
   /** Where the body was heading for on the last tick (its place on the path). */
-  goalX = 0;
-  goalZ = 0;
+  readonly goal = { x: 0, z: 0 };
+  /** The standing vehicle next to them, and whether they are walking round it. */
+  car: StandingCar | null = null;
+  detour = false;
   /** The current link was checked on stepping onto it (kerbs). */
   entered = false;
   /** Bumped on every new route; a companion compares it with the route it copied. */
@@ -195,6 +198,16 @@ const KERB = 0.15;
 const PAIR_GAP = 0.3;
 const PAIR_BREAK = 8;
 
+/** Vehicles slower than this (m/s) are walked round; people look for them every so many ticks. */
+const CAR_STANDS = 1.2;
+const CAR_LOOK_TICKS = 8;
+/** How near they notice one, from its ends (m). */
+const CAR_NOTICE = 3.5;
+/** On a detour the path runs ahead of the body by at most this much (m). */
+const DETOUR_LEASH = 5;
+/** The path is searched this far ahead for the place where it comes out behind a vehicle (m). */
+const DETOUR_AHEAD = 14;
+
 const POINT = emptyLinkPoint();
 const LEAD = emptyLinkPoint();
 
@@ -239,6 +252,7 @@ export class Crowd {
   private fillTime = 0;
   private tick = 0;
   private readonly local = { x: 0, y: 0, z: 0 };
+  private readonly cars = new WeakMap<VehicleInstance, StandingCar>();
 
   constructor(
     private readonly deps: CrowdDeps,
@@ -336,6 +350,7 @@ export class Crowd {
     this.pathBudget = PATHS_PER_TICK;
     const view = this.deps.view();
     for (const p of this.peds) this.hash.insertPoint(p.slot, p.pos.x, p.pos.z);
+    if (this.tick % CAR_LOOK_TICKS === 0) this.noticeCars();
     const player = this.deps.player();
     for (let i = this.peds.length - 1; i >= 0; i--) {
       const p = this.peds[i];
@@ -580,8 +595,8 @@ export class Crowd {
     else if (p.railGap < REJOIN_DONE) p.rejoining = false;
     // The way the body is about to go: toward the point it follows.
     this.aim(p, p.curSpeed);
-    let hx = p.goalX - p.pos.x;
-    let hz = p.goalZ - p.pos.z;
+    let hx = p.goal.x - p.pos.x;
+    let hz = p.goal.z - p.pos.z;
     const hl = Math.hypot(hx, hz);
     if (hl > 0.05) {
       hx /= hl;
@@ -833,11 +848,14 @@ export class Crowd {
       p.sideScale += ((crossing ? 0.5 : 1) - p.sideScale) * Math.min(1, dt * 1.5);
       // Pure pursuit of the point `lead` ahead (the place itself at the very end of the route).
       const lead = this.aim(p, speed);
-      const rx = p.goalX - p.pos.x;
-      const rz = p.goalZ - p.pos.z;
+      const rx = p.goal.x - p.pos.x;
+      const rz = p.goal.z - p.pos.z;
       const rl = Math.hypot(rx, rz);
-      gap = Math.max(0, rl - lead);
-      const pace = lead > 0.02 ? clamp(rl / lead, 0, PURSUIT_MAX) : PURSUIT_MAX;
+      let pace = lead > 0.02 ? clamp(rl / lead, 0, PURSUIT_MAX) : PURSUIT_MAX;
+      if (p.detour) {
+        pace = 1;
+        gap = Math.max(0, Math.hypot(POINT.x - p.pos.x, POINT.z - p.pos.z) - DETOUR_LEASH);
+      } else gap = Math.max(0, rl - lead);
       const stride = Math.min(rl, speed * dt * pace);
       if (rl > 1e-6) {
         tx = p.pos.x + (rx / rl) * stride;
@@ -852,23 +870,65 @@ export class Crowd {
   }
 
   /**
-   * The point the body follows at path speed `speed` (into goalX/goalZ): `lead` metres ahead of its
-   * place, with the lateral offset (the place itself at the very end of the route). Leaves the
-   * place's path point in POINT and returns the lead.
+   * The point the body follows at path speed `speed` (into `goal`): `lead` metres ahead of its
+   * place, with the lateral offset (the place itself at the very end of the route), or the way round
+   * a standing vehicle. Leaves the place's path point in POINT and returns the lead.
    */
   private aim(p: Pedestrian, speed: number): number {
+    p.detour = false;
     if (p.path.length < 2 || p.index >= p.path.length - 1) {
-      p.goalX = p.pos.x;
-      p.goalZ = p.pos.z;
+      p.goal.x = p.pos.x;
+      p.goal.z = p.pos.z;
       return 0;
     }
     this.deps.nav.linkPoint(p.path[p.index], p.path[p.index + 1], p.along, POINT);
     const side = p.side * p.sideScale;
     const lead = this.leadPoint(p, clamp(speed * LEAD_TIME, LEAD_MIN, LEAD_MAX));
     const at = lead > 0.02 ? LEAD : POINT;
-    p.goalX = at.x - p.offZ * side;
-    p.goalZ = at.z + p.offX * side;
+    p.goal.x = at.x - p.offZ * side;
+    p.goal.z = at.z + p.offX * side;
+    if (p.car) p.detour = this.roundCar(p, p.car, side, lead);
     return lead;
+  }
+
+  /** Changes `goal` when a standing vehicle is on it or in the way there. Returns whether it is. */
+  private roundCar(p: Pedestrian, car: StandingCar, side: number, lead: number): boolean {
+    const { goal } = p;
+    let covered = false;
+    while (car.covers(goal.x, goal.z)) {
+      covered = true;
+      // On to where the path comes out behind it; when it ends there, they stay in front.
+      lead++;
+      if (lead > DETOUR_AHEAD || this.leadPoint(p, lead) < lead - 0.01) {
+        goal.x = p.pos.x;
+        goal.z = p.pos.z;
+        return true;
+      }
+      goal.x = LEAD.x - p.offZ * side;
+      goal.z = LEAD.z + p.offX * side;
+    }
+    return car.wayRound(p.pos.x, p.pos.y, p.pos.z, goal) || covered;
+  }
+
+  /** Everybody learns about the vehicle that stands next to them. */
+  private noticeCars(): void {
+    for (const p of this.peds) p.car = null;
+    for (const v of this.deps.vehicles.vehicles) {
+      if (v.sim.speed > CAR_STANDS || v.def.kind === 'boat') continue;
+      const { x, z } = v.sim.body.translation(this.local);
+      this.hash.queryRadius(x, z, v.def.length / 2 + CAR_NOTICE, this.found);
+      if (this.found.length === 0) continue;
+      let car = this.cars.get(v);
+      if (!car) {
+        car = new StandingCar(v, this.deps.physics);
+        this.cars.set(v, car);
+      }
+      car.look();
+      for (const slot of this.found) {
+        const p = this.bySlot[slot];
+        if (p && (!p.car || car.distance2(p.pos.x, p.pos.z) < p.car.distance2(p.pos.x, p.pos.z))) p.car = car;
+      }
+    }
   }
 
   /** Slows the body's own motion to a stop (startled: briskly), turning toward (faceX, faceZ). */

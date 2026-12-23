@@ -2,7 +2,7 @@
 
 State of the code: commit `68aca9c`, audited on 2026-12-23. Nothing in the game was changed for this audit.
 
-This document lists 74 findings. Each one has an ID that the other audit documents use as well. A finding says what
+This document lists 75 findings. Each one has an ID that the other audit documents use as well. A finding says what
 happens, why, which component is responsible, what else it affects, how to fix it, and what could go wrong with the
 fix. Suspicions that still need a runtime test are kept apart, and so are suspicions that turned out to be wrong.
 
@@ -34,7 +34,7 @@ finding is fixed; its text below still describes the state at the audit.
 |---|---|---|---|---|
 | K-01 | A contact reaches the game as two handles and one number | **Critical** | code, test | P1-02, done; P5-08 |
 | K-02 | A litter bin stops a car dead | **Critical** | test, play | P1-07 |
-| K-03 | People on foot stop, push and wreck cars | **Critical** | test, play | P1-03, P2-03 |
+| K-03 | People on foot stop, push and wreck cars | **Critical** | test, play | P1-03, done; P2-03 |
 | K-04 | People get up under the road or inside a car | High | test, play | P1-05 |
 | K-05 | Two different systems decide what happens when a car hits a person | High | code | P1-04 |
 | K-06 | One of them has its approach test reversed | Medium | test | P1-04 |
@@ -62,6 +62,7 @@ finding is fixed; its text below still describes the state at the audit.
 | C-06 | Small repertoire, no faces or fingers | Medium | code | P2-09 |
 | C-07 | Feet follow the height of the ground, not its slope | Low | code | P2-06 |
 | C-08 | Player melee is thin | Low | code | P2-11 |
+| C-09 | A wall does not take away the speed of a person who runs into it | Low | test | P2-06 |
 | N-01 | Civilians react to a radius, not to what they notice | High | code, play | P2-01, P2-02 |
 | N-02 | Civilians ignore crashes, fires, bodies, fights, horns and drawn guns | High | code, play | P2-01, P2-02, P5-02 |
 | N-03 | Dodging, fleeing and walking go through solid things | High | test | P2-03 |
@@ -241,6 +242,13 @@ round vehicles (P2-03).
 
 **Risk.** Between the two steps, people may clip into cars. The player must still be blocked by cars and able to stand
 on them; that comes from the character controller's own sweep and is not affected, but it needs a test.
+
+**Added in P1-03.** Two more ways to move a car turned up. The character controller pushes everything it touches with its
+own impulse of 80 kg (`setApplyImpulsesToDynamicBodies`), so the player moved a parked sedan by 5.6 m in 5 s even without
+the solver. And with solver groups the pair still counts as a contact: it wakes a sleeping car in Rapier while
+`isSleeping()` stays true, `RaycastVehicle.step()` returns early, and the car drops on its floor and jumps on its springs.
+Collision groups of the capsule without vehicles avoid both; sweeps and rays still find people and cars. People of the
+crowd already walk round standing vehicles, because walking through them would have been more visible than pushing them.
 
 ---
 
@@ -1092,6 +1100,7 @@ run per phase. **Risk.** The reference laptop often has background load; compare
 | V-12 | A car on top of a body or another car does not press on it; wheels do not feel props | `RaycastVehicle` applies the wheel force only to itself; `WHEEL_RAY_GROUPS` leaves props out | Pile-ups, debris under a car | Apply the opposite force to dynamic bodies (P3-08) | Jitter in stacks |
 | C-07 | Feet stand level on a slope and hover at the toe or heel | Foot IK adapts the height only (`CharacterView`) | Hills in Linden Heights | Tilt the foot to the ground normal (P2-06) | None |
 | C-08 | Player melee has light combos, a bat and a sneak takedown; no block, dodge or grab | `Melee`, `WeaponState` | Fist fights in missions | Optional (P2-11) | Scope |
+| C-09 | Whoever runs against a wall stands still but keeps the full running speed inside (4.6 m/s), and leaves at once with it when the wall ends | `CharacterMotor.slideAlongWalls()` reads `normal2` as pointing away from the wall; it points at it. Found in P1-03 | Starting along a wall, jumping up beside one | Use `normal1`, then check jumping, climbing and steps (P2-06) | Jumping onto ledges relies on the speed that is kept |
 | N-10 | Nobody walks over the bridges | The sidewalk graph has three parts: 3,007, 2,804 and 1,807 nodes (`buildSidewalkGraph()`) | Lively bridges, routes for story characters | Walkways on both bridges (P4-07) | Changes the layout hash |
 | F-04 | The helicopter and the cameras cannot be shot or hit | No collider and no combat target (`HeliView`, `createCctvMesh()`) | Police chases | Add a body and a target (P4-07) | Balance |
 | F-05 | Glass, wood and thin metal stop every bullet; only spike strips burst tyres | `Hitscan` ends at the first hit; tyres are not a hit zone | Cover, chases | Tyre zone (P3-03), penetration by material (P5-09) | Difficulty |
