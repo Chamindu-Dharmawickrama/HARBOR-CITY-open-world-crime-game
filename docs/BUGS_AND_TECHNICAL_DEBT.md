@@ -42,12 +42,12 @@ finding is fixed; its text below still describes the state at the audit.
 | K-08 | Every flat roof collides 1.1 m above the drawn roof | High | test, play | P1-11 |
 | K-09 | Pitched and sawtooth roofs have no collider | Low | test | P4-07 |
 | K-10 | One walks and drives through dock cranes and roof equipment | Medium | play | P1-11 |
-| V-01 | Wheels never come off | Medium | test | P1-08 |
-| V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08 |
-| V-03 | Landing on the roof does no damage | High | test | P1-08 |
+| V-01 | Wheels never come off | Medium | test | P1-08, done |
+| V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08, done |
+| V-03 | Landing on the roof does no damage | High | test | P1-08, done |
 | V-04 | One health value for the whole vehicle | Medium | code | P3-03 |
 | V-05 | Dents show only up close and with wrong shading | Medium | code | P3-04 |
-| V-06 | Damage is placed with the drawn pose and one arbitrary contact point | Medium | code | P1-08 |
+| V-06 | Damage is placed with the drawn pose and one arbitrary contact point | Medium | code | P1-08, done |
 | V-07 | Surface and weather do not change grip | High | code | P3-01 |
 | V-08 | Bodies hardly roll or dive | Medium | test | P3-02 |
 | V-09 | Crashes never hurt the people inside | Medium | code | P3-05 |
@@ -87,7 +87,7 @@ finding is fixed; its text below still describes the state at the audit.
 | A-01 | The crash sound knows neither material nor scale nor scraping | High | code | P6-01, P6-02 |
 | A-02 | No human voice outside scripted dialogue | High | code | P6-03 |
 | A-03 | One skid loop and one road loop for everything | Medium | code | P6-04 |
-| A-04 | Many events are silent | High | code | P6-05, P1-08 |
+| A-04 | Many events are silent | High | code | P1-08 (glass), done; P6-05 |
 | A-05 | No engine Doppler, one horn per class, one fire loop | Low | code | P6-06 |
 | A-06 | Footsteps come from the first six walkers in a list, not the nearest | Low | code | P1-12 |
 | R-01 | Wheels, ragdolls and thrown objects are drawn at the raw 60 Hz pose | High | test | P1-09 |

@@ -514,6 +514,14 @@ export class PoliceManager {
         }
         continue;
       }
+      if (!c.sim.complete) {
+        // Lost a wheel: on foot from here, once it stands.
+        o.kind = 'stop';
+        c.driver.drive(dt, o);
+        if (c.sim.speed < 1 && ((level > 0 && this.deploy(c, p)) || out) && c.state === 'respond')
+          this.removeCar(c);
+        continue;
+      }
       if (level === 0) {
         o.kind = 'stop';
         c.driver.drive(dt, o);

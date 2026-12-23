@@ -57,6 +57,8 @@ export interface GameEvents {
     y: number;
     z: number;
   };
+  /** The windows of a vehicle crack or shatter: a crash, a blast, a bullet. */
+  'vehicle:glass': { vehicle: number; state: 'cracked' | 'shattered'; x: number; y: number; z: number };
   'vehicle:damaged': { vehicle: number; engineHealth: number; amount: number };
   'vehicle:onFire': { vehicle: number };
   'vehicle:exploded': { vehicle: number; x: number; y: number; z: number };

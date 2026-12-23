@@ -625,7 +625,7 @@ export function setupPolice(
       const options = palette.filter((c) => c !== v.colour);
       const colour = options[rng.int(0, options.length)] ?? palette[0];
       vw.manager.repaint(v, colour);
-      if (v.sim instanceof RaycastVehicle) for (const w of v.sim.wheels) w.flat = false;
+      if (v.sim instanceof RaycastVehicle) for (const w of v.sim.wheels) w.flat = w.detached = false;
       resprays++;
       if (outcome === 'cleared') {
         wanted.clear('freshCoat');

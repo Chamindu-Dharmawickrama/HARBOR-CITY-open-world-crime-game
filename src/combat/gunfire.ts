@@ -171,7 +171,7 @@ export class Gunfire {
       if (kind === 'character' && h.target) {
         const damage = bulletDamage(def, h.distance, h.zone) * req.damageScale;
         this.aggregate(h.target, damage, h.zone, h.hitbox, h.x, h.y, h.z, h.distance < def.knockdownRange);
-        if (h.throughGlass) this.glassHit(h.throughGlass, h.x, h.y, h.z);
+        if (h.throughGlass) this.glassHit(h.throughGlass);
         this.fx?.impact('character', h.x, h.y, h.z, h.nx, h.ny, h.nz, false);
         continue;
       }
@@ -304,16 +304,13 @@ export class Gunfire {
     const root = v.view.root;
     quat.copy(root.quaternion).invert();
     local.set(x, y, z).sub(root.position).applyQuaternion(quat);
-    if (local.y > v.def.height * 0.55) this.glassHit(v, x, y, z);
+    if (local.y > v.def.height * 0.55) this.glassHit(v);
   }
 
   /** A bullet through a window: intact → cracked → shattered. */
-  private glassHit(v: VehicleInstance, x: number, y: number, z: number): void {
-    const view = v.view;
-    if (view.glass === 'intact') view.setGlass('cracked');
-    else if (view.glass === 'cracked' && this.rng.chance(0.4)) {
-      view.setGlass('shattered');
-      this.fx?.glassBurst(x, y, z);
-    }
+  private glassHit(v: VehicleInstance): void {
+    if (v.view.glass === 'intact') this.vehicleDamage?.breakGlass(v, 'cracked');
+    else if (v.view.glass === 'cracked' && this.rng.chance(0.4))
+      this.vehicleDamage?.breakGlass(v, 'shattered');
   }
 }

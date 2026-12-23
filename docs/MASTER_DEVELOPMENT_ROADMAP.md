@@ -167,7 +167,8 @@ P1-03 · **done**
   that stops at 6 km/h in front of a lamp gets cracked glass (V-02, P1-08), and a car that ends up on top of a knocked-off
   lamp or bench can take 20 s to come to rest (2 of 30 scenes, the others 1 to 7 s).
 
-**P1-08 · Calibrated crash damage** · V-01, V-02, V-03, V-06, part of A-04 · Complexity High · Priority High · after P1-02
+**P1-08 · Calibrated crash damage** · V-01, V-02, V-03, V-06, part of A-04 · Complexity High · Priority High · after
+P1-02 · **done**
 
 - Damage from the change of speed, with thresholds in km/h as data. Contact events on hull and cabin. Dents from the
   physics pose and all contact points. Repaired wheel rule. An event for breaking glass.
@@ -177,6 +178,19 @@ P1-03 · **done**
   120 km/h, wheels off from about 60 km/h when hit at the corner.
 - *Done when* the measured curve matches the table in the tests, a roof landing from 2 m counts, and the missions are
   still winnable with the present `frailty` values or with new ones.
+- *Result:* damage follows the change of speed of the vehicle (`DAMAGE` in `vehicle-damage.ts`, km/h). A sedan against a
+  wall: at 8 km/h nothing breaks, at 20 the windows crack, at 50 they are gone and the engine has 77 % left, at 80 it has
+  59 % and at 120 km/h 40 %. An equal car standing in the way halves the blow. A corner hit from 55 km/h takes a wheel
+  off, a crash across the whole front only from about 120 km/h. A roof landing from 2 m cracks the glass and dents the
+  roof. Dents cover the whole area that was hit, and `vehicle:glass` gives broken windows a sound.
+- *Around the lost wheel:* the car stands on its brake disc and limps on at 15 to 35 km/h. Traffic drivers leave
+  such a car, police crews go on on foot, Fresh Coat puts the wheel back. Mission cars keep their wheels.
+- *Crush zone:* prototype built and measured, not adopted. A spring of 0.4 m is stable, but at 60 steps per second it
+  stretches a crash at 50 km/h from one step to three (50 ms), and the contacts no longer see an impact, so sound,
+  damage, police and missions would need a second source. Instead the hull is a little springier: a sedan comes back
+  from a wall at 3 to 4 km/h after 50. The feeling of a long crash has to come from body motion and camera (P3-02).
+- *Found on the way:* wrecks that lean on each other woke each other every second and never slept. Vehicles that touch
+  now fall asleep together; 8 of 9 test piles come to rest within 25 s, 6 of 9 before.
 
 **P1-09 · Smooth motion, honest rules** · R-01, R-02 · Complexity Medium · Priority High
 

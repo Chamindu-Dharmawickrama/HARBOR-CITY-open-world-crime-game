@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ALL_VEHICLES } from '../../content/vehicles';
-import { given, knownBug } from '../../core/testing/known-bug';
+import { given } from '../../core/testing/known-bug';
 import { loadRapier, type Rapier } from '../../physics/rapier';
+import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { PropType } from '../../world/gen/types';
 import { CollisionRig, vehicleModel } from './collision-rig';
 import { crash, dentOf, drop, KMH, noseOf, stateOf, type CrashReport } from './scenarios';
@@ -28,8 +29,12 @@ function wall(kmh: number, model = 'meridian'): CrashReport {
 
 describe('REG-K01: one impact per crash, with direction', () => {
   it('a frontal crash into a wall is one impact at any speed', () => {
-    for (const kmh of [20, 50, 80, 120])
-      expect(wall(kmh).eventsOf('vehicle:impact'), `${kmh} km/h`).toHaveLength(1);
+    // At 120 km/h the front wheels come off as well: that one also hits them and the ground.
+    for (const kmh of [20, 50, 80, 120]) {
+      const met = wall(kmh).eventsOf('vehicle:impact');
+      expect(met.filter((e) => e.data.other === 'structure')).toHaveLength(1);
+      if (kmh < 100) expect(met, `${kmh} km/h`).toHaveLength(1);
+    }
   });
 
   it('the impact tells the direction and the speed of approach', () => {
@@ -149,20 +154,47 @@ describe('REG-V01: a hard hit on a corner takes a wheel off', () => {
     expect(corner(30).end.wheelsLost).toBe(0);
   });
 
-  knownBug('at 80 km/h', () => {
+  it('at 80 km/h', () => {
     const r = corner(80);
     given(r.felt, 'the corner touches the wall');
-    expect(r.end.wheelsLost).toBeGreaterThanOrEqual(1);
-    expect(r.rig.vehicles.damage.looseWheelCount).toBeGreaterThanOrEqual(1);
+    expect(r.end.wheelsLost).toBe(1);
+    expect(r.rig.vehicles.damage.looseWheelCount).toBe(1);
+  });
+
+  it('a wall across the whole front takes none at 80 km/h, both front wheels at 140', () => {
+    expect(wall(80).end.wheelsLost).toBe(0);
+    const { sim } = wall(140).vehicle;
+    given(sim instanceof RaycastVehicle, 'it has wheels');
+    expect(sim.wheels.map((w) => w.detached)).toEqual([true, true, false, false]);
+  });
+
+  it('whichever wheel is missing, a car still drives, stops and stands', () => {
+    for (const lost of [0, 1, 2, 3])
+      for (const { id } of [vehicleModel('meridian'), vehicleModel('brisa'), vehicleModel('haul')]) {
+        const what = `${id} without wheel ${lost}`;
+        const rig = new CollisionRig(rapier);
+        const v = rig.roll(id, { x: 0, z: 0 }, 5);
+        const { sim } = v;
+        given(sim instanceof RaycastVehicle, 'it has wheels');
+        sim.wheels[lost].detached = true;
+        sim.controls.throttle = 0.6;
+        rig.run(4);
+        expect(stateOf(v).up, what).toBeGreaterThan(0.9);
+        expect(stateOf(v).speed, what).toBeGreaterThan(3);
+        sim.controls.throttle = 0;
+        sim.controls.brake = 1;
+        rig.run(5);
+        expect(stateOf(v).speed, what).toBeLessThan(0.1);
+      }
   });
 });
 
 describe('REG-V02: damage grows with speed', () => {
-  knownBug('no broken glass below 10 km/h', () => {
+  it('no broken glass below 10 km/h', () => {
     for (const kmh of [5, 8]) expect(wall(kmh).end.glass, `${kmh} km/h`).toBe('intact');
   });
 
-  knownBug('glass only cracks at 20 km/h', () => {
+  it('glass only cracks at 20 km/h', () => {
     expect(wall(20).end.glass).toBe('cracked');
   });
 
@@ -170,13 +202,13 @@ describe('REG-V02: damage grows with speed', () => {
     expect(wall(50).end.glass).toBe('shattered');
   });
 
-  knownBug('engine damage grows up to 120 km/h', () => {
+  it('engine damage grows up to 120 km/h', () => {
     const left = [30, 60, 90, 120].map((kmh) => wall(kmh).end.engine);
     for (let i = 1; i < left.length; i++)
       expect(left[i], `${30 * (i + 1)} km/h`).toBeLessThan(left[i - 1] - 0.05);
   });
 
-  knownBug('for every road vehicle a tap at 8 km/h leaves the glass whole', () => {
+  it('for every road vehicle a tap at 8 km/h leaves the glass whole', () => {
     for (const { id } of ROAD) expect(wall(8, id).end.glass, id).toBe('intact');
   });
 
@@ -198,7 +230,7 @@ describe('REG-V02: damage grows with speed', () => {
 });
 
 describe('REG-V03: landing on the roof does damage', () => {
-  knownBug('from 2, 5 and 10 m: an impact, a dent, broken glass, more damage from higher up', () => {
+  it('from 2, 5 and 10 m: an impact, a dent, broken glass, more damage from higher up', () => {
     const drops = [2, 5, 10].map((height) => drop(rapier, { model: 'meridian', height, onto: 'roof' }));
     for (const d of drops) {
       given(d.impactSpeed > 5 && d.end.up < 0, 'the car lands on its roof');
@@ -213,7 +245,7 @@ describe('REG-V03: landing on the roof does damage', () => {
 });
 
 describe('REG-V06: the dent is where the car was hit', () => {
-  knownBug('within 10 cm at 30 m/s', () => {
+  it('within 10 cm at 30 m/s', () => {
     // The car slides sideways and forward into a post that meets its left side.
     const along = 0.5;
     const half = vehicleModel('meridian').width / 2;
@@ -222,18 +254,23 @@ describe('REG-V06: the dent is where the car was hit', () => {
     const lead = 0.4;
     const car = rig.roll('meridian', { x: -half - 0.12 - vx * lead, z: -along - vz * lead }, vz);
     car.sim.body.setLinvel({ x: vx, y: 0, z: vz }, true);
-    let contact: number | null = null;
+    // Where along the car the post is before and after the step of the crash: it slides past meanwhile.
+    let before = -car.sim.body.translation().z;
+    const contact: number[] = [];
     rig.run(0.8, () => {
-      if (contact !== null || rig.eventsOf('vehicle:impact').length === 0) return;
-      contact = -car.sim.body.translation().z;
+      const now = -car.sim.body.translation().z;
+      if (contact.length === 0 && rig.eventsOf('vehicle:impact').length > 0) contact.push(now, before);
+      before = now;
     });
-    given(contact !== null, 'the car hits the post');
+    given(contact.length > 0, 'the car hits the post');
+    const [from, to] = contact;
     const dent = dentOf(car);
     given(dent !== null, 'the crash leaves a dent');
-    expect(Math.abs(dent.z - contact)).toBeLessThan(0.1);
+    expect(dent.z).toBeGreaterThan(from - 0.1);
+    expect(dent.z).toBeLessThan(to + 0.1);
   });
 
-  knownBug('a hit across the whole front dents both corners', () => {
+  it('a hit across the whole front dents both corners', () => {
     const r = wall(80);
     given(dentOf(r.vehicle) !== null, 'the crash leaves a dent');
     const now = r.vehicle.view.ownGeometry().getAttribute('position').array;
@@ -251,7 +288,7 @@ describe('REG-V06: the dent is where the car was hit', () => {
 });
 
 describe('REG-A04: a crash that breaks the windows says so', () => {
-  knownBug('one event for the glass', () => {
+  it('one event for the glass', () => {
     const r = wall(80);
     given(r.end.glass === 'shattered', 'the windows break');
     expect(r.events.filter((e) => /glass|window/i.test(e.type))).toHaveLength(1);

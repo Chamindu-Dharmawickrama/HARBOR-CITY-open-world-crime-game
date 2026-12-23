@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ALL_VEHICLES } from '../../content/vehicles';
-import { given, knownBug } from '../../core/testing/known-bug';
+import { given } from '../../core/testing/known-bug';
 import { loadRapier, type Rapier } from '../../physics/rapier';
 import { effectiveMu } from '../../vehicles/physics/tire';
 import type { VehicleInstance } from '../../vehicles/vehicle-manager';
@@ -123,7 +123,7 @@ describe('laws of physics that every crash obeys', () => {
       }
     });
 
-    knownBug('to the body', () => {
+    it('to the body', () => {
       let depth = 0;
       for (const kmh of SPEEDS) {
         const now = dentOf(wall(kmh).vehicle)?.depth ?? 0;

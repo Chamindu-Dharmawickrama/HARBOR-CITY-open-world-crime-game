@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { TrafficManager } from '../../ai/traffic/traffic-manager';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
 import { given, knownBug } from '../../core/testing/known-bug';
 import { PhysicsWorld, createRayHit } from '../../physics/physics-world';
@@ -106,45 +107,71 @@ describe('REG-K10: large things are solid', () => {
   }
 });
 
+/** The middle of a long street with a sidewalk, and a car of the traffic with nothing ahead of it. */
+function carOnFreeRoad(): {
+  rig: CollisionRig;
+  traffic: TrafficManager;
+  entry: TrafficManager['entries'][number];
+} {
+  const { net } = city;
+  const at = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+  const { lanes, sidewalks } = city.model.layout;
+  const street = lanes.find(({ id, isConnector }) => {
+    if (isConnector || net.length[id] < 120 || net.length[id] > 200) return false;
+    net.sample(id, net.length[id] / 2, at);
+    return sidewalks.some((n) => Math.hypot(n.x - at.x, n.z - at.z) < 15);
+  });
+  given(street !== undefined, 'there is a long street');
+  const rig = new CollisionRig(rapier, {
+    ground: { kind: 'city', x: at.x, z: at.z, radius: 130 },
+    population: true,
+    hour: 17,
+  });
+  given(rig.population !== null, 'the streets have traffic');
+  const { traffic } = rig.population;
+  rig.engine.gfx.camera.position.set(at.x, at.y + 1.7, at.z);
+  let entry: TrafficManager['entries'][number] | undefined;
+  rig.runUntil(20, () => {
+    entry = traffic.entries.find(({ car, mode }) => {
+      const { lane, front } = car;
+      if (mode !== 'physics' || car.v < 8 || net.connector[lane]) return false;
+      const end = net.stopS[lane] >= 0 ? net.stopS[lane] : net.length[lane];
+      const free = traffic.entries.every(
+        (e) => e.car.lane !== lane || e.car.s <= car.s || e.car.s > front + 45,
+      );
+      return end - front > 50 && free;
+    });
+    return entry !== undefined;
+  });
+  given(entry !== undefined, 'a car drives along a free road');
+  return { rig, traffic, entry };
+}
+
+describe('REG-V01: a car of the traffic loses a wheel', () => {
+  it('its driver stops, gets out and leaves it', () => {
+    const { rig, traffic, entry } = carOnFreeRoad();
+    const { vehicle, sim } = entry;
+    const driver = vehicle.occupant;
+    given(driver !== null, 'somebody drives it');
+    sim.wheels[0].detached = true;
+    rig.run(8);
+    expect(sim.speed).toBeLessThan(0.1);
+    expect(traffic.entries).not.toContain(entry);
+    expect(vehicle.driver).toBe('none');
+    expect(driver.alive).toBe(true);
+    expect(driver.seat).toBeNull();
+  });
+});
+
 describe('REG-N06: traffic stops for everybody on foot', () => {
   /** Someone stands in the lane 32 m ahead of a car. Returns the smallest distance the car keeps. */
   const gapInFrontOf = (
     enter: (rig: CollisionRig, at: { x: number; y: number; z: number }) => NpcCharacter,
   ): number => {
-    const { net } = city;
+    const { rig, entry } = carOnFreeRoad();
+    const { car, vehicle } = entry;
     const at = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
-    // The middle of a long street with a sidewalk.
-    const { lanes, sidewalks } = city.model.layout;
-    const street = lanes.find(({ id, isConnector }) => {
-      if (isConnector || net.length[id] < 120 || net.length[id] > 200) return false;
-      net.sample(id, net.length[id] / 2, at);
-      return sidewalks.some((n) => Math.hypot(n.x - at.x, n.z - at.z) < 15);
-    });
-    given(street !== undefined, 'there is a long street');
-    const rig = new CollisionRig(rapier, {
-      ground: { kind: 'city', x: at.x, z: at.z, radius: 130 },
-      population: true,
-      hour: 17,
-    });
-    given(rig.population !== null, 'the streets have traffic');
-    const { traffic } = rig.population;
-    rig.engine.gfx.camera.position.set(at.x, at.y + 1.7, at.z);
-    let found: (typeof traffic.entries)[number] | undefined;
-    rig.runUntil(20, () => {
-      found = traffic.entries.find(({ car, mode }) => {
-        const { lane, front } = car;
-        if (mode !== 'physics' || car.v < 8 || net.connector[lane]) return false;
-        const end = net.stopS[lane] >= 0 ? net.stopS[lane] : net.length[lane];
-        const free = traffic.entries.every(
-          (e) => e.car.lane !== lane || e.car.s <= car.s || e.car.s > front + 45,
-        );
-        return end - front > 50 && free;
-      });
-      return found !== undefined;
-    });
-    given(found !== undefined, 'a car drives along a free road');
-    const { car, vehicle } = found;
-    net.sample(car.lane, car.front + 32, at);
+    city.net.sample(car.lane, car.front + 32, at);
     const npc = enter(rig, at);
     const nose = noseOf(vehicle.def.id);
     let gap = Infinity;

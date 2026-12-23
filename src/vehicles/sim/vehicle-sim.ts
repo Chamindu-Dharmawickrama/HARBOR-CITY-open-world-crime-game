@@ -1,4 +1,4 @@
-import type { RigidBody } from '@dimforge/rapier3d-compat';
+import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
 import type { VehicleDef } from '../vehicle-def';
 import type { VehicleControls } from './vehicle-controls';
 
@@ -68,6 +68,7 @@ export function createWaterContact(): WaterContact {
 /** Common surface of every drivable simulation (cars, bikes, boats). */
 export interface VehicleSim {
   readonly body: RigidBody;
+  readonly colliders: readonly Collider[];
   readonly def: VehicleDef;
   readonly controls: VehicleControls;
   readonly telemetry: VehicleTelemetry;

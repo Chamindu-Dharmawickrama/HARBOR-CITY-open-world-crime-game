@@ -1,3 +1,4 @@
+import type { Collider } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { Attitude } from '../core/attitude';
 import { Headlights } from '../rendering/effects/headlights';
@@ -90,6 +91,8 @@ const lampRot = new THREE.Quaternion();
 const lampScale = new THREE.Vector3(1, 1, 1);
 /** Headlight beams are drawn for running vehicles within this distance of the camera (m). */
 const BEAM_RANGE = 120;
+/** A vehicle without a driver falls asleep after lying still for this long (s). */
+const SLEEP_AFTER = 1;
 
 /** Creates, steps, renders and removes vehicles. */
 export class VehicleManager {
@@ -104,6 +107,7 @@ export class VehicleManager {
   night = 0;
   private headlights: Headlights | null = null;
   private viewer: THREE.Object3D | null = null;
+  private disturbed = false;
   /** Vehicles farther than this from `shadowViewer` (the camera) cast no shadow (a draw per cascade). */
   shadowViewer: THREE.Object3D | null = null;
   shadowCastDistance = Infinity;
@@ -230,6 +234,22 @@ export class VehicleManager {
     return this.byColliderHandle.get(handle);
   }
 
+  /**
+   * Does `v` touch a vehicle that is not at rest yet? That one would wake it at once; without its suspension
+   * for a step it drops a little, which wakes the others again. Touching vehicles fall asleep together.
+   */
+  private isDisturbed(v: VehicleInstance): boolean {
+    this.disturbed = false;
+    for (const collider of v.sim.colliders)
+      if (!this.disturbed) this.physics.world.contactPairsWith(collider, this.onNeighbour);
+    return this.disturbed;
+  }
+
+  private readonly onNeighbour = (collider: Collider): void => {
+    const other = this.byColliderHandle.get(collider.handle);
+    if (other && other.restTime <= SLEEP_AFTER && !other.sim.body.isSleeping()) this.disturbed = true;
+  };
+
   byId(id: number): VehicleInstance | undefined {
     return this.byIdentity.get(id);
   }
@@ -301,7 +321,7 @@ export class VehicleManager {
               lv.x * lv.x + lv.y * lv.y + lv.z * lv.z < 0.01 &&
               av.x * av.x + av.y * av.y + av.z * av.z < 0.01;
             v.restTime = still ? v.restTime + ctx.dt : 0;
-            if (v.restTime > 1) {
+            if (v.restTime > SLEEP_AFTER && !this.isDisturbed(v)) {
               body.sleep();
               v.restTime = 0;
             }

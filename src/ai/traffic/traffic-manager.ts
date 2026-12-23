@@ -206,8 +206,10 @@ export class TrafficManager {
       if (e.mode === 'physics') {
         const t = e.sim.body.translation();
         e.deviation = this.sim.track(e.car, t.x, t.z, e.sim.telemetry.forwardSpeed, dt);
-        // Knocked far off its lane, or lying on its side or roof (once it lies still): the driver gives up.
-        if (v.attitude === 'wheels' ? e.deviation > 7 : v.overturned > OVERTURNED_WAIT) {
+        // Knocked far off its lane, or (once it stands or lies still) short of a wheel or on its side or roof:
+        // the driver gives up.
+        const lame = !e.sim.complete && e.sim.speed < 1;
+        if (v.attitude === 'wheels' ? e.deviation > 7 || lame : v.overturned > OVERTURNED_WAIT) {
           this.release(e, true);
           continue;
         }
@@ -217,7 +219,7 @@ export class TrafficManager {
         e.fleeing -= dt;
         if (e.fleeing <= 0) e.car.urgency = 1;
       }
-      e.car.hold = v.held || e.shaken > 0 || v.attitude !== 'wheels';
+      e.car.hold = v.held || e.shaken > 0 || v.attitude !== 'wheels' || !e.sim.complete;
       v.hazard = e.shaken > 0;
     }
     this.sirens();

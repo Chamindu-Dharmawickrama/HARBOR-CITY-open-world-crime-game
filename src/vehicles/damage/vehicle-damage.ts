@@ -8,27 +8,32 @@ import { Thing, type Side, type Touch } from '../../physics/contacts';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import { PARTICLES, type ParticleSystem } from '../../rendering/particles/particle-system';
 import type { VehicleModel } from '../body/vehicle-mesh';
-import { RaycastVehicle } from '../sim/raycast-vehicle';
+import { RaycastVehicle, type WheelState } from '../sim/raycast-vehicle';
 import type { VehicleInstance, VehicleManager } from '../vehicle-manager';
 
+/**
+ * A crash is as hard as the change it makes to the vehicle's speed (km/h): a wall at 50 km/h changes it by
+ * 50, an equal car standing in the way by 25, a litter bin by 2.
+ */
 export const DAMAGE = {
-  /** Impacts below this deceleration (m/s², force / mass) do no damage. */
-  minAccel: 22,
-  /** Engine damage per m/s² above the threshold, as a fraction of durability (per crash). */
-  engineRate: 0.0006,
-  /** A single crash never takes more than this fraction of durability. */
-  maxCrash: 0.4,
+  /** The engine takes damage from here on, evenly more up to `maxCrash` of its durability. */
+  engineFrom: 10,
+  engineFull: 120,
+  maxCrash: 0.6,
+  crackFrom: 15,
+  shatterFrom: 30,
   /** Contacts within this window belong to the same crash (only a harder hit adds damage). */
   crashWindow: 0.3,
   /** A dead engine still burns this long before it blows (time to bail out). */
   minFuse: 2.2,
-  crackAccel: 70,
-  shatterAccel: 170,
-  wheelAccel: 260,
-  /** Dent radius (m), depth per m/s² over the threshold (m), max total depth (m). */
-  dentRadius: 0.75,
-  dentRate: 0.0011,
+  /** A blow this hard tears off a wheel, if the vehicle is hit no farther from its tyre than `wheelReach` (m). */
+  wheelFrom: 55,
+  wheelReach: 0.9,
+  /** The body gives way from `dentFrom` on, at `dentFull` by `dentMax` (m), and around the place by `dentRadius` (m). */
+  dentFrom: 6,
+  dentFull: 80,
   dentMax: 0.28,
+  dentRadius: 0.75,
   /** Engine health fractions where smoke and fire start; seconds of fire before it blows. */
   smokeAt: 0.4,
   fireAt: 0.15,
@@ -53,12 +58,9 @@ interface LooseWheel {
   age: number;
 }
 
-interface Dents {
-  original: Float32Array;
-}
-
 const point = new THREE.Vector3();
 const inward = new THREE.Vector3();
+const area = new THREE.Box3();
 const quat = new THREE.Quaternion();
 const vec = new THREE.Vector3();
 
@@ -77,14 +79,21 @@ function rigidBones(model: VehicleModel): Uint8Array {
   return mask;
 }
 
+/** Where `blow` lies between `from` (0) and `full` (1). */
+const share = (blow: number, from: number, full: number): number =>
+  Math.min(1, Math.max(0, (blow - from) / (full - from)));
+
+/** Share of the durability that one crash costs (`blow` in km/h). */
+export const engineDamage = (blow: number): number =>
+  DAMAGE.maxCrash * share(blow, DAMAGE.engineFrom, DAMAGE.engineFull);
+
 /**
- * Turns contact impulses into vehicle damage: dents (vertices pushed in around the contact,
- * copy-on-write), cracked then shattered glass, wheels torn off, engine damage → smoke → fire →
- * explosion with a radial impulse, chain reactions and a burnt-out wreck.
+ * Turns crashes into vehicle damage: dents (vertices pushed in where the vehicle is hit, copy-on-write),
+ * cracked then shattered glass, wheels torn off, engine damage → smoke → fire → explosion with a radial
+ * impulse, chain reactions and a burnt-out wreck.
  */
 export class VehicleDamage {
-  private readonly dents = new Map<VehicleInstance, Dents>();
-  /** Per vehicle: strongest hit (m/s²) of the current crash, and seconds left in its window. */
+  /** Per vehicle: hardest blow (km/h) of the current crash, and seconds left in its window. */
   private readonly crashes = new Map<VehicleInstance, { peak: number; left: number }>();
   private readonly looseWheels: LooseWheel[] = [];
   private readonly flash = new THREE.PointLight(0xffb060, 0, 40, 1.6);
@@ -110,10 +119,7 @@ export class VehicleDamage {
   ) {
     this.wheelGeometry = new THREE.CylinderGeometry(1, 1, 1, 14).rotateZ(Math.PI / 2);
     scene.add(this.flash);
-    vehicles.listeners.removed.push((v) => {
-      this.dents.delete(v);
-      this.crashes.delete(v);
-    });
+    vehicles.listeners.removed.push((v) => this.crashes.delete(v));
   }
 
   createFixedSystem(): FixedSystem {
@@ -126,8 +132,8 @@ export class VehicleDamage {
           if (crash.left <= 0) this.crashes.delete(v);
         }
         for (const touch of this.physics.contacts.touches) {
-          this.feel(touch, touch.a, touch.b, -1, ctx.dt);
-          this.feel(touch, touch.b, touch.a, 1, ctx.dt);
+          this.feel(touch, touch.a, touch.b, -1);
+          this.feel(touch, touch.b, touch.a, 1);
         }
         const list = this.vehicles.vehicles;
         for (let i = 0; i < list.length; i++) this.stepEngine(list[i], ctx.dt);
@@ -200,7 +206,6 @@ export class VehicleDamage {
     };
   }
 
-  /** Damages a vehicle directly (debug command, weapons later). */
   /**
    * Shader warm-up: a loose wheel near `at` (the first wheel torn off in a crash would stall a frame
    * compiling its shader). Returns its removal.
@@ -213,6 +218,7 @@ export class VehicleDamage {
     return () => this.scene.remove(mesh);
   }
 
+  /** Takes `blow` from the health of the engine (crashes, weapons, fire, console). */
   damage(v: VehicleInstance, blow: number): void {
     if (v.wrecked) return;
     const amount = blow * v.frailty;
@@ -226,10 +232,9 @@ export class VehicleDamage {
     v.onFire = false;
     v.fireTime = 0;
     v.view.setGlass('intact');
-    const dents = this.dents.get(v);
-    if (dents && v.view.hasOwnGeometry) {
+    if (v.view.hasOwnGeometry) {
       const position = v.view.ownGeometry().getAttribute('position') as THREE.BufferAttribute;
-      (position.array as Float32Array).set(dents.original);
+      (position.array as Float32Array).set(v.view.model.geometry.getAttribute('position').array);
       position.needsUpdate = true;
     }
     if (v.sim instanceof RaycastVehicle) {
@@ -338,7 +343,7 @@ export class VehicleDamage {
         true,
       );
       this.damage(other, other.def.durability * DAMAGE.chainDamage * falloff * falloff * strength);
-      if (other.view.glass !== 'shattered' && falloff > 0.3) this.shatter(other);
+      if (falloff > 0.3) this.breakGlass(other, 'shattered');
     }
   }
 
@@ -366,7 +371,7 @@ export class VehicleDamage {
   }
 
   /** One side of a touch, if it is a vehicle: tells the game about crashes and scrapes, and does the damage. */
-  private feel(touch: Touch, self: Side, other: Side, push: 1 | -1, dt: number): void {
+  private feel(touch: Touch, self: Side, other: Side, push: 1 | -1): void {
     if (self.thing.kind !== 'vehicle') return;
     const { impact, scrape } = touch;
     if (!impact && scrape !== 'starts' && scrape !== 'ended') return;
@@ -385,8 +390,7 @@ export class VehicleDamage {
         ny: touch.ny * push,
         nz: touch.nz * push,
       });
-      point.set(x, y, z);
-      this.applyImpact(v, self.dv / dt);
+      this.crash(v, touch, self, push);
     }
     if (scrape === 'starts' || scrape === 'ended')
       this.bus.emit('vehicle:scrape', {
@@ -397,32 +401,36 @@ export class VehicleDamage {
       });
   }
 
-  /** Damage of a hit at `point`. */
-  private applyImpact(v: VehicleInstance, accel: number): void {
-    if (accel < DAMAGE.minAccel) return;
-    const excess = accel - DAMAGE.minAccel;
-    // A crash into several things at once: only a harder hit than its peak adds damage.
+  /** What a crash does to the vehicle that is hit at `self`. */
+  private crash(v: VehicleInstance, touch: Touch, self: Side, push: 1 | -1): void {
+    const blow = self.dv * 3.6;
+    // A crash into several things at once: only a harder blow than the hardest so far adds damage.
     const crash = this.crashes.get(v);
-    const previous = crash ? crash.peak - DAMAGE.minAccel : 0;
-    if (crash) {
-      crash.left = DAMAGE.crashWindow;
-      if (accel <= crash.peak) return;
-      crash.peak = accel;
-    } else this.crashes.set(v, { peak: accel, left: DAMAGE.crashWindow });
-    const amount =
-      Math.min(DAMAGE.maxCrash, DAMAGE.engineRate * excess) -
-      Math.min(DAMAGE.maxCrash, DAMAGE.engineRate * previous);
-    this.damage(v, v.def.durability * amount);
+    const before = crash?.peak ?? 0;
+    if (crash) crash.left = DAMAGE.crashWindow;
+    if (blow <= before) return;
+    if (crash) crash.peak = blow;
+    else this.crashes.set(v, { peak: blow, left: DAMAGE.crashWindow });
+    const amount = engineDamage(blow) - engineDamage(before);
+    if (amount > 0) this.damage(v, v.def.durability * amount);
     if (v.wrecked) return;
-    if (accel > DAMAGE.shatterAccel && v.view.glass !== 'shattered') this.shatter(v);
-    else if (accel > DAMAGE.crackAccel && v.view.glass === 'intact') v.view.setGlass('cracked');
-    this.dent(v, point, excess);
-    if (accel > DAMAGE.wheelAccel) this.tearWheel(v, point);
+    if (blow >= DAMAGE.crackFrom) this.breakGlass(v, blow >= DAMAGE.shatterFrom ? 'shattered' : 'cracked');
+    const { x, y, z, w } = v.sim.body.rotation();
+    quat.set(-x, -y, -z, w);
+    inward.set(touch.nx, touch.ny, touch.nz).multiplyScalar(push).applyQuaternion(quat);
+    const depth = DAMAGE.dentMax * share(blow, DAMAGE.dentFrom, DAMAGE.dentFull);
+    if (depth > 0 && touch.points > 0) this.dent(v, self.at, touch.points, inward, depth);
+    if (blow >= DAMAGE.wheelFrom) this.tearWheels(v, self.at, touch.points, blow);
   }
 
-  private shatter(v: VehicleInstance): void {
-    v.view.setGlass('shattered');
+  /** Cracks or shatters the windows, if they are not worse already. */
+  breakGlass(v: VehicleInstance, state: 'cracked' | 'shattered'): void {
+    const { glass } = v.view;
+    if (v.view.burnt || glass === 'shattered' || glass === state) return;
+    v.view.setGlass(state);
     const t = v.sim.body.translation();
+    this.bus.emit('vehicle:glass', { vehicle: v.id, state, x: t.x, y: t.y + v.def.height * 0.75, z: t.z });
+    if (state === 'cracked') return;
     for (let i = 0; i < 24; i++) {
       this.smoke.emit(
         t.x + this.rng.range(-0.8, 0.8),
@@ -436,81 +444,85 @@ export class VehicleDamage {
     }
   }
 
-  /** Pushes body vertices near the contact inwards (copy-on-write geometry, depth-capped). */
-  private dent(v: VehicleInstance, worldPoint: THREE.Vector3, excess: number): void {
-    const depth = Math.min(DAMAGE.dentMax, excess * DAMAGE.dentRate);
-    if (depth < 0.004) return;
+  /**
+   * Pushes the body in where it is touched (`count` points in its own axes) along `way`: the whole area
+   * between the points evenly, less and less around it. The first dent gives the vehicle its own copy
+   * of the mesh; nothing moves farther than `dentMax` in all.
+   */
+  private dent(v: VehicleInstance, at: Float32Array, count: number, way: THREE.Vector3, depth: number): void {
+    area.makeEmpty();
+    for (let i = 0; i < count; i++) area.expandByPoint(point.fromArray(at, i * 3));
     const geometry = v.view.ownGeometry();
     const position = geometry.getAttribute('position') as THREE.BufferAttribute;
     const array = position.array as Float32Array;
-    let dents = this.dents.get(v);
-    if (!dents) {
-      dents = { original: array.slice() };
-      this.dents.set(v, dents);
-    }
-    const root = v.view.root;
-    quat.copy(root.quaternion).invert();
-    point.copy(worldPoint).sub(root.position).applyQuaternion(quat);
-    // Push toward the vehicle's centre line at mid height.
-    inward.set(-point.x, v.def.height * 0.45 - point.y, -point.z * 0.6).normalize();
+    const original = v.view.model.geometry.getAttribute('position').array;
     const skin = geometry.getAttribute('skinIndex') as THREE.BufferAttribute;
     const rigid = rigidBones(v.view.model);
+    const { min, max } = area;
     const r = DAMAGE.dentRadius;
-    const original = dents.original;
+    const limit = DAMAGE.dentMax;
     for (let i = 0; i < position.count; i++) {
       if (rigid[skin.getX(i)] === 1) continue;
       const o = i * 3;
-      const dx = array[o] - point.x;
-      const dy = array[o + 1] - point.y;
-      const dz = array[o + 2] - point.z;
+      const x = original[o];
+      const y = original[o + 1];
+      const z = original[o + 2];
+      const dx = Math.max(min.x - x, 0, x - max.x);
+      const dy = Math.max(min.y - y, 0, y - max.y);
+      const dz = Math.max(min.z - z, 0, z - max.z);
       const d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > r * r) continue;
       const f = 1 - Math.sqrt(d2) / r;
       const push = depth * f * f;
-      for (let k = 0; k < 3; k++) {
-        const moved = array[o + k] + (k === 0 ? inward.x : k === 1 ? inward.y : inward.z) * push;
-        const base = original[o + k];
-        array[o + k] = Math.max(base - DAMAGE.dentMax, Math.min(base + DAMAGE.dentMax, moved));
+      let mx = array[o] + way.x * push - x;
+      let my = array[o + 1] + way.y * push - y;
+      let mz = array[o + 2] + way.z * push - z;
+      const moved = Math.sqrt(mx * mx + my * my + mz * mz);
+      if (moved > limit) {
+        mx *= limit / moved;
+        my *= limit / moved;
+        mz *= limit / moved;
       }
+      array[o] = x + mx;
+      array[o + 1] = y + my;
+      array[o + 2] = z + mz;
     }
     position.needsUpdate = true;
   }
 
-  /** A huge hit near a wheel tears it off: it becomes a loose physics wheel. */
-  private tearWheel(v: VehicleInstance, worldPoint: THREE.Vector3): void {
-    if (!(v.sim instanceof RaycastVehicle) || v.def.kind === 'bike') return;
-    const sim = v.sim;
-    const root = v.view.root;
-    quat.copy(root.quaternion).invert();
-    point.copy(worldPoint).sub(root.position).applyQuaternion(quat);
-    let best = -1;
-    let bestD = 0.9;
-    sim.wheels.forEach((w, i) => {
-      if (w.detached) return;
-      const d = Math.hypot(point.x - w.hx, point.z - w.hz);
-      if (d < bestD) {
-        bestD = d;
-        best = i;
+  /**
+   * Tears off the wheels next to where the vehicle is hit. A blow that is spread over the whole front
+   * reaches each wheel with its share of the points only. The cars of a story keep theirs: nobody could
+   * finish a drive against the clock on three.
+   */
+  private tearWheels(v: VehicleInstance, at: Float32Array, count: number, blow: number): void {
+    if (!(v.sim instanceof RaycastVehicle) || v.def.kind === 'bike' || v.owner === 'mission') return;
+    for (const wheel of v.sim.wheels) {
+      if (wheel.detached) continue;
+      let near = 0;
+      for (let i = 0; i < count; i++) {
+        const dx = Math.max(0, Math.abs(at[i * 3] - wheel.hx) - v.def.wheelWidth / 2);
+        const dz = Math.max(0, Math.abs(at[i * 3 + 2] - wheel.hz) - v.def.wheelRadius);
+        if (Math.hypot(dx, dz) <= DAMAGE.wheelReach) near++;
       }
-    });
-    const wheel = best >= 0 ? sim.wheels[best] : undefined;
-    if (!wheel) return;
+      if (near > 0 && (blow * near) / count >= DAMAGE.wheelFrom) this.tearOff(v, v.sim, wheel);
+    }
+  }
+
+  /** The wheel becomes a loose thing of its own. */
+  private tearOff(v: VehicleInstance, sim: RaycastVehicle, wheel: WheelState): void {
     wheel.detached = true;
+    const turn = sim.body.rotation();
     vec
       .set(wheel.hx, wheel.hy - wheel.suspensionLength, wheel.hz)
-      .applyQuaternion(root.quaternion)
-      .add(root.position);
+      .applyQuaternion(quat.set(turn.x, turn.y, turn.z, turn.w))
+      .add(sim.body.translation());
     const { rapier, world } = this.physics;
     const lv = sim.body.linvel();
     const body = world.createRigidBody(
       rapier.RigidBodyDesc.dynamic()
         .setTranslation(vec.x, vec.y, vec.z)
-        .setRotation({
-          x: root.quaternion.x,
-          y: root.quaternion.y,
-          z: root.quaternion.z,
-          w: root.quaternion.w,
-        })
+        .setRotation(turn)
         .setLinvel(lv.x + this.rng.range(-2, 2), lv.y + 3, lv.z + this.rng.range(-2, 2))
         .setAngvel({ x: this.rng.range(-8, 8), y: 0, z: 0 }),
     );

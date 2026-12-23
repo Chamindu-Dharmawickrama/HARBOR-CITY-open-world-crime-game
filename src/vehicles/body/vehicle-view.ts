@@ -135,7 +135,10 @@ export class VehicleView {
     this.applyGlass();
   }
 
-  /** Wheels follow the simulation: spin, steering, suspension travel; detached wheels vanish. */
+  /**
+   * Wheels follow the simulation: spin, steering, suspension travel. A detached wheel vanishes; the hub with
+   * its brake disc stays.
+   */
   updateWheels(wheels: readonly WheelState[]): void {
     const model = this.model;
     for (let i = 0; i < wheels.length; i++) {
@@ -145,13 +148,8 @@ export class VehicleView {
       const spin = this.bones[spinIndex];
       const hubIndex = model.hubBones[i] ?? -1;
       const carrier = hubIndex >= 0 ? this.bones[hubIndex] : spin;
-      if (w.detached) {
-        carrier.scale.setScalar(0.0001);
-        continue;
-      }
-      carrier.scale.setScalar(1);
       // A flat tyre: the wheel sits a little smaller on its rim.
-      spin.scale.setScalar(w.flat ? 0.86 : 1);
+      spin.scale.setScalar(w.detached ? 0.0001 : w.flat ? 0.86 : 1);
       const forkBone = model.forkBone;
       if (forkBone >= 0 && i === 0) {
         // Bike: the fork steers; the wheel just spins (and travels) inside it.

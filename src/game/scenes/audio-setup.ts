@@ -438,6 +438,7 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
     if (intensity > 0.5) near('concrete', e.x, e.y, e.z, 0.5, 50, 80);
   });
   bus.on('vehicle:windowSmashed', (e) => near('glass', e.x, e.y, e.z, 0.9, 70, 80));
+  bus.on('vehicle:glass', (e) => near('glass', e.x, e.y, e.z, e.state === 'shattered' ? 0.8 : 0.35, 60, 80));
   bus.on('vehicle:exploded', (e) => shot('explosion', e.x, e.y, e.z, 1.4, 95, AUDIO_TUNING.explosionRange));
   bus.on('vehicle:tyreBurst', (e) => {
     const p = vehiclePosition(e.vehicle);
