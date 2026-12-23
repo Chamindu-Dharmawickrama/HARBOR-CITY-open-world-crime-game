@@ -74,6 +74,8 @@ export interface CombatTarget {
   readonly height: number;
   /** Where they stand in the simulation (the picture, `view`, is a moment behind). */
   readonly feet: { readonly x: number; readonly y: number; readonly z: number };
+  /** How they move by themselves (m/s). */
+  readonly velocity: { readonly x: number; readonly z: number };
   readonly alive: boolean;
   /** False while it cannot be hit at all (hidden, being placed). */
   readonly hittable: boolean;

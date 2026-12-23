@@ -343,7 +343,7 @@ section 4.
 |---|---|---|---|---|---|
 | **REG-F01** | A patrol car stops, the crew gets out and in again | The same two people all the time; none removed in view | Exchanged | City, Browser | P5-07, P2-10 |
 | **REG-F02** | Officers and gang in one street without the player; a car drives at them | They fight each other; they step aside | They ignore each other and the car | Rig | P5-06 |
-| **REG-F03** | A traffic car hits an officer beside the player's car; the player pushes a car into a person | No heat in the first case, heat in the second | Heat in the first case | Rig | P5-05 |
+| **REG-F03** | A traffic car hits an officer beside the player's car; the player pushes a car into a person | No heat in the first case, heat in the second | Heat in the first case | Rig: the cause (P1-04); heat still open | P5-05 |
 | **REG-F04** | Shots at helicopter and camera | Both are hit and can fail | No collider | Rig | P4-07 |
 | **REG-F05** | Shots at tyre, glass, wood, sheet metal and concrete | The tyre goes flat; thin materials let part of the energy through; concrete none | Everything stops the bullet | Rig | P3-03, P5-09 |
 

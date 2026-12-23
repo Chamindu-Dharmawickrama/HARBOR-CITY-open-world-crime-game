@@ -36,9 +36,9 @@ finding is fixed; its text below still describes the state at the audit.
 | K-02 | A litter bin stops a car dead | **Critical** | test, play | P1-07 |
 | K-03 | People on foot stop, push and wreck cars | **Critical** | test, play | P1-03, done; P2-03 |
 | K-04 | People get up under the road or inside a car | High | test, play | P1-05 |
-| K-05 | Two different systems decide what happens when a car hits a person | High | code | P1-04 |
-| K-06 | One of them has its approach test reversed | Medium | test | P1-04 |
-| K-07 | Hitting a person does nothing to the vehicle | Medium | test | P1-04 |
+| K-05 | Two different systems decide what happens when a car hits a person | High | code | P1-04, done |
+| K-06 | One of them has its approach test reversed | Medium | test | P1-04, done |
+| K-07 | Hitting a person does nothing to the vehicle | Medium | test | P1-04, done |
 | K-08 | Every flat roof collides 1.1 m above the drawn roof | High | test, play | P1-11 |
 | K-09 | Pitched and sawtooth roofs have no collider | Low | test | P4-07 |
 | K-10 | One walks and drives through dock cranes and roof equipment | Medium | play | P1-11 |
@@ -75,7 +75,7 @@ finding is fixed; its text below still describes the state at the audit.
 | N-10 | The three islands have separate sidewalk networks | Low | test | P4-07 |
 | F-01 | Police crews are swapped when they get out | Medium | code | P5-07, P2-10 |
 | F-02 | Fighters and officers only know the player and do not dodge cars | Medium | code | P5-06 |
-| F-03 | The player is blamed for any vehicle hit within 8 m | Medium | code | P5-05 |
+| F-03 | The player is blamed for any vehicle hit within 8 m | Medium | code | P1-04, done; P5-05 |
 | F-04 | Police helicopter and cameras cannot be hit | Low | code | P4-07 |
 | F-05 | Bullets never go through anything, and only spikes burst tyres | Low | code | P3-03, P5-09 |
 | W-01 | Blasts and bullets move only vehicles and people | High | code | P4-02 |

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { given, knownBug } from '../../core/testing/known-bug';
+import { given } from '../../core/testing/known-bug';
 import { loadRapier, type Rapier } from '../../physics/rapier';
 import { DRIVE } from '../../vehicles/player/player-vehicle-controller';
 import { CollisionRig, vehicleModel, type Solid } from './collision-rig';
@@ -93,8 +93,7 @@ describe('REG-K05: one rule for everybody who is hit by a car', () => {
   ];
 
   for (const speed of [3, 5, 10]) {
-    const test = speed === 3 ? it : knownBug;
-    test(`the same damage and the same kind of fall at ${speed} m/s`, () => {
+    it(`the same damage and the same kind of fall at ${speed} m/s`, () => {
       const results = kinds.map(({ name, into }) => {
         const { struck } = crash(rapier, { speed, into, seconds: 0.8 });
         given(struck !== null, `someone stands in the way (${name})`);
@@ -110,7 +109,29 @@ describe('REG-K05: one rule for everybody who is hit by a car', () => {
       expect(crash(rapier, { speed: 20, into }).struck, name).toMatchObject({ healthLost: 100, fell: true });
   });
 
-  knownBug('each hit is one event that names the person, the vehicle and the speed', () => {
+  it('nobody slips through a car at 200 km/h', () => {
+    for (const { name, into } of kinds)
+      for (const offset of [0, 0.7])
+        expect(crash(rapier, { model: 'vireo', speed: 200 * KMH, into, offset }).struck, name).toMatchObject({
+          healthLost: 100,
+          fell: true,
+        });
+  });
+
+  it('the blame goes to the car that pushed the other one', () => {
+    const rig = new CollisionRig(rapier);
+    const { length } = vehicleModel('meridian');
+    const pushed = rig.park('meridian', { x: 0, z: 0 });
+    const npc = rig.person({ x: 0, z: noseOf('meridian') + 1.2 });
+    rig.run(1);
+    const first = rig.roll('meridian', { x: 0, z: -length - 6 }, 60 * KMH);
+    rig.run(1.5);
+    given(npc.knockdowns > 0, 'the pushed car throws the person');
+    const [hit] = rig.eventsOf('person:struck');
+    expect(hit.data).toMatchObject({ person: npc.entity, vehicle: pushed.id, cause: first.id });
+  });
+
+  it('each hit is one event that names the person, the vehicle and the speed', () => {
     for (const { name, into } of kinds) {
       const r = crash(rapier, { speed: 10, into, seconds: 0.8 });
       given(r.struck?.fell === true, `the car hits the ${name}`);
@@ -121,7 +142,29 @@ describe('REG-K05: one rule for everybody who is hit by a car', () => {
 });
 
 describe('REG-K06: a car that moves away hurts nobody', () => {
-  knownBug('someone right behind a car that sets off at 3 m/s', () => {
+  it('a player who sprints into a parked car', () => {
+    const rig = new CollisionRig(rapier, { player: { x: -8, z: 0, yaw: Math.PI / 2 } });
+    rig.park('meridian', { x: 0, z: 0 });
+    rig.run(1);
+    rig.engine.virtualInput.keyDown('KeyW');
+    rig.engine.virtualInput.keyDown('ShiftLeft');
+    rig.run(3);
+    const { player } = rig;
+    given(player !== null && player.motor.position.x > -2, 'the player reaches the car');
+    expect(player.vitals.health).toBe(100);
+    expect(rig.eventsOf('person:struck')).toHaveLength(0);
+  });
+
+  it('a car that drives past somebody at arm’s length', () => {
+    const offset = vehicleModel('meridian').width / 2 + 0.4;
+    for (const crowd of [true, false]) {
+      const r = crash(rapier, { speed: 50 * KMH, into: { kind: 'person', crowd }, offset, seconds: 0.5 });
+      expect(r.struck).toMatchObject({ healthLost: 0, fell: false });
+      expect(r.eventsOf('person:struck')).toHaveLength(0);
+    }
+  });
+
+  it('someone right behind a car that sets off at 3 m/s', () => {
     const { length } = vehicleModel('meridian');
     const rear = length - noseOf('meridian');
     const rig = new CollisionRig(rapier);
@@ -145,7 +188,7 @@ describe('REG-K07: the vehicle feels a person', () => {
   };
 
   for (const crowd of [true, false]) {
-    knownBug(`a sedan at 50 km/h loses 0.7 m/s on ${crowd ? 'a pedestrian' : 'an officer'}`, () => {
+    it(`a sedan at 50 km/h loses 0.7 m/s on ${crowd ? 'a pedestrian' : 'an officer'}`, () => {
       const { hit, speed } = lost('meridian', { kind: 'person', crowd });
       given(hit.struck?.fell === true, 'the person is hit');
       expect(speed).toBeGreaterThan(0.56);
@@ -154,7 +197,7 @@ describe('REG-K07: the vehicle feels a person', () => {
     });
   }
 
-  knownBug('a motorbike at 50 km/h is hit hard enough to throw its rider', () => {
+  it('a motorbike at 50 km/h is hit hard enough to throw its rider', () => {
     const { hit } = lost('sprint', { kind: 'person' });
     given(hit.struck?.fell === true, 'the person is hit');
     const dv = Math.max(0, ...hit.eventsOf('vehicle:impact').map((e) => e.data.dv));

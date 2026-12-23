@@ -9,7 +9,6 @@ import { PlayerCombat } from '../../combat/player/player-combat';
 import { NpcTarget, PlayerTarget } from '../../combat/target-adapters';
 import { emptyHit, type CombatTarget, type HitOutcome } from '../../combat/targets';
 import { PeopleAndVehicles } from '../../combat/people-and-vehicles';
-import { VehicleImpacts } from '../../combat/vehicle-impacts';
 import type { WeaponDef } from '../../combat/weapons/weapon-def';
 import { PLAYER_APPEARANCE } from '../../characters/rig/appearance';
 import { BONE_INDEX } from '../../characters/rig/skeleton-def';
@@ -80,7 +79,7 @@ export interface CombatCore {
   readonly targetOf: (npc: NpcCharacter) => NpcTarget | undefined;
   /** Adds the player as a target. */
   addPlayer(target: PlayerTarget): void;
-  /** People struck by vehicles so far (pedestrians of the crowd are counted by the crowd). */
+  /** People struck by vehicles so far. */
   strikes(): number;
 }
 
@@ -128,15 +127,12 @@ export function setupCombatCore(engine: Engine, vw: VehicleWorld, water: WaterQu
     const npc = (t as NpcTarget).npc;
     return npc !== undefined && !npc.driven && !npc.seat;
   };
-  const impacts = new VehicleImpacts(vw.manager, world.targets, world.gunfire, onOwnFeet);
-  const people = new PeopleAndVehicles(vw.manager, world.targets, onOwnFeet);
+  const { targets, gunfire } = world;
+  const people = new PeopleAndVehicles(physics, bus, vw.manager, targets, gunfire, onOwnFeet);
   scheduler.addFixed({
-    name: 'vehicleImpacts',
-    phase: 'postPhysics',
-    fixedUpdate: (ctx) => {
-      impacts.fixedUpdate(ctx.dt);
-      people.fixedUpdate(ctx.dt);
-    },
+    name: 'peopleAndVehicles',
+    phase: 'prePhysics',
+    fixedUpdate: (ctx) => people.fixedUpdate(ctx.dt),
   });
   scheduler.addRender(world.createRenderSystem(gfx.camera));
   return {
@@ -146,7 +142,7 @@ export function setupCombatCore(engine: Engine, vw: VehicleWorld, water: WaterQu
       playerTarget = target;
       world.targets.add(target);
     },
-    strikes: () => impacts.strikes,
+    strikes: () => people.strikes,
   };
 }
 

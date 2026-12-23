@@ -104,7 +104,22 @@ export interface GameEvents {
   /** A combat AI character gave up (hands raised) or fled the fight. */
   'enemy:surrendered': { enemy: number; x: number; z: number };
   'enemy:retreating': { enemy: number; x: number; z: number };
-  'ped:hitByVehicle': { vehicle: number; speed: number; killed: boolean };
+  /**
+   * Somebody on foot was hit by a vehicle: anybody, the player too, once per blow. `cause` is the vehicle that
+   * started it: the one that pushed this one, else the same. `speed` (m/s) is how fast it came at them.
+   */
+  'person:struck': {
+    person: number;
+    vehicle: number;
+    cause: number;
+    result: 'nudged' | 'stumbles' | 'thrown';
+    speed: number;
+    damage: number;
+    killed: boolean;
+    x: number;
+    y: number;
+    z: number;
+  };
   'ped:panicked': { count: number; x: number; z: number };
   /** The player broke the law (`crime` is a crime id from content/crimes.ts), witnessed or not. */
   'crime:committed': { crime: string; x: number; z: number };

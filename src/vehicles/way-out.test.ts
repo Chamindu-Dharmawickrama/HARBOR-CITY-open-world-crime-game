@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_VEHICLES } from '../content/vehicles';
 import type { VehicleDef } from './vehicle-def';
-import { createWayOut, wayOutOf } from './way-out';
+import { createWayOut, wayOutOf, willHit } from './way-out';
 
 const sedan = ALL_VEHICLES.find((v) => v.id === 'meridian') as VehicleDef;
 const half = sedan.width / 2;
@@ -62,5 +62,32 @@ describe('the way out of a vehicle', () => {
     expect(Math.abs(out.nx)).toBeCloseTo(1, 3);
     expect(test(-sedan.height - R - 0.02, 0, 0.3, q, at)).toBe(false);
     expect(test(R + 0.02, 0, 0.3, q, at)).toBe(false);
+  });
+});
+
+describe('running into somebody within a step', () => {
+  const DT = 1 / 60;
+  const drive = (vx: number, vz: number, x: number, z: number, y = 0): boolean =>
+    willHit(sedan, origin, upright, { x: vx, y: 0, z: vz }, x, y, z, 1.8, R, DT, out);
+
+  it('with the nose, with the tail in reverse, with the side in a slide', () => {
+    expect(drive(0, 30, 0.3, front + R + 0.4)).toBe(true);
+    expect([out.nx, out.nz]).toEqual([0, 1]);
+    expect(out.z).toBeCloseTo(front + 0.4, 3);
+    expect(drive(0, -10, 0, rear - R - 0.1)).toBe(true);
+    expect(out.nz).toBeCloseTo(-1, 5);
+    expect(drive(-10, 5, -half - R - 0.1, 0.5)).toBe(true);
+    expect(out.nx).toBeCloseTo(-1, 5);
+  });
+
+  it('not when they stand farther away, beside its path, or behind it', () => {
+    expect(drive(0, 30, 0, front + R + 0.6)).toBe(false);
+    expect(drive(0, 30, half + R + 0.02, 0)).toBe(false);
+    expect(drive(0, 30, half + R + 0.02, front + 0.4)).toBe(false);
+    expect(drive(0, 30, 0, rear - R - 0.05)).toBe(false);
+  });
+
+  it('not when they stand on its roof', () => {
+    expect(drive(0, 30, 0, -0.4, sedan.height + 0.05)).toBe(false);
   });
 });

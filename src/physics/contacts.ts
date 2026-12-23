@@ -139,6 +139,19 @@ export class Touch {
   slidTo = -1;
 }
 
+/** A blow the solver knows nothing of (`Contacts.strike`). */
+interface Blow {
+  a: Role;
+  b: Role;
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  nz: number;
+  speed: number;
+  force: number;
+}
+
 const NO_TURN: Rotation = { x: 0, y: 0, z: 0, w: 1 };
 const force: Vector = { x: 0, y: 0, z: 0 };
 const point: Vector = { x: 0, y: 0, z: 0 };
@@ -201,6 +214,7 @@ export class Contacts {
   private readonly spare: Touch[] = [];
   private readonly roles = new Map<number, Role>();
   private readonly movers: Mover[] = [];
+  private readonly blows: Blow[] = [];
   private readonly meeting = new Meeting();
   private step = 0;
 
@@ -248,6 +262,37 @@ export class Contacts {
     return thing.mover && this.step <= thing.moverUntil ? thing.mover : thing;
   }
 
+  /**
+   * `a` hits `b` in the coming step, but the solver keeps the two apart (a vehicle and somebody on foot): the
+   * caller has moved them itself. For everybody else it is a touch like any other.
+   */
+  strike(
+    a: RigidBody,
+    b: RigidBody,
+    at: {
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+      readonly nx: number;
+      readonly nz: number;
+    },
+    speed: number,
+    force: number,
+  ): void {
+    const { x, y, z, nx, nz } = at;
+    this.blows.push({
+      a: this.roleOf(a.collider(0)),
+      b: this.roleOf(b.collider(0)),
+      x,
+      y,
+      z,
+      nx,
+      nz,
+      speed,
+      force,
+    });
+  }
+
   /** Right before the step: how fast is everything? */
   beforeStep(): void {
     for (const m of this.movers) {
@@ -266,6 +311,8 @@ export class Contacts {
       t.impact = false;
     }
     events.drainContactForceEvents(this.onForce);
+    for (const blow of this.blows) this.take(blow);
+    this.blows.length = 0;
     for (let i = this.open.length - 1; i >= 0; i--) {
       const t = this.open[i];
       if (t.now) this.weigh(t);
@@ -274,6 +321,47 @@ export class Contacts {
         this.open.splice(i, 1);
         this.spare.push(t);
       }
+    }
+  }
+
+  /** Notes a blow as a touch of this step. */
+  private take(blow: Blow): void {
+    const { a, b, speed, force: strength } = blow;
+    const t = this.touchOf(a.thing, b.thing);
+    const sign = t.a.thing === a.thing ? 1 : -1;
+    t.now = true;
+    t.touched = t.readAt = this.step;
+    t.x = blow.x;
+    t.y = blow.y;
+    t.z = blow.z;
+    t.nx = blow.nx * sign;
+    t.ny = 0;
+    t.nz = blow.nz * sign;
+    t.fx = t.nx * strength;
+    t.fy = 0;
+    t.fz = t.nz * strength;
+    t.speed = speed;
+    t.slide = 0;
+    t.points = 1;
+    for (const role of [a, b]) {
+      const side = role.thing === t.a.thing ? t.a : t.b;
+      side.part = role.part;
+      side.mover = role.mover;
+      side.toward = role === a ? speed : 0;
+      const { middle } = side;
+      middle.x = blow.x;
+      middle.y = blow.y;
+      middle.z = blow.z;
+      if (role.mover) {
+        role.mover.body.translation(position);
+        role.mover.body.rotation(rotation);
+        middle.x -= position.x;
+        middle.y -= position.y;
+        middle.z -= position.z;
+        rotation.w = -rotation.w;
+        rotate(middle, rotation);
+      }
+      store(middle, side.at, 0);
     }
   }
 

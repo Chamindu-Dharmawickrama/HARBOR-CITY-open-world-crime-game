@@ -108,6 +108,83 @@ export function wayOutOf(
   return true;
 }
 
+const relative: Vector = { x: 0, y: 0, z: 0 };
+
+/**
+ * Will a vehicle with this velocity run into someone who stands outside it within `dt`? Then `out` gets the
+ * side they are hit from, as the way out of the vehicle (`depth` 0), and the place on them.
+ */
+export function willHit(
+  def: VehicleDef,
+  at: Vector,
+  q: Rotation,
+  velocity: Vector,
+  x: number,
+  y: number,
+  z: number,
+  height: number,
+  radius: number,
+  dt: number,
+  out: WayOut,
+): boolean {
+  // Seen from the vehicle, they come toward it.
+  relative.x = -velocity.x * dt;
+  relative.y = -velocity.y * dt;
+  relative.z = -velocity.z * dt;
+  turn(q, -1, relative);
+  let first = 1;
+  let found = false;
+  for (const share of HEIGHTS) {
+    local.x = x - at.x;
+    local.y = y + share * height - at.y;
+    local.z = z - at.z;
+    turn(q, -1, local);
+    for (const b of boxes(def)) {
+      const t = entry(b, radius);
+      if (t > first || !level(q, face.x, 0, face.z)) continue;
+      first = t;
+      found = true;
+      out.depth = 0;
+      out.nx = normal.x;
+      out.nz = normal.z;
+      out.x = x - normal.x * radius;
+      out.y = y + share * height;
+      out.z = z - normal.z * radius;
+    }
+  }
+  return found;
+}
+
+/** The side of the box a ball enters it by, in the axes of the vehicle. */
+const face = { x: 0, z: 0 };
+
+/** When a ball that starts at `local` and moves by `relative` gets into a box (0..1); else Infinity. */
+function entry(b: Box, radius: number): number {
+  let from = -Infinity;
+  let to = Infinity;
+  let axis = 1;
+  for (let i = 0; i < 3; i++) {
+    const p = i === 0 ? local.x : i === 1 ? local.y - b.cy : local.z - b.cz;
+    const d = i === 0 ? relative.x : i === 1 ? relative.y : relative.z;
+    const h = (i === 0 ? b.hx : i === 1 ? b.hy : b.hz) + radius;
+    if (Math.abs(d) < 1e-9) {
+      if (Math.abs(p) >= h) return Infinity;
+      continue;
+    }
+    const t0 = ((d > 0 ? -h : h) - p) / d;
+    if (t0 > from) {
+      from = t0;
+      axis = i;
+    }
+    to = Math.min(to, ((d > 0 ? h : -h) - p) / d);
+  }
+  // Already inside, or past it; from above or below nobody is run over.
+  if (from < 0 || from > 1 || from >= to || axis === 1) return Infinity;
+  face.x = axis === 0 ? -Math.sign(relative.x) : 0;
+  face.z = axis === 2 ? -Math.sign(relative.z) : 0;
+  return from;
+}
+
 /** How deep a ball at `local` is in a box, along `normal` (world, horizontal). */
 function depthIn(b: Box, q: Rotation, radius: number): number {
   const ly = local.y - b.cy;

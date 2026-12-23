@@ -10,9 +10,11 @@ import type { CombatHit, CombatTarget, Faction, HitOutcome } from './targets';
 
 /** Velocity a body falls with after a hit: along the shot, plus a little lift. */
 function knockVelocity(hit: CombatHit, scale: number, out: { x: number; y: number; z: number }): void {
-  const push = hit.push * scale;
+  // A vehicle says exactly how fast they fly (`PeopleAndVehicles`).
+  const push = hit.push * (hit.kind === 'vehicle' ? 1 : scale);
   out.x = hit.dx * push;
-  out.y = Math.max(0.4, hit.dy * push + (hit.kind === 'blast' || hit.kind === 'vehicle' ? push * 0.6 : 0.6));
+  out.y = hit.dy * push;
+  if (hit.kind !== 'vehicle') out.y = Math.max(0.4, out.y + (hit.kind === 'blast' ? push * 0.6 : 0.6));
   out.z = hit.dz * push;
 }
 
@@ -65,6 +67,9 @@ export class NpcTarget implements CombatTarget {
   }
   get feet(): Readonly<{ x: number; y: number; z: number }> {
     return this.npc.motor.position;
+  }
+  get velocity(): Readonly<{ x: number; z: number }> {
+    return this.npc.motor.velocity;
   }
   get alive(): boolean {
     return this.npc.alive;
@@ -130,8 +135,9 @@ export class NpcTarget implements CombatTarget {
       const strength = clamp(dealt / 30, 0.35, 1);
       if (hit.kind === 'bullet' || hit.kind === 'melee') npc.react(hitBone(hit), hit.dx, hit.dz, strength);
       else npc.animator.flinch(strength);
-      // Heavy blows rock fighters on their own feet back a step.
-      if (dealt >= 25 && hit.kind !== 'fire') npc.stagger(hit.dx, hit.dz, 0.25 + Math.min(0.3, dealt / 200));
+      // Heavy blows and slow cars rock people on their own feet back a step.
+      if ((dealt >= 25 && hit.kind !== 'fire') || hit.kind === 'vehicle')
+        npc.stagger(hit.dx, hit.dz, 0.25 + Math.min(0.3, dealt / 200));
     }
     this.onHit?.(hit, out);
   }
@@ -165,6 +171,9 @@ export class PlayerTarget implements CombatTarget {
   }
   get feet(): Readonly<{ x: number; y: number; z: number }> {
     return this.player.motor.position;
+  }
+  get velocity(): Readonly<{ x: number; z: number }> {
+    return this.player.motor.velocity;
   }
   get alive(): boolean {
     return this.player.alive;
@@ -222,6 +231,7 @@ export class PlayerTarget implements CombatTarget {
       if (player.ragdoll && hit.hitbox >= 0)
         player.ragdoll.pushPart(hitboxBone(hit.hitbox), hit.dx * hit.push, 0, hit.dz * hit.push);
     } else if (hit.knockdown) out.knockedDown = player.knockdown(vel.x, vel.y, vel.z);
+    else if (hit.kind === 'vehicle') player.stagger(hit.dx, hit.dz, 1);
     else if (out.dealt >= 30 && (hit.kind === 'bullet' || hit.kind === 'melee'))
       player.stagger(hit.dx, hit.dz, Math.min(1, out.dealt / 50));
   }

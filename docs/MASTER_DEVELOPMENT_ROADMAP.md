@@ -127,12 +127,19 @@ frame time (14).
   P1-05).
 
 **P1-04 · One system for vehicles against people** · K-05, K-06, K-07 · Complexity Medium · Priority High · after P1-02,
-P1-03
+P1-03 · **done**
 
 - New module in `src/combat` that replaces `VehicleImpacts` and the hit part of `Crowd`. One damage curve, three results:
   nudged, stumbling, thrown. The car receives the counter-impulse of 75 kg.
 - One event with person, vehicle, cause, speed and place. Sound, statistics, police and witnesses use it.
 - *Done when* civilians, officers, fighters and the player get the same result at the same speed.
+- *Result:* `PeopleAndVehicles` looks one step ahead, right before the physics step, so nobody slips through a car at
+  200 km/h. What counts is how fast the vehicle comes at the person: from 1.2 m/s they are nudged, from 2.5 m/s they
+  stumble, from 4 m/s they are thrown; damage is 0.7 × speed². Running into a parked car, or a car that drives past or
+  away, hurts nobody. The vehicle gets the counter-impulse: a sedan at 50 km/h loses 0.6 m/s, a motorbike throws
+  its rider. The blow goes through the contact list, so `vehicle:impact` comes with it, once. `person:struck` names the
+  person, the vehicle and the vehicle that caused it. The police go by that cause and no longer by distance (F-03), and
+  civilians killed by a car now drop money like all others. Cost with 60 vehicles and 60 people: 0.02 to 0.04 ms.
 
 **P1-05 · Getting up on real ground** · K-04 · Complexity Medium · Priority High · after P1-01
 

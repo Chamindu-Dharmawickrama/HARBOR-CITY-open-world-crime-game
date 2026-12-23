@@ -418,11 +418,16 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
   bus.on('vehicle:impact', (e) => {
     const v = vehicleById(vehicles, e.vehicle);
     if (!v) return;
-    if (e.dv < CRASH_SOUND.from) return;
+    const body = e.other === 'person';
+    if (!body && e.dv < CRASH_SOUND.from) return;
     const intensity = Math.min(1, (e.dv - CRASH_SOUND.from) / CRASH_SOUND.range);
     const last = lastCrash.get(v.id) ?? -1;
     if (clock.time - last < 0.25) return;
     lastCrash.set(v.id, clock.time);
+    if (body) {
+      near('punch:heavy', e.x, e.y, e.z, Math.min(1.2, 0.3 + e.speed / 15), 60, 60, 0.8);
+      return;
+    }
     const size =
       intensity < 0.25
         ? 'metal:small'
@@ -463,10 +468,6 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
     if (!v || v.def.kind === 'boat') return;
     near(v.def.kind === 'bike' ? 'metal:small' : 'metal:medium', e.x, e.y + 0.4, e.z, 0.5, 60, 60);
     near('landing', e.x, e.y, e.z, 0.9, 55, 50);
-  });
-  bus.on('ped:hitByVehicle', (e) => {
-    const p = vehiclePosition(e.vehicle);
-    if (p) near('punch:heavy', p.x, p.y + 0.8, p.z, Math.min(1.2, 0.4 + e.speed / 15), 60, 60, 0.8);
   });
 
   // ---- player, world, interface ----------------------------------------------------------------------

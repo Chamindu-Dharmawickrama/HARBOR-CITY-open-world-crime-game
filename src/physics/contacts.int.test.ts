@@ -229,4 +229,22 @@ describe('contacts', () => {
     table.run(CONTACTS.forget + 0.1);
     expect(table.physics.contacts.touches).toHaveLength(0);
   });
+
+  it('takes a blow that somebody else worked out for a crash like any other', () => {
+    const table = new Table();
+    const car = table.box({ at: [0, 0, 0], v: [0, 0, 10], id: 1 });
+    // Too far away to be touched by itself.
+    const other = table.box({ at: [0, 0, 30], id: 2 });
+    const { contacts } = table.physics;
+    contacts.strike(car, other, { x: 0.5, y: 0.2, z: 2, nx: 0, nz: 1 }, 10, 6000);
+    table.run(0.5);
+    expect(table.impacts).toHaveLength(1);
+    const [hit] = table.impacts;
+    expect(hit).toMatchObject({ x: 0.5, y: 0.2, z: 2, speed: 10 });
+    const mine = hit.a === 1;
+    expect(mine ? hit.nz : -hit.nz).toBe(1);
+    expect(mine ? hit.dvA : hit.dvB).toBeCloseTo(0.1, 5);
+    const [striker, struck] = [car, other].map((o) => contacts.thingOf(o.collider(0).handle) as Thing);
+    expect(contacts.causeOf(struck)).toBe(striker);
+  });
 });

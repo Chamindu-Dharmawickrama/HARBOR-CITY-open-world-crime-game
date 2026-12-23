@@ -155,7 +155,8 @@ const GROUND = interactionGroups(0xffff, Group.WORLD);
 const MAX_SIDE = 0.9;
 const PATHS_PER_TICK = 3;
 const PANIC_RADIUS = 55;
-const KNOCK_SPEED = 3.5;
+/** Vehicles faster than this (m/s) are jumped away from. */
+const DODGE_SPEED = 6;
 /** Walking accelerations (m/s²): setting off, slowing for someone ahead, braking to a stop. */
 const ACCEL = 1.6;
 const DECEL = 3.2;
@@ -272,6 +273,7 @@ export class Crowd {
     );
     deps.bus.on('combat:explosion', ({ x, z }) => this.panic(x, z, PANIC_RADIUS * 1.4));
     deps.bus.on('vehicle:exploded', ({ x, z }) => this.panic(x, z, PANIC_RADIUS));
+    deps.bus.on('person:struck', (e) => this.struck(e));
   }
 
   get count(): number {
@@ -356,7 +358,7 @@ export class Crowd {
       const p = this.peds[i];
       this.updatePed(p, dt, player);
     }
-    this.vehicleHits();
+    this.dodgeVehicles();
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
       this.spawnTimer = 0.25;
@@ -1062,11 +1064,11 @@ export class Crowd {
 
   // ---- vehicles ---------------------------------------------------------------------------------
 
-  /** Vehicles hitting pedestrians (ragdoll, or a shove at low speed) and people dodging speeders. */
-  private vehicleHits(): void {
+  /** People jump out of the way of speeders they see coming. Who is hit is decided in combat (`PeopleAndVehicles`). */
+  private dodgeVehicles(): void {
     for (const v of this.deps.vehicles.vehicles) {
       const speed = v.sim.speed;
-      if (speed < 1.2) continue;
+      if (speed <= DODGE_SPEED) continue;
       const t = v.sim.body.translation();
       const reach = v.def.length / 2 + 2.5 + speed * 0.9;
       this.hash.queryRadius(t.x, t.z, reach, this.found);
@@ -1078,78 +1080,52 @@ export class Crowd {
       const lx = 1 - 2 * (q.y * q.y + q.z * q.z);
       const lz = 2 * (q.x * q.z - q.w * q.y);
       const front = v.def.length - v.def.rearOverhang - v.def.wheelbase / 2;
-      const rear = v.def.rearOverhang + v.def.wheelbase / 2;
       const half = v.def.width / 2;
-      const lv = v.sim.body.linvel();
       for (const slot of this.found) {
         const p = this.bySlot[slot];
-        if (!p || p.npc.knockedDown || !p.npc.driven) continue;
+        if (!p || p.npc.knockedDown || !p.npc.driven || p.state === 'evade') continue;
         const rx = p.pos.x - t.x;
         const rz = p.pos.z - t.z;
         const along = rx * fx + rz * fz;
         const across = rx * lx + rz * lz;
-        const dy = p.pos.y - t.y;
-        if (
-          along < front + 0.35 &&
-          along > -rear - 0.35 &&
-          Math.abs(across) < half + 0.32 &&
-          dy > -1 &&
-          dy < v.def.height
-        ) {
-          this.struck(p, v, lv.x, lv.y, lv.z, speed, across);
-          continue;
-        }
-        // Speeding toward them — and they can see it coming: jump aside.
         const sees = -(rx * Math.sin(p.yaw) + rz * Math.cos(p.yaw)) > -0.3 * Math.hypot(rx, rz);
-        if (speed > 6 && along > front && p.state !== 'evade' && sees) {
-          const tta = (along - front) / speed;
-          if (tta < 1.1 && Math.abs(across) < half + 0.9) {
-            const away = across >= 0 ? 1 : -1;
-            p.evadeDir.x = lx * away;
-            p.evadeDir.z = lz * away;
-            p.state = 'evade';
-            p.timer = 0.65;
-            p.path.length = 0;
-            this.stats.dodges++;
-          }
+        if (along <= front || !sees) continue;
+        if ((along - front) / speed < 1.1 && Math.abs(across) < half + 0.9) {
+          this.jumpAside(p, lx, lz, across, 0.65);
+          this.stats.dodges++;
         }
       }
     }
   }
 
-  private struck(
-    p: Pedestrian,
-    v: VehicleInstance,
-    vx: number,
-    vy: number,
-    vz: number,
-    speed: number,
-    across: number,
-  ): void {
-    const npc = p.npc;
-    if (speed > KNOCK_SPEED) {
-      // Thrown: most of the vehicle's velocity plus a lift that grows with the speed.
-      const damage = speed * speed * 0.8;
-      npc.health = Math.max(0, npc.health - damage);
-      npc.driven = false;
-      p.state = 'down';
-      this.deps.npcs.knockDown(npc, vx * 0.85, vy + 1.2 + speed * 0.12, vz * 0.85);
-      this.stats.hitByVehicle++;
-      if (!npc.alive) this.stats.killed++;
-      this.deps.bus.emit('ped:hitByVehicle', { vehicle: v.id, speed, killed: !npc.alive });
-      return;
-    }
-    // A nudge: stumble aside and run.
-    npc.animator.flinch(0.8);
-    const q = v.sim.body.rotation();
-    const lx = 1 - 2 * (q.y * q.y + q.z * q.z);
-    const lz = 2 * (q.x * q.z - q.w * q.y);
+  /** Off to the side of a vehicle they are on; (lx, lz) points to its left. */
+  private jumpAside(p: Pedestrian, lx: number, lz: number, across: number, seconds: number): void {
     const away = across >= 0 ? 1 : -1;
     p.evadeDir.x = lx * away;
     p.evadeDir.z = lz * away;
     p.state = 'evade';
-    p.timer = 0.5;
+    p.timer = seconds;
     p.path.length = 0;
+  }
+
+  /** A vehicle has hit somebody: is it one of the crowd? */
+  private struck({ person, vehicle, result, killed }: GameEvents['person:struck']): void {
+    const p = this.peds.find((c) => c.npc.entity === person);
+    if (!p) return;
+    if (result === 'thrown') {
+      p.state = 'down';
+      this.stats.hitByVehicle++;
+      if (killed) this.stats.killed++;
+      return;
+    }
+    const v = this.deps.vehicles.byId(vehicle);
+    if (!v || !p.npc.driven || p.npc.knockedDown) return;
+    p.npc.animator.flinch(0.8);
+    const t = v.sim.body.translation();
+    const q = v.sim.body.rotation();
+    const lx = 1 - 2 * (q.y * q.y + q.z * q.z);
+    const lz = 2 * (q.x * q.z - q.w * q.y);
+    this.jumpAside(p, lx, lz, (p.pos.x - t.x) * lx + (p.pos.z - t.z) * lz, 0.5);
   }
 
   // ---- population -------------------------------------------------------------------------------

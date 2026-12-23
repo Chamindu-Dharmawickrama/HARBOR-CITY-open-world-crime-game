@@ -469,49 +469,36 @@ export function setupPolice(
   bus.on('combat:shot', ({ shooter }) => {
     if (shooter === playerTarget.id) commit('shotsFired');
   });
-  /** Was a vehicle hit at (x, z) the player's car? (Impacts carry no attacker.) */
-  const byPlayerCar = (x: number, z: number): boolean => {
-    const v = playerVehicle();
-    if (!v) return false;
-    const p = v.sim.body.translation();
-    return (p.x - x) ** 2 + (p.z - z) ** 2 < 8 * 8;
-  };
-  bus.on('combat:hit', ({ target, byPlayer, weapon, killed, x, z }) => {
-    if (killed || weapon === 'debug') return;
+  bus.on('combat:hit', ({ target, byPlayer, weapon, killed }) => {
+    if (killed || !byPlayer || weapon === 'debug') return;
     const t = combat.world.targets.get(target);
     if (!t || t === playerTarget) return;
-    const officer = t.faction === 'police';
-    if (weapon === 'vehicle') {
-      // Run over by the player's car (people the crowd does not move: officers, drivers who ran).
-      if (!byPlayerCar(x, z)) return;
-      if (officer) police.provoke();
-      commit(officer ? 'assaultOfficer' : 'hitAndRun', target);
-      return;
-    }
-    if (!byPlayer) return;
-    if (officer) {
+    if (t.faction === 'police') {
       police.provoke();
       commit('assaultOfficer', target);
     } else commit(MELEE.has(weapon) ? 'assault' : 'shooting', target);
   });
-  bus.on('combat:killed', ({ victim, byPlayer, weapon, victimIsPlayer, x, z }) => {
-    if (victimIsPlayer || weapon === 'debug') return;
-    if (weapon === 'vehicle' ? !byPlayerCar(x, z) : !byPlayer) return;
-    const officer = combat.world.targets.get(victim)?.faction === 'police';
-    if (officer) {
+  bus.on('combat:killed', ({ victim, byPlayer, weapon, victimIsPlayer }) => {
+    if (victimIsPlayer || !byPlayer || weapon === 'debug') return;
+    if (combat.world.targets.get(victim)?.faction === 'police') {
       police.provoke(40);
       commit('officerDown', victim);
-    } else commit(weapon === 'vehicle' ? 'vehicularHomicide' : 'murder', victim);
+    } else commit('murder', victim);
+  });
+  // Run over by the player's car, or by one it pushed into them.
+  bus.on('person:struck', ({ person, cause, result, killed }) => {
+    if (result === 'nudged' || playerVehicle()?.id !== cause) return;
+    if (combat.world.targets.get(person)?.faction === 'police') {
+      if (killed) police.provoke(40);
+      else police.provoke();
+      commit(killed ? 'officerDown' : 'assaultOfficer', person);
+    } else commit(killed ? 'vehicularHomicide' : 'hitAndRun', person);
   });
   bus.on('combat:explosion', ({ attacker }) => {
     if (attacker === playerTarget.id) commit('explosion');
   });
   bus.on('combat:fire', ({ attacker }) => {
     if (attacker === playerTarget.id) commit('arson');
-  });
-  bus.on('ped:hitByVehicle', ({ vehicle, killed }) => {
-    if (driving.vehicle?.id !== vehicle || !player.seated) return;
-    commit(killed ? 'vehicularHomicide' : 'hitAndRun');
   });
   bus.on('vehicle:windowSmashed', ({ vehicle }) => {
     stolen.add(vehicle);

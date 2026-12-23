@@ -7,16 +7,9 @@ export const SIMULATION_ORDER = {
   input: ['timeOfDay', 'transformSnapshot'],
   ai: ['crowd'],
   gameplay: [],
-  prePhysics: ['npcs', 'vehicleRecovery', 'vehicles', 'player'],
+  prePhysics: ['npcs', 'vehicleRecovery', 'vehicles', 'player', 'peopleAndVehicles'],
   physics: ['physicsStep'],
-  postPhysics: [
-    'rigidBodySync',
-    'propKnock',
-    'vehicleDamage',
-    'vehicleWater',
-    'combatWorld',
-    'vehicleImpacts',
-  ],
+  postPhysics: ['rigidBodySync', 'propKnock', 'vehicleDamage', 'vehicleWater', 'combatWorld'],
   late: [],
 } as const;
 
