@@ -33,7 +33,7 @@ finding is fixed; its text below still describes the state at the audit.
 | ID | Finding | Severity | Status | Task |
 |---|---|---|---|---|
 | K-01 | A contact reaches the game as two handles and one number | **Critical** | code, test | P1-02, done; P5-08 |
-| K-02 | A litter bin stops a car dead | **Critical** | test, play | P1-07 |
+| K-02 | A litter bin stops a car dead | **Critical** | test, play | P1-07, done |
 | K-03 | People on foot stop, push and wreck cars | **Critical** | test, play | P1-03, done; P2-03 |
 | K-04 | People get up under the road or inside a car | High | test, play | P1-05 |
 | K-05 | Two different systems decide what happens when a car hits a person | High | code | P1-04, done |

@@ -284,26 +284,78 @@ export interface PropPhysicsSpec {
   centerY: number;
   /** Contact force (N) that knocks the prop loose; Infinity = never. */
   knockForce: number;
+  /** Energy (J) it takes to tear it off its foundation when a vehicle runs into it. */
+  breakEnergy: number;
   /** Mass of the loose debris (kg). */
   mass: number;
   material: Material;
 }
 
 export const PROP_PHYSICS: Partial<Record<PropType, PropPhysicsSpec>> = {
-  lamp: { half: [0.12, 3.3, 0.12], centerY: 3.3, knockForce: 45_000, mass: 160, material: 'metal' },
-  hydrant: { half: [0.18, 0.36, 0.18], centerY: 0.36, knockForce: 70_000, mass: 90, material: 'metal' },
-  bin: { half: [0.28, 0.45, 0.28], centerY: 0.45, knockForce: 6_000, mass: 25, material: 'metal' },
-  bench: { half: [0.85, 0.45, 0.28], centerY: 0.45, knockForce: 18_000, mass: 60, material: 'wood' },
+  lamp: {
+    half: [0.12, 3.3, 0.12],
+    centerY: 3.3,
+    knockForce: 45_000,
+    breakEnergy: 6_000,
+    mass: 160,
+    material: 'metal',
+  },
+  hydrant: {
+    half: [0.18, 0.36, 0.18],
+    centerY: 0.36,
+    knockForce: 70_000,
+    breakEnergy: 4_000,
+    mass: 75,
+    material: 'metal',
+  },
+  bin: {
+    half: [0.28, 0.45, 0.28],
+    centerY: 0.45,
+    knockForce: 6_000,
+    breakEnergy: 60,
+    mass: 25,
+    material: 'metal',
+  },
+  bench: {
+    half: [0.85, 0.45, 0.28],
+    centerY: 0.45,
+    knockForce: 18_000,
+    breakEnergy: 1_200,
+    mass: 60,
+    material: 'wood',
+  },
   trafficLight: {
     half: [0.12, 1.7, 0.12],
     centerY: 1.7,
     knockForce: 70_000,
+    breakEnergy: 5_000,
     mass: 140,
     material: 'metal',
   },
-  tree: { half: [0.22, 1.6, 0.22], centerY: 1.6, knockForce: Infinity, mass: 0, material: 'wood' },
-  container: { half: [1.22, 1.3, 6.1], centerY: 1.3, knockForce: Infinity, mass: 0, material: 'metal' },
-  bollard: { half: [0.18, 0.3, 0.18], centerY: 0.3, knockForce: Infinity, mass: 0, material: 'metal' },
+  tree: {
+    half: [0.22, 1.6, 0.22],
+    centerY: 1.6,
+    knockForce: Infinity,
+    breakEnergy: Infinity,
+    mass: 0,
+    material: 'wood',
+  },
+  container: {
+    half: [1.22, 1.3, 6.1],
+    centerY: 1.3,
+    knockForce: Infinity,
+    breakEnergy: Infinity,
+    mass: 0,
+    material: 'metal',
+  },
+  bollard: {
+    half: [0.18, 0.3, 0.18],
+    centerY: 0.3,
+    knockForce: Infinity,
+    breakEnergy: Infinity,
+    mass: 0,
+    material: 'metal',
+  },
 };
 
 /**

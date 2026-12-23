@@ -91,7 +91,7 @@ describe('REG-K01: one impact per crash, with direction', () => {
 describe('REG-K02: street furniture gives way', () => {
   const loose: readonly PropType[] = ['bin', 'bench', 'lamp', 'trafficLight', 'hydrant'];
   for (const type of loose) {
-    knownBug(`a sedan drives through a ${type} at 50 and 80 km/h`, () => {
+    it(`a sedan drives through a ${type} at 50 and 80 km/h`, () => {
       for (const kmh of [50, 80]) {
         const r = crash(rapier, { speed: kmh * KMH, into: { kind: 'prop', type }, seconds: 0.5 });
         const lost = 1 - r.after.speed / r.before.speed;
@@ -104,6 +104,24 @@ describe('REG-K02: street furniture gives way', () => {
       }
     });
   }
+
+  it('a car that creeps up to a lamp or a hydrant stands in front of it', () => {
+    for (const type of ['lamp', 'hydrant'] as const) {
+      const r = crash(rapier, { speed: 4 * KMH, into: { kind: 'prop', type } });
+      expect(r.after.speed, type).toBeLessThan(0.3);
+      expect(r.rig.looseProps(), type).toHaveLength(0);
+    }
+  });
+
+  it('a lamp costs a slow car more of its speed than a fast one', () => {
+    const lost = [15, 30, 80].map((kmh) => {
+      const r = crash(rapier, { speed: kmh * KMH, into: { kind: 'prop', type: 'lamp' } });
+      return 1 - r.after.speed / r.before.speed;
+    });
+    expect(lost[0]).toBeGreaterThan(0.25);
+    expect(lost[0]).toBeGreaterThan(lost[1]);
+    expect(lost[1]).toBeGreaterThan(lost[2]);
+  });
 
   it('passing at 0.3 m knocks nothing over', () => {
     for (const type of loose) {

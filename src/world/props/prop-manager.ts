@@ -5,7 +5,7 @@ import type { FixedSystem } from '../../ecs/scheduler';
 import { teleport, Transform } from '../../ecs/transform';
 import type { World } from '../../ecs/world';
 import { GROUPS_DYNAMIC_PROP, GROUPS_STATIC_PROP } from '../../physics/collision-groups';
-import { Thing } from '../../physics/contacts';
+import { Thing, type Touch } from '../../physics/contacts';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import { RigidBodyRef } from '../../physics/rigid-body-sync';
 import { RenderObject } from '../../rendering/render-sync';
@@ -19,8 +19,13 @@ const MAX_DEBRIS = 40;
  */
 const MAX_SHOWN = 8192;
 const DEBRIS_LIFETIME = 45;
+/** Side of a cell of the grid in which breakable props are looked up (m). */
+const CELL = 8;
 /** Share of the prop distance within which props draw their detailed version. */
 const DETAIL_SHARE = 0.35;
+
+const NONE: readonly number[] = [];
+const cellOf = (cx: number, cz: number): number => (cx + 4096) * 8192 + (cz + 4096);
 
 interface Debris {
   entity: Entity;
@@ -53,6 +58,8 @@ export class PropManager {
   private readonly colliders = new Map<number, Collider>();
   /** What physics knows the props by: the same thing standing and knocked loose. */
   private readonly things = new Map<number, Thing>();
+  /** Props that vehicles can break off, by grid cell. */
+  private readonly breakable = new Map<number, number[]>();
   private readonly debris: Debris[] = [];
   private readonly matrix = new THREE.Matrix4();
   private readonly quat = new THREE.Quaternion();
@@ -98,6 +105,11 @@ export class PropManager {
       const key = propGeometryKey(p.type, p.variant);
       this.geometryOf[i] = geometryIds.get(key) ?? -1;
       this.farGeometryOf[i] = geometryIds.get(farGeometryKey(key)) ?? this.geometryOf[i];
+      if (!Number.isFinite(PROP_PHYSICS[p.type]?.breakEnergy ?? Infinity)) return;
+      const cell = cellOf(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
+      const there = this.breakable.get(cell);
+      if (there) there.push(i);
+      else this.breakable.set(cell, [i]);
     });
     // The colour texture exists from the start (it is part of the batch's shader variant).
     if (geometryIds.size > 0) {
@@ -222,6 +234,31 @@ export class PropManager {
     }
   }
 
+  /** Standing props within `radius` of (x, z) that a vehicle can break off (into `out`). */
+  breakableNear(x: number, z: number, radius: number, out: number[]): void {
+    out.length = 0;
+    // A prop counts from its middle; a bench is 1.7 m long.
+    radius += 1;
+    const x1 = Math.floor((x + radius) / CELL);
+    const z1 = Math.floor((z + radius) / CELL);
+    for (let cx = Math.floor((x - radius) / CELL); cx <= x1; cx++)
+      for (let cz = Math.floor((z - radius) / CELL); cz <= z1; cz++)
+        for (const id of this.breakable.get(cellOf(cx, cz)) ?? NONE) {
+          const p = this.props[id];
+          if (this.knocked[id] === 0 && (p.x - x) ** 2 + (p.z - z) ** 2 < radius * radius) out.push(id);
+        }
+  }
+
+  /** Energy (J) it takes to break a prop off. */
+  breakEnergy(id: number): number {
+    return PROP_PHYSICS[this.props[id].type]?.breakEnergy ?? Infinity;
+  }
+
+  /** The collider of a prop that stands, while its chunk is near. */
+  colliderOf(id: number): Collider | undefined {
+    return this.colliders.get(id);
+  }
+
   /** Converts a prop into a loose dynamic body. Returns false if it cannot be knocked. */
   knock(id: number): boolean {
     const p = this.props[id];
@@ -251,6 +288,8 @@ export class PropManager {
         .setTranslation(0, spec.centerY, 0)
         .setDensity(spec.mass / Math.max(1e-3, volume))
         .setFriction(0.8)
+        // Without a bounce it stays on the bumper until it goes under the car.
+        .setRestitution(0.3)
         .setCollisionGroups(GROUPS_DYNAMIC_PROP),
       body,
     );
@@ -289,8 +328,8 @@ export class PropManager {
         this.simTime = ctx.time;
         for (const touch of this.physics.contacts.touches) {
           if (!touch.now) continue;
-          this.feel(touch.a.thing, touch.impulse / ctx.dt);
-          this.feel(touch.b.thing, touch.impulse / ctx.dt);
+          this.feel(touch, touch.a.thing, touch.b.thing, ctx.dt);
+          this.feel(touch, touch.b.thing, touch.a.thing, ctx.dt);
         }
         while (this.debris.length > 0 && ctx.time - this.debris[0].bornAt > DEBRIS_LIFETIME) {
           this.despawn(this.debris.shift() as Debris);
@@ -299,8 +338,11 @@ export class PropManager {
     };
   }
 
-  private feel({ kind, id }: Thing, force: number): void {
+  private feel(touch: Touch, { kind, id }: Thing, other: Thing, dt: number): void {
     if (kind !== 'prop' || this.knocked[id] === 1) return;
+    // What the blow of a vehicle breaks has come off before (`Breakaway`): the rest withstands it.
+    if (touch.impact && other.kind === 'vehicle') return;
+    const force = touch.impulse / dt;
     if (force >= (PROP_PHYSICS[this.props[id].type]?.knockForce ?? Infinity)) this.knock(id);
   }
 

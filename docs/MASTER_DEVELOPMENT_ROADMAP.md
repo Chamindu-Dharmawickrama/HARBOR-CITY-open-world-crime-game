@@ -153,12 +153,19 @@ P1-03 · **done**
 - Reuse a body that lies still, then the farthest one out of view. Otherwise the new victim falls by animation.
 - *Done when* twelve people thrown at once never leave anybody hanging in the air.
 
-**P1-07 · Street furniture breaks away** · K-02 · Complexity Medium · Priority **Critical** · after P1-01
+**P1-07 · Street furniture breaks away** · K-02 · Complexity Medium · Priority **Critical** · after P1-01 · **done**
 
 - Test the path of each fast vehicle against nearby props and free those that will break one step before contact. The prop
   gets its impulse from the solver, the car loses the matching speed.
 - *Done when* a sedan at 50 to 80 km/h loses at most 12 % of its speed on a bin, bench, lamp, traffic light or hydrant
   (the prototype lost 3 to 10 %), and a car that passes close by knocks nothing over.
+- *Result:* `Breakaway` sweeps each moving vehicle against the props around it, one step ahead. A prop comes off when
+  the vehicle brings more energy than its foundation holds (`breakEnergy`: bin 60 J, bench 1.2 kJ, hydrant 4 kJ, traffic
+  light 5 kJ, lamp 6 kJ). A sedan at 50 to 80 km/h now loses 4 to 11 % instead of everything, and the prop flies off at
+  5 to 22 m/s. A slow car pays more: a lamp takes 38 % of its speed at 15 km/h and stops it at 6 km/h. The delivery that
+  was lost because of a bin can be won. Cost: 0.03 ms per step for 30 moving cars between 200 lamps. Still open: a car
+  that stops at 6 km/h in front of a lamp gets cracked glass (V-02, P1-08), and a car that ends up on top of a knocked-off
+  lamp or bench can take 20 s to come to rest (2 of 30 scenes, the others 1 to 7 s).
 
 **P1-08 · Calibrated crash damage** · V-01, V-02, V-03, V-06, part of A-04 · Complexity High · Priority High · after P1-02
 

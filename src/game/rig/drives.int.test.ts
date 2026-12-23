@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bodyForward } from '../../ai/traffic/physics-driver';
 import { Rng } from '../../core/rng';
-import { given, knownBug } from '../../core/testing/known-bug';
+import { given } from '../../core/testing/known-bug';
 import { courierRound } from '../../missions/activities/courier';
 import type { JobPlan } from '../../missions/activities/job-city';
 import { taxiFare } from '../../missions/activities/taxi';
@@ -129,8 +129,8 @@ describe('timed drives can be won with real physics', () => {
     expect(timeLeft(plan, 'courier')).toBeGreaterThan(spare);
   };
 
-  // REG-K02: the van runs wide in a bend, touches a bin and stands in front of it until time is up.
-  knownBug('deliveries of level 1', delivery(1, 0.25));
+  // REG-K02: the van runs wide in a bend and touches a bin, which has to give way.
+  it('deliveries of level 1', delivery(1, 0.25));
   it('deliveries of level 4', delivery(4, 0.25));
   // The limits get tighter with each level: at the highest one a tenth has to be enough.
   it('deliveries of level 8', delivery(8, 0.1));

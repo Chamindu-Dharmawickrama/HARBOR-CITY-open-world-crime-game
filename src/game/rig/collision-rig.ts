@@ -23,6 +23,7 @@ import type { VehicleInstance } from '../../vehicles/vehicle-manager';
 import type { CityLayout, PropSpec, PropType } from '../../world/gen/types';
 import { SEA_FLOOR } from '../../world/gen/islands';
 import { buildPropLibrary } from '../../world/props/prop-library';
+import { Breakaway } from '../../vehicles/damage/breakaway';
 import { PropManager } from '../../world/props/prop-manager';
 import type { Engine } from '../engine';
 import { setupCombatCore, type CombatCore } from '../scenes/combat-setup';
@@ -143,6 +144,7 @@ export class CollisionRig {
     else this.props.addColliders(specs.map((p) => p.id));
     engine.scheduler.addFixed(this.props.createSystem());
     this.vehicles = setupVehicles(engine, water, [], () => engine.gfx.camera.position);
+    engine.scheduler.addFixed(new Breakaway(this.vehicles.manager, this.props).createFixedSystem());
     const body = options.player ? this.createPlayer(engine, water, options.player) : null;
     this.player = body?.player ?? null;
     this.crowd = options.crowd ? this.createCrowd(engine, options.crowd) : null;

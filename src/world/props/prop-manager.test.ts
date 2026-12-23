@@ -29,6 +29,27 @@ const tree = (id: number, x: number, z: number): PropSpec => ({
   variant: 0,
 });
 
+describe('PropManager lookup', () => {
+  it('finds the props near a place that can break, across the cells of its grid', () => {
+    const at: [number, number][] = [
+      [-0.5, -0.5],
+      [7.9, 0.2],
+      [8.1, 0.2],
+      [-30, 12],
+      [3, -2],
+    ];
+    const props = at.map(([x, z], id): PropSpec => ({ ...tree(id, x, z), type: id === 4 ? 'tree' : 'bin' }));
+    const m = manager(props);
+    const near: number[] = [];
+    m.breakableNear(4, 0, 4, near);
+    expect(near.sort()).toEqual([0, 1, 2]);
+    m.breakableNear(-29, 12, 1, near);
+    expect(near).toEqual([3]);
+    m.breakableNear(500, 500, 5, near);
+    expect(near).toEqual([]);
+  });
+});
+
 describe('PropManager visibility', () => {
   it('keeps the batch bounds around the props it shows', () => {
     const m = manager([tree(0, 0, 0), tree(1, 1500, 0)]);

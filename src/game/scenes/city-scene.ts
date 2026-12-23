@@ -13,6 +13,7 @@ import { minAreaRect, area as polygonArea } from '../../world/gen/geometry2d';
 import type { CityDef } from '../../world/gen/types';
 import { ChunkIndex } from '../../world/mesh/chunk-index';
 import { buildPropLibrary, createPropMaterial } from '../../world/props/prop-library';
+import { Breakaway } from '../../vehicles/damage/breakaway';
 import { PropManager } from '../../world/props/prop-manager';
 import { buildSignAtlas, SignRenderer } from '../../world/props/sign-renderer';
 import { ringsFor } from '../../world/streaming/chunk-planner';
@@ -255,6 +256,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   // Vehicles (parked cars follow the streaming centre — also during the benchmark).
   const parkingSpots = generateParkingSpots(layout, model.terrain);
   const vehicleWorld = setupVehicles(engine, water.query, parkingSpots, () => camera.position);
+  scheduler.addFixed(new Breakaway(vehicleWorld.manager, props).createFixedSystem());
   environment.attachVehicles(vehicleWorld.manager);
   // People are lit by the street lamps at night like everything else.
   linkCharacterMaterial(vehicleWorld.npcs.material, shared);
