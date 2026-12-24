@@ -1,4 +1,5 @@
-import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
+import type { NpcCharacter } from '../characters/npc/npc-character';
+import type { NpcManager } from '../characters/npc/npc-manager';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
 
 /** Side of a cell of the grid (m), and the number of cells it is folded into (a power of two). */

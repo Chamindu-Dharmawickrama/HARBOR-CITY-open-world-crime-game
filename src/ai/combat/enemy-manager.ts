@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
-import type { NpcCharacter, NpcManager } from '../../characters/npc/npc-character';
+import type { NpcCharacter } from '../../characters/npc/npc-character';
+import type { NpcManager } from '../../characters/npc/npc-manager';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
 import type { CombatWorld } from '../../combat/combat-world';
 import type { CombatTarget, Faction } from '../../combat/targets';

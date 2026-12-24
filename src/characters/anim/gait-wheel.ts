@@ -24,16 +24,24 @@ interface Part {
   stride: number;
 }
 
-const spokesOf = new WeakMap<ClipLibrary, { upright: Spoke[]; crouched: Spoke[] }>();
+/** The ways of going about on foot; limping: which leg is hurt. */
+export type Carriage = 'upright' | 'crouched' | 'limpL' | 'limpR';
+
+const spokesOf = new WeakMap<ClipLibrary, Record<Carriage, Spoke[]>>();
+
+function carriageOf(clip: Clip): Carriage {
+  if (clip.crouched) return 'crouched';
+  return clip.limp === 0 ? 'upright' : clip.limp > 0 ? 'limpL' : 'limpR';
+}
 
 /** All gaits of a library by direction, sorted by angle (made once per library). */
-function spokes(library: ClipLibrary, crouched: boolean): Spoke[] {
+function spokes(library: ClipLibrary, carriage: Carriage): Spoke[] {
   let known = spokesOf.get(library);
   if (!known) {
-    const sort = (low: boolean): Spoke[] => {
+    const sort = (which: Carriage): Spoke[] => {
       const byDirection = new Map<number, Clip[]>();
       for (const clip of Object.values(library)) {
-        if (clip.stride <= 0 || clip.crouched !== low) continue;
+        if (clip.stride <= 0 || carriageOf(clip) !== which) continue;
         const angle = wrapAngle(clip.direction * DEG);
         const list = byDirection.get(angle) ?? [];
         list.push(clip);
@@ -43,15 +51,20 @@ function spokes(library: ClipLibrary, crouched: boolean): Spoke[] {
         .map(([angle, gaits]) => ({ angle, gaits: gaits.sort((a, b) => a.speed - b.speed) }))
         .sort((a, b) => a.angle - b.angle);
     };
-    known = { upright: sort(false), crouched: sort(true) };
+    known = {
+      upright: sort('upright'),
+      crouched: sort('crouched'),
+      limpL: sort('limpL'),
+      limpR: sort('limpR'),
+    };
     spokesOf.set(library, known);
   }
-  return crouched ? known.crouched : known.upright;
+  return known[carriage];
 }
 
 // The poses being blended: every wheel is read from start to end before the next one.
-const first = new Pose();
-const second = new Pose();
+const one = new Pose();
+const other = new Pose();
 const scratch = new Pose();
 
 /**
@@ -77,9 +90,9 @@ export class GaitWheel {
   constructor(
     library: ClipLibrary,
     private readonly still: Clip,
-    crouched = false,
+    carriage: Carriage = 'upright',
   ) {
-    this.spokes = spokes(library, crouched);
+    this.spokes = spokes(library, carriage);
     if (this.spokes.length === 0) throw new Error('GaitWheel: no gaits');
     const hi = this.spokes[0].gaits[0];
     this.slowest = Math.max(...this.spokes.map((s) => s.gaits[0].speed));
@@ -115,10 +128,33 @@ export class GaitWheel {
     this.read((((this.phase + offset) % 1) + 1) % 1, out, mask);
   }
 
-  /** Share of the cycle for which a foot stands, at the speed of the last update. */
-  get stance(): number {
+  /** Share of the cycle for which this foot stands (0 = the left one), at the speed of the last update. */
+  stanceOf(foot: 0 | 1): number {
     const { a, b, turn } = this;
-    return this.speed <= STANDING ? 1 : stanceOf(a) * (1 - turn) + (turn > 0 ? stanceOf(b) * turn : 0);
+    if (this.speed <= STANDING) return 1;
+    return stanceIn(a, foot) * (1 - turn) + (turn > 0 ? stanceIn(b, foot) * turn : 0);
+  }
+
+  /** Where this foot is in its own cycle (0..1): down at 0, up at `stanceOf`. */
+  phaseOf(foot: 0 | 1): number {
+    return foot === 0 ? this.phase : (this.phase + 1 - this.second) % 1;
+  }
+
+  /** The phase counted in steps: the left foot comes down at 0 and the right one at 0.5, however uneven the gait. */
+  get beat(): number {
+    const { phase, second } = this;
+    return phase < second ? (phase / second) * 0.5 : 0.5 + ((phase - second) / (1 - second)) * 0.5;
+  }
+
+  set beat(value: number) {
+    const { second } = this;
+    this.phase = value < 0.5 ? value * 2 * second : second + (value - 0.5) * 2 * (1 - second);
+  }
+
+  /** When the right foot comes down. */
+  private get second(): number {
+    const { lo, hi, k } = this.a;
+    return lo ? lo.second * (1 - k) + hi.second * k : hi.second;
   }
 
   /** Picks the clips and their weights; returns the ground one cycle covers (m, 0 = standing). */
@@ -154,9 +190,9 @@ export class GaitWheel {
     if (t <= 0) this.readPart(this.a, phase, out, mask);
     else if (t >= 1) this.readPart(this.b, phase, out, mask);
     else {
-      this.readPart(this.a, phase, first, mask);
-      this.readPart(this.b, phase, second, mask);
-      blendPoses(first, second, t, out, mask);
+      this.readPart(this.a, phase, one, mask);
+      this.readPart(this.b, phase, other, mask);
+      blendPoses(one, other, t, out, mask);
     }
   }
 
@@ -175,8 +211,8 @@ export class GaitWheel {
   }
 }
 
-function stanceOf(part: Part): number {
-  return part.lo ? part.lo.stance * (1 - part.k) + part.hi.stance * part.k : part.hi.stance;
+function stanceIn({ lo, hi, k }: Part, foot: 0 | 1): number {
+  return lo ? lo.stances[foot] * (1 - k) + hi.stances[foot] * k : hi.stances[foot];
 }
 
 /** The way from angle a to angle b, turning left (0..2π). */

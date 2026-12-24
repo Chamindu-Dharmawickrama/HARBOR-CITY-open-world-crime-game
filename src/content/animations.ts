@@ -1,7 +1,8 @@
 import type { ClipDef } from '../characters/anim/clip';
 import type { ProceduralMotion } from '../characters/anim/clip-library';
 import type { ArmPoseSpec, StanceSpec } from '../characters/anim/stance';
-import { CROUCH_HIPS, CROUCHED_GAITS, GAITS, SIDEWAYS_GAITS } from './gaits';
+import { LYING_FIGURES } from './figures';
+import { CROUCH_HIPS, CROUCHED_GAITS, GAITS, LIMPING_GAITS, SIDEWAYS_GAITS } from './gaits';
 
 /**
  * Hand-authored animation clips (degrees; see characters/rig/skeleton-def.ts for axis
@@ -1349,7 +1350,8 @@ export const ARM_POSES: readonly ArmPoseSpec[] = [
 
 /** Everything synthesised at load (gaits, stances, idle arm habits). */
 export const PROCEDURAL_MOTION: ProceduralMotion = {
-  gaits: [...GAITS, ...SIDEWAYS_GAITS, ...CROUCHED_GAITS],
+  gaits: [...GAITS, ...SIDEWAYS_GAITS, ...CROUCHED_GAITS, ...LIMPING_GAITS],
   stances: STANCES,
   armPoses: ARM_POSES,
+  figures: LYING_FIGURES,
 };

@@ -66,6 +66,8 @@ export interface AnimatorInput {
   handsUp: boolean;
   /** Facing (world yaw, rad): its rate of change leans the body into turns. */
   heading: number;
+  /** Spares a hurt leg while going forward: 1 = the left one, −1 = the right one, 0 = none. */
+  limp: number;
 }
 
 export const REQUIRED_CLIPS = [
@@ -147,6 +149,8 @@ const STANCE_SHIFT = 1.3;
 /** Below this speed (m/s) somebody stands; the first step begins with the left foot under the body at this phase. */
 const STILL = 0.1;
 const PASSING = 0.27;
+/** From a sound gait to a limp and back (s). */
+const LIMP_FADE = 0.3;
 /** How fast the shown way of travel and the turn of the pelvis follow (1/s). */
 const COURSE_EASE = 16;
 const HIP_EASE = 10;
@@ -195,6 +199,7 @@ export function emptyAnimatorInput(): AnimatorInput {
     carry: 'none',
     handsUp: false,
     heading: 0,
+    limp: 0,
   };
 }
 
@@ -213,7 +218,12 @@ export class Animator {
   /** Seconds in the current state. */
   stateTime = 0;
   private readonly clips: Record<ClipName, Clip>;
-  private readonly loco: GaitWheel;
+  private readonly upright: GaitWheel;
+  /** Made for those who need it: the left leg hurt, the right one. */
+  private limps: { left: GaitWheel; right: GaitWheel } | null = null;
+  /** Walking and running as they do it now. */
+  private loco: GaitWheel;
+  private limp = 0;
   private readonly crouch: GaitWheel;
   private readonly swim: Blend1D;
   private readonly statePose = new Pose();
@@ -279,7 +289,10 @@ export class Animator {
   private exertion = 0;
   private breathPhase: number;
 
-  constructor(library: ClipLibrary, options: { scale?: number; style?: MotionStyle } = {}) {
+  constructor(
+    private readonly library: ClipLibrary,
+    options: { scale?: number; style?: MotionStyle } = {},
+  ) {
     this.scale = options.scale ?? 1;
     this.style = options.style ?? NEUTRAL_STYLE;
     this.rng = new Rng(`anim:${Math.round(this.style.seed * 0xffffffff)}`);
@@ -295,8 +308,8 @@ export class Animator {
       clips[name] = clip;
     }
     this.clips = clips;
-    this.loco = new GaitWheel(library, clips.idle);
-    this.crouch = new GaitWheel(library, clips.crouchIdle, true);
+    this.upright = this.loco = new GaitWheel(library, clips.idle);
+    this.crouch = new GaitWheel(library, clips.crouchIdle, 'crouched');
     this.swim = new Blend1D([
       { clip: clips.swimIdle, at: 0 },
       { clip: clips.swim, at: 1.7 },
@@ -326,9 +339,9 @@ export class Animator {
   get gaitPhase(): number {
     switch (this.state) {
       case 'locomotion':
-        return this.loco.phase;
+        return this.loco.beat;
       case 'crouch':
-        return this.crouch.phase;
+        return this.crouch.beat;
       case 'swim':
         return this.swim.phase;
       case 'air':
@@ -430,8 +443,9 @@ export class Animator {
       this.fadeDuration = FADE_IN[next];
     }
     this.stateTime += dt;
-    this.updateStance(input, dt);
     this.updateCourse(input, dt);
+    this.updateLimp(input);
+    this.updateStance(input, dt);
     this.startWalking(input);
     this.evaluateState(input, dt, this.statePose);
     // Clips move the pelvis in reference metres: scale to this body.
@@ -560,7 +574,7 @@ export class Animator {
       return;
     }
     const shifting = this.stanceFade < 1 && this.state === 'locomotion';
-    this.feet.update(out, input, wheel.phase, wheel.stance, dt, this.scale, shifting);
+    this.feet.update(out, input, wheel, dt, this.scale, shifting);
   }
 
   /** The first step: one foot swings past the other one, which bears the weight. Sideways the foot on that side goes first. */
@@ -569,7 +583,7 @@ export class Animator {
     if (this.still && !still) {
       const sideways = Math.sin(this.course);
       const left = Math.abs(sideways) > 0.5 ? sideways > 0 : this.stance === 2;
-      this.loco.phase = this.crouch.phase = left ? PASSING + 0.5 : PASSING;
+      this.loco.beat = this.crouch.beat = left ? PASSING + 0.5 : PASSING;
     }
     this.still = still;
   }
@@ -585,6 +599,27 @@ export class Animator {
     if (Math.abs(this.hipTurn) < 1e-3 && target === 0) this.hipTurn = 0;
   }
 
+  /** Changes over to the gaits that spare the hurt leg, or back; they only go ahead. */
+  private updateLimp(input: AnimatorInput): void {
+    const ahead = Math.abs(this.course) < (this.loco === this.upright ? 0.6 : 0.9);
+    this.limp = Math.sign(input.limp);
+    let wheel = this.upright;
+    if (this.limp !== 0 && ahead) {
+      this.limps ??= {
+        left: new GaitWheel(this.library, this.clips.idle, 'limpL'),
+        right: new GaitWheel(this.library, this.clips.idle, 'limpR'),
+      };
+      wheel = this.limp > 0 ? this.limps.left : this.limps.right;
+    }
+    if (wheel === this.loco) return;
+    wheel.beat = this.loco.beat;
+    this.loco = wheel;
+    if (this.state !== 'locomotion' || input.speed < STILL) return;
+    this.from.copy(this.last);
+    this.fade = 0;
+    this.fadeDuration = LIMP_FADE;
+  }
+
   private get acting(): boolean {
     return this.action !== null && this.actionTime < this.action.duration;
   }
@@ -594,7 +629,15 @@ export class Animator {
     const standing = this.state === 'locomotion' && input.speed < 0.15;
     this.stillTime = standing ? this.stillTime + dt : 0;
     this.idleClock += dt;
-    if (standing && this.stanceFade >= 1) {
+    if (standing && this.limp !== 0) {
+      // On the good leg, and nowhere else.
+      const good = this.limp > 0 ? 2 : 1;
+      if (this.stance !== good && this.stanceFade >= 1) {
+        this.prevStance = this.stance;
+        this.stance = good;
+        this.stanceFade = 0;
+      }
+    } else if (standing && this.stanceFade >= 1) {
       this.stanceTimer -= dt;
       if (this.stanceTimer <= 0) {
         // People mostly stand on one leg or the other, now and then evenly.

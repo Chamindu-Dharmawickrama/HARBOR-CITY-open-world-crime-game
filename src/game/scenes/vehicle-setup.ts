@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildClipLibrary } from '../../characters/anim/clip-library';
-import { NpcManager } from '../../characters/npc/npc-character';
+import { NpcManager } from '../../characters/npc/npc-manager';
 import { createCameraCollision } from '../../characters/player/physics-queries';
 import { randomAppearance } from '../../characters/rig/appearance';
 import { createCharacterMaterial } from '../../characters/rig/character-mesh';

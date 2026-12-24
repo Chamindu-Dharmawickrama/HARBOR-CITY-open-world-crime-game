@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CROUCHED_GAITS, GAITS, SIDEWAYS_GAITS } from '../../content/gaits';
+import { CROUCHED_GAITS, GAITS, LIMPING_GAITS, SIDEWAYS_GAITS } from '../../content/gaits';
 import { Clip } from './clip';
 import { buildClipLibrary } from './clip-library';
 import { synthesizeGait } from './gait';
@@ -18,7 +18,7 @@ function leftBall(pose: Pose, rootZ: number): THREE.Vector3 {
 
 describe('gait synthesis', () => {
   it('builds every gait reachable, with planted stance feet and clear swing toes', () => {
-    for (const spec of [...GAITS, ...SIDEWAYS_GAITS, ...CROUCHED_GAITS]) {
+    for (const spec of [...GAITS, ...SIDEWAYS_GAITS, ...CROUCHED_GAITS, ...LIMPING_GAITS]) {
       const r = synthesizeGait(spec);
       expect(r.maxSlip, spec.name).toBeLessThan(1e-4);
       expect(r.minClearance, spec.name).toBeGreaterThan(0.003);

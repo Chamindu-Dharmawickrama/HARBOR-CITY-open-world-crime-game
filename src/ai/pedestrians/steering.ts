@@ -157,7 +157,8 @@ export class Steering {
     const rx = p.goal.x - p.pos.x;
     const rz = p.goal.z - p.pos.z;
     const d = Math.hypot(rx, rz);
-    p.curSpeed = approach(p.curSpeed, Math.min(pace, Math.sqrt(4 * d)), APPROACH_ACCEL * dt);
+    const want = Math.min(p.npc.injury.slowed(pace), Math.sqrt(4 * d));
+    p.curSpeed = approach(p.curSpeed, want, APPROACH_ACCEL * dt);
     const k = d > 1e-6 ? Math.min(1, (p.curSpeed * dt) / d) : 0;
     this.moveBody(p, p.pos.x + rx * k, p.pos.z + rz * k, dt, rx, rz);
   }

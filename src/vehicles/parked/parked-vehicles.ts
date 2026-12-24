@@ -1,4 +1,4 @@
-import type { NpcManager } from '../../characters/npc/npc-character';
+import type { NpcManager } from '../../characters/npc/npc-manager';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
 import { Arrival, ARRIVAL_PACE } from '../../core/arrival';
 import { Rng } from '../../core/rng';

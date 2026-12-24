@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
+import type { NpcCharacter } from '../characters/npc/npc-character';
+import type { NpcManager } from '../characters/npc/npc-manager';
 import { Rng } from '../core/rng';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
 import { Nearby } from './nearby';

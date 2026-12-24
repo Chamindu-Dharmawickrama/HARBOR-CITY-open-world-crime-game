@@ -1,4 +1,5 @@
-import type { NpcCharacter, NpcManager } from '../../characters/npc/npc-character';
+import type { NpcCharacter } from '../../characters/npc/npc-character';
+import type { NpcManager } from '../../characters/npc/npc-manager';
 import type { EventBus, GameEvents } from '../../core/events';
 import { approach, clamp } from '../../core/math';
 import type { FixedContext, FixedSystem } from '../../ecs/scheduler';
@@ -425,6 +426,7 @@ export class Crowd {
         this.walk(p, dt, player);
         return;
       case 'down':
+        this.backOnFeet(p);
         return;
     }
   }
@@ -578,6 +580,7 @@ export class Crowd {
     let len = nav.linkLength(a, b);
     nav.linkPoint(a, b, p.along, POINT);
     let want = fleeing ? Math.max(p.speed * 2.2, 5.6) : p.speed;
+    want = p.npc.injury.slowed(want);
     if (p.leader && !fleeing) want = this.pace(p, want);
     want *= this.steering.avoidance(p, player, POINT.dx, POINT.dz);
     if (!fleeing) want = Math.min(want, this.stopSpeed(p, b, len));
@@ -788,6 +791,7 @@ export class Crowd {
 
   private updateDown(p: Pedestrian): void {
     const npc = p.npc;
+    if (p.state !== 'down') this.goDown(p, false);
     p.vx = 0;
     p.vz = 0;
     p.curSpeed = 0;
@@ -802,17 +806,30 @@ export class Crowd {
     if (npc.state === 'down' && npc.timer <= 0) {
       npc.getUp();
       this.stats.gotUp++;
-    } else if (npc.state === 'idle') {
-      // Back on their feet: run from whatever hit them, along the sidewalks again.
-      npc.driven = true;
-      p.path.length = 0;
-      p.navY = npc.downRoot.y;
-      p.groundOffset = 0;
-      p.groundTarget = 0;
-      p.pos.y = npc.downRoot.y;
-      p.yaw = npc.downRoot.yaw;
-      this.startFleeing(p, p.rng.range(FLIGHT[0], FLIGHT[1]));
     }
+  }
+
+  /** Knocked over. `flees`: once back on their feet they run from whatever did it. */
+  private goDown(p: Pedestrian, flees: boolean): void {
+    p.state = 'down';
+    p.fleesOn = flees;
+    p.mind.interrupt();
+  }
+
+  /** They have got up, and are on their way again. */
+  private backOnFeet(p: Pedestrian): void {
+    const root = p.npc.downRoot;
+    p.path.length = 0;
+    p.navY = root.y;
+    p.groundOffset = 0;
+    p.groundTarget = 0;
+    p.pos.x = root.x;
+    p.pos.y = root.y;
+    p.pos.z = root.z;
+    p.yaw = root.yaw;
+    if (p.fleesOn) this.startFleeing(p, p.rng.range(FLIGHT[0], FLIGHT[1]));
+    else this.goOn(p);
+    p.fleesOn = p.state === 'evade';
   }
 
   // ---- vehicles ---------------------------------------------------------------------------------
@@ -887,8 +904,7 @@ export class Crowd {
       p.threat.z = from.z;
     }
     if (result === 'thrown') {
-      p.state = 'down';
-      p.mind.interrupt();
+      this.goDown(p, true);
       this.stats.hitByVehicle++;
       if (killed) this.stats.killed++;
       return;

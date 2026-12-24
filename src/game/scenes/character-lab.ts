@@ -13,7 +13,8 @@ import {
   type IdleArms,
   type MotionStyle,
 } from '../../characters/anim/motion-style';
-import { Pose } from '../../characters/anim/pose';
+import type { Clip } from '../../characters/anim/clip';
+import { blendPoses, Pose } from '../../characters/anim/pose';
 import { approach, paceOf } from '../../characters/controller/ground-speed';
 import {
   PLAYER_APPEARANCE,
@@ -147,8 +148,14 @@ export function setupCharacterLab(engine: Engine): void {
     /** Personal motion styles (off = everyone neutral) and a forced idle arm habit. */
     styled: true,
     arms: null as IdleArms | null,
+    limp: 0,
+    /** A clip shown on everybody, turned by so much (deg). */
+    clip: null as Clip | null,
+    turned: 0,
+    clipTime: 0,
   };
   const actors: Actor[] = [];
+  const clipPose = new Pose();
 
   const styleOf = (appearance: CharacterAppearance): MotionStyle => {
     const style = state.styled ? motionStyleFor(appearance) : NEUTRAL_STYLE;
@@ -238,6 +245,7 @@ export function setupCharacterLab(engine: Engine): void {
         dt = state.pending;
         state.pending = 0;
       }
+      state.clipTime += dt;
       for (const a of actors) {
         const input = a.input;
         input.mode = 'ground';
@@ -273,8 +281,14 @@ export function setupCharacterLab(engine: Engine): void {
         input.x = state.mode === 'tread' ? Number.NaN : a.x;
         input.z = state.mode === 'tread' ? Number.NaN : a.z;
         input.heading = a.yaw;
+        input.limp = state.limp;
         a.animator.update(input, dt, a.pose);
-        a.view.setTransform(a.x, 0, a.z, a.yaw);
+        if (state.clip) {
+          state.clip.sample(state.clipTime, clipPose);
+          for (let k = 0; k < 3; k++) clipPose.hips[k] *= a.view.scale;
+          blendPoses(a.pose, clipPose, 1, a.pose, state.clip.bones);
+        }
+        a.view.setTransform(a.x, 0, a.z, a.yaw + (state.turned * Math.PI) / 180);
         a.view.applyPose(a.pose);
       }
     },
@@ -367,7 +381,7 @@ export function setupCharacterLab(engine: Engine): void {
   commands.register({
     name: 'lab',
     usage:
-      'lab mode <idle|walk|tread|circle|compass|stops|aim> [speed] [low] | lab cast <random [seed] [n]|story|player> | lab cam <lineup|close|face|profile|torso|side|back|feet|free> [index] [extra distance] | lab detail <near|far> | lab aim <pistol|rifle|unarmed|melee|throw> | lab rate <k> (0 = pause) | lab step <s> | lab style <on|off> | lab arms <auto|hang|pockets|behind|folded>',
+      'lab mode <idle|walk|tread|circle|compass|stops|aim> [speed] [low] | lab cast <random [seed] [n]|story|player> | lab cam <lineup|close|face|profile|torso|side|back|feet|free> [index] [extra distance] | lab detail <near|far> | lab aim <pistol|rifle|unarmed|melee|throw> | lab rate <k> (0 = pause) | lab step <s> | lab style <on|off> | lab arms <auto|hang|pockets|behind|folded> | lab limp <left|right|off> | lab clip <name|off> [degrees turned]',
     help: 'Character lab: animation mode, cast, camera, mesh detail',
     run: (args) => {
       switch (args[0]) {
@@ -415,6 +429,16 @@ export function setupCharacterLab(engine: Engine): void {
           state.styled = args[1] !== 'off';
           restyle();
           return `styles ${state.styled ? 'personal' : 'neutral'}`;
+        case 'clip':
+          state.clip = clips[args[1] ?? ''] ?? null;
+          if (!state.clip && args[1] !== 'off')
+            throw new CommandError(`clips: ${Object.keys(clips).sort().join(' ')}`);
+          state.turned = Number(args[2] ?? 0);
+          state.clipTime = 0;
+          return `clip ${args[1]}`;
+        case 'limp':
+          state.limp = args[1] === 'left' ? 1 : args[1] === 'right' ? -1 : 0;
+          return `limp ${args[1] ?? 'off'}`;
         case 'arms': {
           const arms = args[1];
           if (arms === 'auto') state.arms = null;

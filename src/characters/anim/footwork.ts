@@ -40,6 +40,12 @@ export interface BodyMotion {
   course: number;
 }
 
+/** Where each foot is in its own cycle (0 = the left one): down at 0, up again at `stanceOf`. */
+export interface Steps {
+  phaseOf(foot: 0 | 1): number;
+  stanceOf(foot: 0 | 1): number;
+}
+
 /**
  * free: goes along with the animation; held: stands on its place in the world; step: on its way to where the body wants it;
  * swing: in the air in a gait, what it was off by fades away.
@@ -109,18 +115,9 @@ export class Footwork {
   }
 
   /**
-   * Corrects the legs of `pose`. `phase` and `stance`: the gait (left foot down at 0) and the share of a cycle for which a foot
-   * stands; `restless`: the standing pose itself is changing.
+   * Corrects the legs of `pose`. `steps`: the gait they are in; `restless`: the standing pose itself is changing.
    */
-  update(
-    pose: Pose,
-    motion: BodyMotion,
-    phase: number,
-    stance: number,
-    dt: number,
-    scale: number,
-    restless = false,
-  ): void {
+  update(pose: Pose, motion: BodyMotion, steps: Steps, dt: number, scale: number, restless = false): void {
     if (dt <= 0) return;
     // The way of the body since the last picture, in its own axes.
     const h = motion.heading;
@@ -171,7 +168,7 @@ export class Footwork {
     if (standing) this.stand(dt, scale);
     else if (change < -FOOTWORK.brake && motion.speed < FOOTWORK.brakeBelow) {
       this.halt(motion, -change, dt, scale);
-    } else this.walk(phase, stance, dt, scale);
+    } else this.walk(steps, dt, scale);
     this.place(pose, dt, scale, h);
   }
 
@@ -241,11 +238,12 @@ export class Footwork {
   }
 
   /** Walking and running: a foot that stands keeps its place, one that swings gets back to where the gait has it. */
-  private walk(phase: number, stance: number, dt: number, scale: number): void {
+  private walk(steps: Steps, dt: number, scale: number): void {
     for (let i = 0; i < 2; i++) {
       const f = this.feet[i];
       const leg = legs[i];
-      const own = (phase + i * 0.5) % 1;
+      const own = steps.phaseOf(i as 0 | 1);
+      const stance = steps.stanceOf(i as 0 | 1);
       if (own < stance) {
         if (f.mode === 'step') {
           goal.x = leg.x;

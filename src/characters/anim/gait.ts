@@ -48,6 +48,8 @@ export interface GaitSpec {
   direction?: number;
   /** One of the gaits for moving in a crouch. */
   crouched?: boolean;
+  /** Sparing a hurt leg. `stance` and `foot` are then those of the good one. */
+  limp?: LimpSpec;
   pelvis: {
     /** Height offset from standing at the top of the bob (m, ≤ 0) and bob amplitude (m). */
     drop: number;
@@ -98,6 +100,22 @@ export interface GaitSpec {
     out: number;
     lag: number;
   };
+}
+
+/** The hurt leg bears the weight for a short moment only: the good one hurries to come down, and the trunk leans over it. */
+export interface LimpSpec {
+  /** 1 = the left leg is hurt, −1 = the right one. */
+  side: 1 | -1;
+  /** Fraction of the cycle the hurt foot is on the ground, and from its contact to that of the good foot. */
+  stance: number;
+  gap: number;
+  /** The hurt foot: how far ahead it lands (m), and its pitch at contact and at toe-off (deg): no push-off. */
+  reach: number;
+  contact: number;
+  toeOff: number;
+  /** Lean of the trunk (deg) and drop of the pelvis (m) while the hurt leg stands. */
+  lurch: number;
+  dip: number;
 }
 
 /** Synthesised clip plus diagnostics (for tests). */
@@ -224,6 +242,18 @@ function pelvisRotation(spec: GaitSpec, t: number): V3 {
   return [p.tilt, -yaw * Math.cos(2 * Math.PI * t), p.roll * Math.cos(2 * Math.PI * (t - rollPeak))];
 }
 
+/** The gait as the hurt leg takes part in it. */
+function hurtLeg(spec: GaitSpec, { stance, reach, contact, toeOff }: LimpSpec): GaitSpec {
+  return { ...spec, stance, foot: { ...spec.foot, reach, contact, toeOff } };
+}
+
+/** How much the hurt leg bears at cycle time t (0..1). */
+function sparing({ limp }: GaitSpec, t: number): number {
+  if (!limp) return 0;
+  const start = limp.side > 0 ? 0 : 1 - limp.gap;
+  return Math.max(0, Math.cos(2 * Math.PI * (t - start - limp.stance / 2)));
+}
+
 export function synthesizeGait(spec: GaitSpec): GaitResult {
   const rest = restOffsets(DEFAULT_BODY);
   const hipsRest: V3 = [...rest.hips];
@@ -232,9 +262,12 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
   const reach = L1 + L2 - REACH_MARGIN;
   const p = spec.pelvis;
   const course = courseOf(spec);
+  const { limp } = spec;
+  const own = (side: 1 | -1): GaitSpec => (limp?.side === side ? hurtLeg(spec, limp) : spec);
+  const second = !limp ? 0.5 : limp.side > 0 ? limp.gap : 1 - limp.gap;
   const legs = [
-    { side: 1, offset: 0, joint: rest.upperLegL },
-    { side: -1, offset: 0.5, joint: rest.upperLegR },
+    { side: 1, offset: 0, joint: rest.upperLegL, spec: own(1) },
+    { side: -1, offset: second, joint: rest.upperLegR, spec: own(-1) },
   ] as const;
 
   // Pass 1: pelvis height — the bob, lowered wherever a stance leg could not reach its foot.
@@ -243,7 +276,8 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
   let maxLowering = 0;
   for (let i = 0; i < SAMPLES; i++) {
     const t = i / SAMPLES;
-    const y = p.drop - p.bob + p.bob * Math.cos(4 * Math.PI * (t - p.high));
+    const dip = limp ? limp.dip * sparing(spec, t) : 0;
+    const y = p.drop - p.bob - dip + p.bob * Math.cos(4 * Math.PI * (t - p.high));
     desired.push(y);
     const shift = p.shift * Math.cos(2 * Math.PI * (t - spec.stance / 2));
     const rot = qEuler(...pelvisRotation(spec, t));
@@ -251,7 +285,7 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
     for (const leg of legs) {
       const tau = wrap(t - leg.offset);
       const yaw = qEuler(0, leg.side * spec.foot.toeOut, 0);
-      const foot = footAt(spec, course, tau, leg.side, yaw);
+      const foot = footAt(leg.spec, course, tau, leg.side, yaw);
       const off = qRotate(rot, leg.joint);
       // Hip joint = hips + off; find the highest pelvis y that keeps |ankle − hip| ≤ reach.
       const dx = foot.ankle[0] - (shift * course.across[0] + off[0]);
@@ -305,7 +339,7 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
     ];
     const tau = wrap(t - leg.offset);
     const yaw = qEuler(0, leg.side * spec.foot.toeOut, 0);
-    const foot = footAt(spec, course, tau, leg.side, yaw);
+    const foot = footAt(leg.spec, course, tau, leg.side, yaw);
     const J = add(hips, qRotate(rot, leg.joint));
     // Knee toward the toes: pole = the foot's forward direction.
     const solved = solveLegWorld(
@@ -329,7 +363,6 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
       footLocal: eulerDeg(qMul(qInv(shinW), footW)),
     };
   };
-  const beta = spec.stance;
   for (let i = 0; i < SAMPLES; i++) {
     const t = i / SAMPLES;
     const shift = shiftAt(t);
@@ -344,7 +377,7 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
         // Swing: the ankle eases from its toe-off angle through neutral (a little flexed to
         // clear the toes) to its contact angle — relative to the shin, as a real foot hangs.
         const s = r.foot.swing ?? 0;
-        const off = solveLeg(leg.offset + beta - 1e-4, leg).footLocal;
+        const off = solveLeg(leg.offset + leg.spec.stance - 1e-4, leg).footLocal;
         const on = solveLeg(leg.offset + 1, leg).footLocal;
         const kOff = 1 - smooth(s / 0.45);
         const kOn = smooth((s - 0.5) / 0.5);
@@ -355,7 +388,7 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
           off[2] * kOff + on[2] * kOn,
         ];
         if (spec.foot.level) {
-          const pitch = spec.foot.toeOff * kOff - spec.foot.contact * kOn + mid;
+          const pitch = leg.spec.foot.toeOff * kOff - leg.spec.foot.contact * kOn + mid;
           const yaw = qEuler(0, leg.side * spec.foot.toeOut, 0);
           footLocal = eulerDeg(qMul(qInv(r.shinW), qMul(yaw, qEuler(pitch, 0, 0))));
         }
@@ -375,12 +408,22 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
     const bobPhase = Math.cos(4 * Math.PI * (t - p.high));
     const extraLean = spec.trunk.bounce * (0.5 - 0.5 * bobPhase);
     const thoraxYaw = -(1 + spec.trunk.counter) * pr[1];
-    push('spine', t, [lean * 0.45 + extraLean * 0.5 - pr[0] * 0.5, thoraxYaw * 0.45, -pr[2] * 0.6]);
-    push('chest', t, [lean * 0.55 + extraLean * 0.5 - pr[0] * 0.5, thoraxYaw * 0.55, -pr[2] * 0.4]);
+    // Over the hurt leg while it stands (Z− = to the left).
+    const lurch = limp ? -limp.side * limp.lurch * sparing(spec, t) : 0;
+    push('spine', t, [
+      lean * 0.45 + extraLean * 0.5 - pr[0] * 0.5,
+      thoraxYaw * 0.45,
+      -pr[2] * 0.6 + lurch * 0.55,
+    ]);
+    push('chest', t, [
+      lean * 0.55 + extraLean * 0.5 - pr[0] * 0.5,
+      thoraxYaw * 0.55,
+      -pr[2] * 0.4 + lurch * 0.45,
+    ]);
     // The head stays level and looks ahead.
     const worldYaw = pr[1] + thoraxYaw;
-    push('neck', t, [-(lean + extraLean) * 0.45, -worldYaw * 0.4, 0]);
-    push('head', t, [-(lean + extraLean) * 0.45, -worldYaw * 0.6, 0]);
+    push('neck', t, [-(lean + extraLean) * 0.45, -worldYaw * 0.4, -lurch * 0.4]);
+    push('head', t, [-(lean + extraLean) * 0.45, -worldYaw * 0.6, -lurch * 0.3]);
     // Arms swing opposite to the legs (the left arm leads when the right leg does).
     const arms = spec.arms;
     for (const side of [1, -1] as const) {
@@ -405,7 +448,9 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
     speed: spec.speed,
     direction: spec.direction ?? 0,
     crouched: spec.crouched ?? false,
-    stance: spec.stance,
+    stances: [legs[0].spec.stance, legs[1].spec.stance],
+    limp: limp?.side ?? 0,
+    second,
   };
   return { clip, maxLowering, maxSlip, minClearance };
 }

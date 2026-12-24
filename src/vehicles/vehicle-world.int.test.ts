@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildClipLibrary } from '../characters/anim/clip-library';
-import { NpcManager } from '../characters/npc/npc-character';
+import { NpcManager } from '../characters/npc/npc-manager';
 import { randomAppearance } from '../characters/rig/appearance';
 import { createCharacterMaterial } from '../characters/rig/character-mesh';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../content/animations';

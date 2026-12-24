@@ -45,5 +45,7 @@ export const STIMULI: StimulusTable = {
     lasts: 0.6,
     height: 0.8,
   },
+  /** Somebody hurt calls for help. */
+  cry: { loudness: 30, visible: 0, threat: 0.05, reach: 3, interest: 0.75, lasts: 0.6, height: 0.4 },
   body: { loudness: 0, visible: 28, threat: 0.2, reach: 4, interest: 0.7, lasts: 0.6, height: 0.3 },
 };

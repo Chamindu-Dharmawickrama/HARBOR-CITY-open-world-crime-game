@@ -1,5 +1,5 @@
 import { StimulusBoard } from '../../ai/senses/stimulus';
-import type { NpcManager } from '../../characters/npc/npc-character';
+import type { NpcManager } from '../../characters/npc/npc-manager';
 import { STIMULI } from '../../content/senses';
 import { WEAPONS } from '../../content/weapons';
 import { clamp } from '../../core/math';
@@ -49,6 +49,7 @@ export function setupStimuli({ bus }: Engine, npcs: NpcManager, vehicles: Vehicl
       if (npc.state === 'down' || npc.state === 'dead') {
         const { x, y, z } = npc.downRoot;
         board.raise('body', x, y, z, { victim: npc.entity });
+        if (npc.calling) board.raise('cry', x, y, z, { source: npc.entity, victim: npc.entity });
       } else if (npc.aim.aiming && npc.aim.style !== 'unarmed' && npc.alive) {
         const { x, y, z } = npc.motor.position;
         board.raise('gun', x, y, z, { source: npc.entity });

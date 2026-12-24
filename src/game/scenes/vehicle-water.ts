@@ -1,4 +1,4 @@
-import type { NpcManager } from '../../characters/npc/npc-character';
+import type { NpcManager } from '../../characters/npc/npc-manager';
 import type { EventBus, GameEvents } from '../../core/events';
 import type { Rng } from '../../core/rng';
 import type { FixedSystem, RenderSystem } from '../../ecs/scheduler';

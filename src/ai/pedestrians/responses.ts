@@ -57,7 +57,9 @@ export class Responses {
   judge(p: Pedestrian, s: Situation, focus: Impression, now: number): void {
     const d = Math.hypot(focus.x - p.pos.x, focus.z - p.pos.z);
     const { kind } = focus;
-    if (focus.seen && d < RESPOND.helpFrom && (kind === 'body' || kind === 'struck' || kind === 'crash')) {
+    const heard = kind === 'cry';
+    const hurt = heard || (focus.seen && (kind === 'body' || kind === 'struck' || kind === 'crash'));
+    if (hurt && d < RESPOND.helpFrom) {
       const lying = this.lyingAt(focus);
       // Nobody leaves the one they came with lying there.
       const own = lying && p.companion?.npc.entity === focus.victim;
@@ -95,7 +97,10 @@ export class Responses {
       case 'help':
         if (focus.victim >= 0 && !this.lyingAt(focus)) p.mind.until = Math.min(p.mind.until, now + 1.5);
         if (d > RESPOND.helpAt) steering.approach(p, focus.x, focus.z, RESPOND.hurry, dt);
-        else steering.stand(p, dt, dx, dz);
+        else {
+          steering.stand(p, dt, dx, dz);
+          this.lyingAt(focus)?.tend(dt);
+        }
         return true;
       case 'confront':
         if (d > RESPOND.confrontAt) steering.approach(p, focus.x, focus.z, RESPOND.approach, dt);
@@ -169,11 +174,11 @@ export class Responses {
   }
 
   /** The person a stimulus is about still lies there. */
-  private lyingAt(focus: Impression): boolean {
-    if (focus.victim < 0) return false;
+  private lyingAt(focus: Impression): NpcCharacter | null {
+    if (focus.victim < 0) return null;
     for (const npc of this.deps.nearby.peopleWithin(focus.x, focus.z, 6, this.people))
-      if (npc.entity === focus.victim) return npc.knockedDown;
-    return false;
+      if (npc.entity === focus.victim) return npc.knockedDown ? npc : null;
+    return null;
   }
 
   /** Nothing solid at the height of the hips on the straight way there. */

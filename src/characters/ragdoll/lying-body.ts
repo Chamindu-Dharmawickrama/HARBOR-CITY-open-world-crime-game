@@ -1,9 +1,11 @@
 import type { RigidBody } from '@dimforge/rapier3d-compat';
-import { smoothstep } from '../../core/math';
+import * as THREE from 'three';
+import { clamp, smoothstep } from '../../core/math';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import { Pose } from '../anim/pose';
 import { MOTOR, type MotorEnvironment } from '../controller/character-motor';
+import { BONE_INDEX } from '../rig/skeleton-def';
 import type { Ragdoll } from './ragdoll';
 
 /** The pelvis of someone lying is this far above what carries them (m). */
@@ -28,6 +30,14 @@ const LYING = {
   tries: 5,
   /** Whatever they lie on has moved by this much (m): they fall off it. */
   carried: 0.05,
+  /** Level enough to stretch out on (normal y); a body takes this much room each way (m), at this height, this wide. */
+  level: 0.985,
+  length: 0.95,
+  stretchY: 0.3,
+  stretchRadius: 0.16,
+  /** Crawling: what is this far ahead (m) counts, and the ground there may differ by this much (m). */
+  ahead: 1.25,
+  step: 0.1,
 } as const;
 
 const CARRIES = interactionGroups(0xffff, Group.WORLD | Group.PROP | Group.VEHICLE | Group.SEABED);
@@ -36,6 +46,10 @@ const WALLS = interactionGroups(0xffff, Group.WORLD | Group.PROP);
 
 const hit = createRayHit();
 const pelvis = { x: 0, y: 0, z: 0 };
+const upward = new THREE.Vector3(0, 1, 0);
+const place = new THREE.Vector3();
+const turnBack = new THREE.Quaternion();
+const hipsWas = new THREE.Quaternion();
 
 /** How a ragdoll ends: where it is, set down on the ground below it, or where the person stood. */
 export type LayDown = 'here' | 'ground' | 'stand';
@@ -49,6 +63,8 @@ export class LyingBody {
   readonly pose = new Pose();
   /** The pose hangs on this point; while they get up it glides to where they will stand. */
   readonly root = { x: 0, y: 0, z: 0, yaw: 0 };
+  /** They lie on open, level ground. */
+  level = false;
   private pelvisY = 0;
   private readonly from = { x: 0, y: 0, z: 0 };
   private readonly to = { x: 0, y: 0, z: 0 };
@@ -70,15 +86,85 @@ export class LyingBody {
     r.yaw = ragdoll.heading();
     this.carrier = null;
     this.tries = 0;
+    this.level = false;
     let height: number | undefined;
     if (how === 'stand') r.y = standY;
     else if (this.below(pelvis.x, pelvis.y, pelvis.z)) {
       r.y = Math.min(hit.y, pelvis.y);
-      this.carriedBy(this.onVehicle() ? (hit.collider?.parent() ?? null) : null);
+      const onVehicle = this.onVehicle();
+      this.level = !onVehicle && hit.ny > LYING.level && !this.env.isWater(pelvis.x, pelvis.z);
+      this.carriedBy(onVehicle ? (hit.collider?.parent() ?? null) : null);
     } else r.y = pelvis.y - LYING_PELVIS;
     if (how !== 'here') height = r.y + LYING_PELVIS;
     this.pelvisY = height ?? pelvis.y;
     ragdoll.writePose(this.pose, r.x, r.y, r.z, r.yaw, 1, height);
+  }
+
+  /** Is there room to lie stretched out along `yaw`, the pelvis where it is? */
+  stretches(yaw: number): boolean {
+    const { x, y, z } = this.root;
+    const dx = Math.sin(yaw);
+    const dz = Math.cos(yaw);
+    for (const way of [1, -1]) {
+      const { length, stretchY, stretchRadius } = LYING;
+      const free = this.physics.castSphere(
+        x,
+        y + stretchY,
+        z,
+        dx * way,
+        0,
+        dz * way,
+        stretchRadius,
+        length,
+        SOLID,
+      );
+      if (free < length || !this.levelAt(x + dx * way * length * 0.8, z + dz * way * length * 0.8))
+        return false;
+    }
+    return true;
+  }
+
+  /** Can they go on crawling the way they face? */
+  freeAhead(): boolean {
+    const { x, y, z, yaw } = this.root;
+    const dx = Math.sin(yaw);
+    const dz = Math.cos(yaw);
+    const { ahead, stretchY, stretchRadius } = LYING;
+    if (this.physics.castSphere(x, y + stretchY, z, dx, 0, dz, stretchRadius, ahead, SOLID) < ahead)
+      return false;
+    return this.levelAt(x + dx * ahead, z + dz * ahead);
+  }
+
+  /** The same body seen from a root that faces another way. */
+  face(yaw: number): void {
+    const { pose, root } = this;
+    turnBack.setFromAxisAngle(upward, root.yaw - yaw);
+    place.set(pose.hips[0], 0, pose.hips[2]).applyQuaternion(turnBack);
+    pose.hips[0] = place.x;
+    pose.hips[2] = place.z;
+    const o = BONE_INDEX.hips * 4;
+    hipsWas.fromArray(pose.rot, o).premultiply(turnBack).toArray(pose.rot, o);
+    root.yaw = yaw;
+  }
+
+  /** Crawls on by (dx, dz) m over level ground. */
+  shift(dx: number, dz: number): void {
+    const { root: r } = this;
+    const { x, y, z } = r;
+    r.x = x + dx;
+    r.z = z + dz;
+    if (!this.physics.castRay(r.x, y + LYING.up, r.z, 0, -1, 0, 2 * LYING.up, hit, WALLS)) return;
+    r.y += clamp(hit.y - y, -0.01, 0.01);
+    this.pelvisY += r.y - y;
+  }
+
+  private levelAt(x: number, z: number): boolean {
+    const { y } = this.root;
+    if (this.env.isWater(x, z)) return false;
+    return (
+      this.physics.castRay(x, y + LYING.up, z, 0, -1, 0, 2 * LYING.up, hit, WALLS) &&
+      Math.abs(hit.y - y) < LYING.step
+    );
   }
 
   /** Height of what is below a tumbling body, `otherwise` over open water or nothing. */

@@ -5,6 +5,7 @@ import type {
   RigidBody,
   Vector,
 } from '@dimforge/rapier3d-compat';
+import type { Injury } from '../injury';
 import { Group, interactionGroups, membershipOf } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld, type RayHit } from '../../physics/physics-world';
 import { approach, paceOf } from './ground-speed';
@@ -130,6 +131,8 @@ export class CharacterMotor {
   readonly velocity = { x: 0, y: 0, z: 0 };
   /** How the ground under them rises, per metre toward +X and +Z (the picture tilts their feet by it). */
   readonly slope = { x: 0, z: 0 };
+  /** A hurt leg slows them down. */
+  injury: Injury | null = null;
   /** Measured horizontal ground speed (m/s) — what the animation should show. */
   speed = 0;
   /** Downward speed at the last landing (m/s) and a counter that increments on each landing. */
@@ -291,7 +294,8 @@ export class CharacterMotor {
 
     // Horizontal intent.
     const mag = dead ? 0 : Math.min(1, Math.hypot(cmd.moveX, cmd.moveZ));
-    const target = mag * this.speedFor(cmd.speed, swimming);
+    const pace = this.speedFor(cmd.speed, swimming);
+    const target = mag * (this.injury?.slowed(pace) ?? pace);
     const dirX = mag > 1e-4 ? cmd.moveX / Math.hypot(cmd.moveX, cmd.moveZ) : 0;
     const dirZ = mag > 1e-4 ? cmd.moveZ / Math.hypot(cmd.moveX, cmd.moveZ) : 0;
     if (!dead) {
@@ -299,8 +303,8 @@ export class CharacterMotor {
       this.yaw = turnToward(this.yaw, faceTarget, MOTOR.turnRate * dt * (cmd.faceYaw !== null ? 2 : 1));
     }
     if (this.weighty && this.grounded && !swimming && !dead) {
-      const pace = paceOf(this.velocity.x, this.velocity.z, dirX * target, dirZ * target);
-      approach(this.velocity, dirX * target, dirZ * target, pace * dt);
+      const push = paceOf(this.velocity.x, this.velocity.z, dirX * target, dirZ * target);
+      approach(this.velocity, dirX * target, dirZ * target, push * dt);
     } else {
       const accel = swimming ? MOTOR.waterAccel : this.grounded ? MOTOR.groundAccel : MOTOR.airAccel;
       const deadDrag = dead && this.grounded ? 8 : 0;

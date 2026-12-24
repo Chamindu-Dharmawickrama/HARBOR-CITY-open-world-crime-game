@@ -235,3 +235,70 @@ export const CROUCHED_GAITS: readonly GaitSpec[] = [
     return { ...gait, trunk: CROUCH_WALK.trunk, pelvis: { ...gait.pelvis, tilt: CROUCH_WALK.pelvis.tilt } };
   }),
 ];
+
+interface Limping {
+  name: string;
+  speed: number;
+  stride: number;
+  /** Good foot: share of the cycle on the ground, how far ahead it lands (m), pitch at toe-off (deg). */
+  stance: number;
+  reach: number;
+  toeOff: number;
+  /** Hurt foot: the same, and from its contact to that of the good one. */
+  short: number;
+  hurtReach: number;
+  gap: number;
+  lift: number;
+  lean: number;
+  lurch: number;
+}
+
+const LIMPS: readonly Limping[] = [
+  {
+    ...{ name: 'limpSlow', speed: 0.7, stride: 0.84, stance: 0.74, reach: 0.2, toeOff: 44 },
+    ...{ short: 0.46, hurtReach: 0.24, gap: 0.4, lift: 0.05, lean: 4, lurch: 9 },
+  },
+  {
+    ...{ name: 'limp', speed: 1.4, stride: 1.2, stance: 0.66, reach: 0.24, toeOff: 52 },
+    ...{ short: 0.4, hurtReach: 0.26, gap: 0.39, lift: 0.07, lean: 6, lurch: 11 },
+  },
+  {
+    ...{ name: 'hobble', speed: 2.8, stride: 1.75, stance: 0.42, reach: 0.27, toeOff: 48 },
+    ...{ short: 0.25, hurtReach: 0.24, gap: 0.4, lift: 0.12, lean: 11, lurch: 10 },
+  },
+];
+
+const limping = (l: Limping, side: 1 | -1): GaitSpec => ({
+  name: `${l.name}${side > 0 ? 'L' : 'R'}`,
+  speed: l.speed,
+  stride: l.stride,
+  stance: l.stance,
+  pelvis: { drop: -0.02, bob: 0.012, high: 0.3, tilt: 4, yaw: 2, roll: 3, shift: 0.02 },
+  foot: {
+    contact: 10,
+    flat: 0.2,
+    heelRise: 0.55,
+    toeOff: l.toeOff,
+    reach: l.reach,
+    lift: l.lift + 0.02,
+    liftAt: 0.35,
+    width: 0.13,
+    toeOut: 9,
+  },
+  trunk: { lean: l.lean, counter: 0.3, bounce: 1 },
+  // The arms swing little: they are busy keeping the balance.
+  arms: { swing: 6, mean: 4, elbow: 34, elbowSwing: 10, out: 13, lag: 0.05 },
+  limp: {
+    side,
+    stance: l.short,
+    gap: l.gap,
+    reach: l.hurtReach,
+    contact: 3,
+    toeOff: 14,
+    lurch: l.lurch,
+    dip: 0.02,
+  },
+});
+
+/** Sparing the left or the right leg, from a slow walk to a hobbling run. */
+export const LIMPING_GAITS: readonly GaitSpec[] = LIMPS.flatMap((l) => [limping(l, 1), limping(l, -1)]);

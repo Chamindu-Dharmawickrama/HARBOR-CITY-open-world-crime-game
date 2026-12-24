@@ -532,6 +532,27 @@ order; this is what the code adds to it.
   slower, so that enough of them still land on top; its limits are the same.
 - *To look at:* `dummy 5 5`, then `knock 5 5`; `knock 5 5 dead` for limp bodies, `knock player 6` for yourself.
 
+**P2-08 · Injuries** · **done**
+
+- *Injury* (`characters/injury.ts`): a blow, a crash or a fall from 2.5 m hurts a leg. It gets better at one fiftieth per second, so
+  a pistol bullet leaves a limp for about half a minute. A hurt leg also sets how fast they can go, on the sidewalk, in flight,
+  in a fight and in uniform alike.
+- *Limp* (`GaitSpec.limp`): three gaits per side from the same synthesis as the others. The hurt foot stands for a short moment, the
+  good one hurries down, the trunk leans over. Footstep sounds follow the uneven beat. Standing, the weight is on the good leg.
+- *Laid up* (`npc/wounded.ts`): one blow of 45 % of the health, or less than 30 % left, and people of the street sink down. On their
+  back they hold the wound, wave and call; on their front they drag themselves 1.5 to 4.5 m out of the way first. With no room to
+  stretch out they stay as they fell. After 30 to 50 s they get up with a limp.
+- *Help:* a new stimulus `cry` (heard 30 m away) brings passers-by. Every second a helper is at their side takes three more seconds off the time they lie there.
+- *Figures* (`anim/figure.ts`): clips given by where hands and feet are. P2-09 builds its gestures the same way.
+- *Decided:* who fights, officers and story characters limp or not at all, but never stay down: fights and missions stay as they
+  were. The player does not limp. Calls are a gesture and a stimulus, there is no voice for them yet.
+- *Found on the way:* somebody run over who had got up again stood there for ever, on `main` as well. They walk on now.
+- *Result (REG-C05):* shot in the leg they limp off, the hurt foot on the ground less than 0.8 times as long as the good one, at under
+  70 % of the pace of an unhurt runaway (before: no difference). Hit at 35 km/h they lie for 20 to 90 s, with helpers less than
+  80 % of that (before: up after 3.8 s).
+- *To look at:* `dummy 5 5`, then `injure badly 5` or `injure left 5`; in the lab `lab limp left` with `lab mode walk 1.4`, and
+  `lab clip crawlL 70`.
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.

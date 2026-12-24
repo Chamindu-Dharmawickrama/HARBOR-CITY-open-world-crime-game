@@ -47,7 +47,7 @@ const share = (people: readonly Pedestrian[], test: (p: Pedestrian) => boolean):
 
 /** What happens at (0, 0), 20 m in front of them. */
 const EVENTS: Record<
-  Exclude<StimulusKind, 'shot' | 'explosion' | 'bump' | 'struck'>,
+  Exclude<StimulusKind, 'shot' | 'explosion' | 'bump' | 'struck' | 'cry'>,
   (rig: CollisionRig) => void
 > = {
   crash: (rig) => {

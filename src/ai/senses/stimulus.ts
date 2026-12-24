@@ -1,6 +1,6 @@
 /** What people can notice. A new situation is a new kind with a row of numbers (content/senses.ts). */
 export type StimulusKind =
-  'shot' | 'explosion' | 'crash' | 'bump' | 'struck' | 'fight' | 'horn' | 'gun' | 'fire' | 'body';
+  'shot' | 'explosion' | 'crash' | 'bump' | 'struck' | 'fight' | 'horn' | 'gun' | 'fire' | 'cry' | 'body';
 
 /** How a kind of stimulus reaches people, and what it means to them (content data). */
 export interface StimulusDef {

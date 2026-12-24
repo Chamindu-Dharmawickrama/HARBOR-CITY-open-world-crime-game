@@ -353,7 +353,6 @@ export function setupCombat(
     const z = p.z + fz * distance - Math.sin(yaw) * sideways;
     const npc = vw.npcs.spawn(randomAppearance(engine.rngs.get('dummies')), x, p.y + 0.1, z);
     npc.pinned = true;
-    npc.handTo('script');
     npc.motor.yaw = yaw + Math.PI;
     const t = core.targetOf(npc);
     if (!t) throw new CommandError('dummy has no combat target');
@@ -434,6 +433,15 @@ export function setupCombat(
       return `Dummies ${ids.join(', ')}.`;
     },
   });
+  const nearestPeople = (count: number): NpcCharacter[] => {
+    const from = player.motor.position;
+    const away = (n: NpcCharacter): number =>
+      (n.motor.position.x - from.x) ** 2 + (n.motor.position.z - from.z) ** 2;
+    return vw.npcs.npcs
+      .filter((n) => n.alive && !n.knockedDown && n.state !== 'seated')
+      .sort((a, b) => away(a) - away(b))
+      .slice(0, count);
+  };
   commands.register({
     name: 'knock',
     usage: 'knock [count] [m/s] [dead] | knock player [m/s]',
@@ -446,18 +454,32 @@ export function setupCombat(
         player.knockdown(-Math.sin(yaw) * speed, 2, -Math.cos(yaw) * speed);
         return 'Down you go.';
       }
-      const count = numberArg(args, 0, 'count', 1);
-      const away = (n: NpcCharacter): number =>
-        (n.motor.position.x - from.x) ** 2 + (n.motor.position.z - from.z) ** 2;
-      const people = vw.npcs.npcs.filter((n) => n.alive && !n.knockedDown && n.state !== 'seated');
-      people.sort((a, b) => away(a) - away(b));
-      for (const n of people.slice(0, count)) {
-        const d = Math.sqrt(away(n)) || 1;
+      const people = nearestPeople(numberArg(args, 0, 'count', 1));
+      for (const n of people) {
         const { x, z } = n.motor.position;
+        const d = Math.hypot(x - from.x, z - from.z) || 1;
         if (args[2] === 'dead') n.health = 0;
         vw.npcs.knockDown(n, ((x - from.x) / d) * speed, 2, ((z - from.z) / d) * speed);
       }
-      return `${Math.min(count, people.length)} thrown over at ${speed} m/s.`;
+      return `${people.length} thrown over at ${speed} m/s.`;
+    },
+  });
+  commands.register({
+    name: 'injure',
+    usage: 'injure <left|right|badly> [count]',
+    help: 'Hurt a leg of the nearest people, or hurt them so badly that they lie down',
+    run: (args) => {
+      const what = args[0];
+      if (what !== 'left' && what !== 'right' && what !== 'badly')
+        throw new CommandError('usage: injure <left|right|badly> [count]');
+      const people = nearestPeople(numberArg(args, 1, 'count', 1));
+      for (const n of people) {
+        n.injury.blow(what === 'right' ? 'legR' : 'legL', 0.3);
+        if (what !== 'badly') continue;
+        n.injury.severe = true;
+        n.sinkDown(0, 0);
+      }
+      return `${people.length} hurt.`;
     },
   });
   const nearestTarget = (filter: (t: CombatTarget) => boolean): CombatTarget | null => {
