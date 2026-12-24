@@ -1,5 +1,6 @@
 import type { ImpulseJoint, RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { smoothstep } from '../../core/math';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import type { Thing } from '../../physics/contacts';
 import type { DrawnBody } from '../../physics/drawn-body';
@@ -7,6 +8,8 @@ import type { PhysicsWorld } from '../../physics/physics-world';
 import type { Pose } from '../anim/pose';
 import type { CharacterView } from '../rig/character-view';
 import { BONE_INDEX, BONE_PARENT, BONES, type BoneName } from '../rig/skeleton-def';
+import { BALL_JOINTS, HINGES } from './anatomy';
+import { Muscles } from './muscles';
 
 /** Ragdoll parts collide with the world, street furniture, vehicles, debris and the harbour bed — not with each other. */
 export const RAGDOLL_GROUPS = interactionGroups(
@@ -33,10 +36,6 @@ interface PartSpec {
   bone: BoneName;
   /** Parent part (−1 for the pelvis). */
   parent: number;
-  /** Bones between the parent's bone and this one that are frozen at rest (e.g. the chest). */
-  joint: 'root' | 'ball' | 'hinge';
-  /** Hinge limits about the bone's local X axis (rad). */
-  limits?: readonly [number, number];
   shape: 'box' | 'capsule' | 'ball';
   /** Box half extents / capsule [radius, half length] / ball [radius], reference (1.8 m) units. */
   size: readonly number[];
@@ -56,7 +55,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'hips',
     parent: -1,
-    joint: 'root',
     shape: 'box',
     size: [0.16, 0.1, 0.1],
     centre: [0, -0.01, 0],
@@ -65,7 +63,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'spine',
     parent: 0,
-    joint: 'ball',
     shape: 'box',
     size: [0.18, 0.24, 0.11],
     centre: [0, 0.22, 0],
@@ -74,7 +71,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'neck',
     parent: 1,
-    joint: 'ball',
     shape: 'box',
     size: [0.1, 0.12, 0.11],
     centre: [0, 0.17, 0.01],
@@ -83,7 +79,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'upperArmL',
     parent: 1,
-    joint: 'ball',
     shape: 'capsule',
     size: [0.055, 0.1],
     centre: [0, -0.14, 0],
@@ -92,8 +87,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'lowerArmL',
     parent: 3,
-    joint: 'hinge',
-    limits: [-2.5, 0.05],
     shape: 'capsule',
     size: [0.05, 0.14],
     centre: [0, -0.2, 0],
@@ -102,7 +95,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'upperArmR',
     parent: 1,
-    joint: 'ball',
     shape: 'capsule',
     size: [0.055, 0.1],
     centre: [0, -0.14, 0],
@@ -111,8 +103,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'lowerArmR',
     parent: 5,
-    joint: 'hinge',
-    limits: [-2.5, 0.05],
     shape: 'capsule',
     size: [0.05, 0.14],
     centre: [0, -0.2, 0],
@@ -121,7 +111,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'upperLegL',
     parent: 0,
-    joint: 'ball',
     shape: 'capsule',
     size: [0.08, 0.15],
     centre: [0, -0.215, 0],
@@ -130,8 +119,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'lowerLegL',
     parent: 7,
-    joint: 'hinge',
-    limits: [-0.05, 2.5],
     shape: 'capsule',
     size: [0.065, 0.17],
     centre: [0, -0.22, 0.02],
@@ -140,7 +127,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'upperLegR',
     parent: 0,
-    joint: 'ball',
     shape: 'capsule',
     size: [0.08, 0.15],
     centre: [0, -0.215, 0],
@@ -149,8 +135,6 @@ const PARTS: readonly PartSpec[] = [
   {
     bone: 'lowerLegR',
     parent: 9,
-    joint: 'hinge',
-    limits: [-0.05, 2.5],
     shape: 'capsule',
     size: [0.065, 0.17],
     centre: [0, -0.22, 0.02],
@@ -167,6 +151,14 @@ const MAX_SPEED = 28;
  * one that starts overlapping a car or a wall is eased out instead of shot away.
  */
 const EARLY_TIME = 0.3;
+/** Pelvis and chest, the first parts. */
+const TRUNK = 2;
+/** The trunk has come to rest: slower than this (m/s, rad/s) for so long (s). */
+const SETTLED = { speed: 0.5, turn: 1.8, time: 0.15 } as const;
+/** Whoever is awake then waits until their limbs are slower than this (m/s), but no longer than this (s). */
+const LIMBS = { speed: 0.8, wait: 0.4 } as const;
+/** People brace themselves while the trunk is faster than `full` (m/s); once it is slower than `none` they let go. */
+const BRACE = { none: 0.8, full: 2.5 } as const;
 
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
@@ -188,8 +180,8 @@ const BETWEEN: readonly (readonly number[])[] = PARTS.map((p) => {
 
 /**
  * A physics ragdoll for one character: 11 Rapier bodies posed from the character's current
- * skeleton, joined by spherical joints (hips, shoulders, neck, waist — damped, no cone limits)
- * and limited hinges (knees, elbows). Bones without a part of their own (chest, clavicles, head,
+ * skeleton, joined by ball joints (hips, shoulders, neck, waist) and hinges (knees, elbows) that go
+ * as far as those of a body do, with muscles for whoever is conscious. Bones without a part of their own (chest, clavicles, head,
  * hands, feet) keep the rotation they had when it started, in the joints and in the pose, so the
  * hand-over from the animation is seamless. `writePose` maps the bodies back onto the skeleton.
  */
@@ -197,9 +189,14 @@ export class Ragdoll {
   readonly bodies: RigidBody[] = [];
   private readonly drawn: DrawnBody[] = [];
   readonly joints: ImpulseJoint[] = [];
-  /** Seconds since creation, and seconds all parts have been nearly still. */
+  private readonly muscles: Muscles;
+  /** Seconds since creation, seconds all parts have been nearly still, and seconds the trunk has. */
   age = 0;
   stillTime = 0;
+  private trunkStill = 0;
+  private limbsMoving = true;
+  /** Muscle tone: 0 = limp, 1 = wide awake (set by whoever owns the body). */
+  tone = 0;
   private readonly scale: number;
   private readonly rot: THREE.Quaternion[] = PARTS.map(() => new THREE.Quaternion());
   /** Speed limit while young (see EARLY_TIME); raised by later pushes. */
@@ -223,6 +220,7 @@ export class Ragdoll {
     who?: Thing,
   ) {
     const { rapier, world } = physics;
+    this.muscles = new Muscles(rapier, world);
     this.scale = height / 1.8;
     const s = this.scale;
     this.earlyCap = Math.hypot(vx, vy, vz) * 1.5 + 3;
@@ -272,23 +270,26 @@ export class Ragdoll {
       const anchor = this.restOffset(PARTS[part.parent].bone, part.bone);
       const parent = this.bodies[part.parent];
       const child = this.bodies[i];
+      const { bone } = part;
       let joint: ImpulseJoint;
-      if (part.joint === 'hinge') {
-        const data = rapier.JointData.revolute(anchor, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
-        data.limitsEnabled = true;
-        data.limits = [part.limits?.[0] ?? -1, part.limits?.[1] ?? 1];
-        joint = world.createImpulseJoint(data, parent, child, true);
-      } else {
-        joint = world.createImpulseJoint(
-          rapier.JointData.spherical(anchor, { x: 0, y: 0, z: 0 }),
-          parent,
-          child,
-          true,
-        );
+      if (bone in HINGES)
+        joint = this.muscles.hinge(parent, child, anchor, HINGES[bone as keyof typeof HINGES]);
+      else {
+        q2.identity();
+        for (const b of BETWEEN[i]) q2.multiply(this.startOf(b, q1));
+        const spec = BALL_JOINTS[bone as keyof typeof BALL_JOINTS];
+        ({ joint } = this.muscles.ball(parent, child, anchor, q2, this.startOf(BONE_INDEX[bone], q1), spec));
       }
       joint.setContactsEnabled(false);
       this.joints.push(joint);
     }
+  }
+
+  /** How a bone was turned against the one above it at the start. */
+  private startOf(bone: number, out: THREE.Quaternion): THREE.Quaternion {
+    const f = this.frozen;
+    const o = bone * 4;
+    return out.set(f[o], f[o + 1], f[o + 2], f[o + 3]);
   }
 
   /**
@@ -306,9 +307,7 @@ export class Ragdoll {
       const i = BONE_INDEX[b];
       v1.copy(rest[i]).applyQuaternion(q2);
       v3.add(v1);
-      const f = i * 4;
-      q1.set(this.frozen[f], this.frozen[f + 1], this.frozen[f + 2], this.frozen[f + 3]);
-      q2.multiply(q1);
+      q2.multiply(this.startOf(i, q1));
     }
     return { x: v3.x, y: v3.y, z: v3.z };
   }
@@ -320,7 +319,7 @@ export class Ragdoll {
       const v = b.linvel();
       b.setLinvel({ x: v.x + dvx, y: v.y + dvy, z: v.z + dvz }, true);
     }
-    this.stillTime = 0;
+    this.stillTime = this.trunkStill = 0;
   }
 
   /**
@@ -340,7 +339,7 @@ export class Ragdoll {
     this.earlyCap = Math.max(this.earlyCap, Math.hypot(dvx, dvy, dvz) * 1.5 + 3);
     const v = body.linvel();
     body.setLinvel({ x: v.x + dvx, y: v.y + dvy, z: v.z + dvz }, true);
-    this.stillTime = 0;
+    this.stillTime = this.trunkStill = 0;
   }
 
   /** Index of the part nearest to a world point (for impulses at a contact). */
@@ -361,11 +360,15 @@ export class Ragdoll {
   /** Tracks how long the ragdoll has been at rest, caps the parts' speed, applies the water. */
   step(dt: number): void {
     this.age += dt;
+    this.muscles.step(dt, this.tone, this.bracing());
     const cap = this.age < EARLY_TIME ? Math.min(MAX_SPEED, this.earlyCap) : MAX_SPEED;
     let moving = false;
+    let tumbling = false;
+    this.limbsMoving = false;
     const water = this.water;
     const inWater = water !== null && this.inWater(water);
-    for (const b of this.bodies) {
+    for (let i = 0; i < this.bodies.length; i++) {
+      const b = this.bodies[i];
       if (inWater && water && !b.isSleeping()) this.wade(b, water.waterLevel, dt);
       const v = b.linvel();
       const w = b.angvel();
@@ -374,9 +377,13 @@ export class Ragdoll {
         const k = cap / Math.sqrt(v2);
         b.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true);
       }
-      if (v2 > 0.04 || w.x * w.x + w.y * w.y + w.z * w.z > 0.5) moving = true;
+      const w2 = w.x * w.x + w.y * w.y + w.z * w.z;
+      if (v2 > 0.04 || w2 > 0.5) moving = true;
+      if (i < TRUNK && (v2 > SETTLED.speed ** 2 || w2 > SETTLED.turn ** 2)) tumbling = true;
+      if (v2 > LIMBS.speed ** 2) this.limbsMoving = true;
     }
     this.stillTime = moving ? 0 : this.stillTime + dt;
+    this.trunkStill = tumbling ? 0 : this.trunkStill + dt;
   }
 
   private inWater(water: RagdollWater): boolean {
@@ -397,8 +404,21 @@ export class Ragdoll {
     b.applyImpulse(impulse, true);
   }
 
+  /** The trunk has come to rest: whatever the limbs do, they are not falling any more. */
+  get landed(): boolean {
+    return this.stillTime > 0 || this.trunkStill > SETTLED.time;
+  }
+
+  /** The fall is over: all is still, or for somebody who is awake as soon as their trunk has come to rest. */
   get settled(): boolean {
-    return this.stillTime > 0.75 || this.age > 9;
+    if (this.stillTime > 0.75 || this.age > 9) return true;
+    return this.tone > 0 && this.trunkStill > (this.limbsMoving ? LIMBS.wait : SETTLED.time);
+  }
+
+  /** People brace themselves as long as they fall or slide. */
+  private bracing(): number {
+    const v = this.bodies[1].linvel();
+    return smoothstep(BRACE.none, BRACE.full, Math.hypot(v.x, v.y, v.z));
   }
 
   /** Pelvis position now, or as the picture shows it (`alpha` between the last two steps). */
@@ -443,11 +463,7 @@ export class Ragdoll {
       if (parent < 0) q1.copy(qInv).multiply(this.rot[p]);
       else {
         q1.copy(this.rot[parent]);
-        for (const f of BETWEEN[p]) {
-          const k = f * 4;
-          q2.set(this.frozen[k], this.frozen[k + 1], this.frozen[k + 2], this.frozen[k + 3]);
-          q1.multiply(q2);
-        }
+        for (const f of BETWEEN[p]) q1.multiply(this.startOf(f, q2));
         q1.invert().multiply(this.rot[p]);
       }
       out.rot[o] = q1.x;

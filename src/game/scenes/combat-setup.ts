@@ -434,6 +434,32 @@ export function setupCombat(
       return `Dummies ${ids.join(', ')}.`;
     },
   });
+  commands.register({
+    name: 'knock',
+    usage: 'knock [count] [m/s] [dead] | knock player [m/s]',
+    help: 'Throw the nearest people over, away from the player (or the player, backward)',
+    run: (args) => {
+      const speed = numberArg(args, 1, 'm/s', 5);
+      const from = player.motor.position;
+      if (args[0] === 'player') {
+        const { yaw } = player.motor;
+        player.knockdown(-Math.sin(yaw) * speed, 2, -Math.cos(yaw) * speed);
+        return 'Down you go.';
+      }
+      const count = numberArg(args, 0, 'count', 1);
+      const away = (n: NpcCharacter): number =>
+        (n.motor.position.x - from.x) ** 2 + (n.motor.position.z - from.z) ** 2;
+      const people = vw.npcs.npcs.filter((n) => n.alive && !n.knockedDown && n.state !== 'seated');
+      people.sort((a, b) => away(a) - away(b));
+      for (const n of people.slice(0, count)) {
+        const d = Math.sqrt(away(n)) || 1;
+        const { x, z } = n.motor.position;
+        if (args[2] === 'dead') n.health = 0;
+        vw.npcs.knockDown(n, ((x - from.x) / d) * speed, 2, ((z - from.z) / d) * speed);
+      }
+      return `${Math.min(count, people.length)} thrown over at ${speed} m/s.`;
+    },
+  });
   const nearestTarget = (filter: (t: CombatTarget) => boolean): CombatTarget | null => {
     const p = player.motor.position;
     let best: CombatTarget | null = null;

@@ -37,6 +37,7 @@ import {
 } from '../controller/character-motor';
 import { LYING_PELVIS, LyingBody, type LayDown } from '../ragdoll/lying-body';
 import { BODY_MASS, Ragdoll } from '../ragdoll/ragdoll';
+import { restAfterFall, toneOf } from '../ragdoll/tone';
 import type { CharacterAppearance } from '../rig/appearance';
 import { buildCharacter, buildNearDetail, disposeCharacter } from '../rig/character-mesh';
 import { CharacterView } from '../rig/character-view';
@@ -529,7 +530,7 @@ export class NpcCharacter {
     r.dispose();
     this.ragdoll = null;
     this.state = this.alive ? 'down' : 'dead';
-    this.timer = this.alive ? 1.2 : 0;
+    this.timer = this.alive ? restAfterFall(toneOf(this.health)) : 0;
     const root = this.downRoot;
     this.motor.teleport(root.x, root.y, root.z);
     this.motor.yaw = root.yaw;
@@ -560,6 +561,7 @@ export class NpcCharacter {
     cmd.speed = 'run';
     if (this.state === 'seated') return;
     if (this.ragdoll) {
+      this.ragdoll.tone = toneOf(this.health);
       this.ragdoll.step(dt);
       return;
     }
@@ -936,7 +938,7 @@ export class NpcManager {
   /** Nothing below that could carry it: it is still in the air, or rides on something that throws it about. */
   private isFalling(npc: NpcCharacter): boolean {
     const r = npc.ragdoll;
-    if (!r || r.stillTime > 0 || r.age > BUDGET.patience) return false;
+    if (!r || r.landed || r.age > BUDGET.patience) return false;
     const p = r.pelvis(this.probe);
     return !this.physics.castRay(p.x, p.y, p.z, 0, -1, 0, BUDGET.support, rescueHit, SUPPORTS);
   }

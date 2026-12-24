@@ -58,7 +58,7 @@ describe('REG-K04: nobody gets up under the ground or inside something', () => {
       const start = -vehicleModel(model).width / 2 - 0.6;
       return {
         who: rig.person({ x: x + rng.range(-1, 1), z: start }),
-        velocity: [0, rng.range(6, 8.5), rng.range(1.4, 2.4)],
+        velocity: [0, rng.range(6, 8.5), rng.range(1, 2)],
       };
     });
     rig.run(1);

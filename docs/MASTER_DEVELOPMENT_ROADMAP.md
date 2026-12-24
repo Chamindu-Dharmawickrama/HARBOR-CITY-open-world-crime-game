@@ -513,6 +513,25 @@ order; this is what the code adds to it.
 - *Cost:* 0.0005 to 0.001 ms per person who starts, stops or turns; 0.003 ms per person nearby on a slope, nothing on level ground.
 - *To look at:* `?scene=lab`, then `lab cast player` and `lab mode stops 1.5` (also `4.6`), camera `lab cam side`.
 
+**P2-07 · Limits and muscle tone** · **done**
+
+- *Adapter:* `src/physics/ball-joint.ts` gives ball joints limits and motors per axis. It uses the set behind Rapier's JavaScript
+  classes, so `ball-joint.int.test.ts` checks after every update of the library that limits, frames and muscles still do what
+  the game relies on. Two things worth knowing: motors go by force here (by default they are too weak to hold a limb), and
+  a motor with neither stiffness nor damping holds like a weld.
+- *Joints* (`ragdoll/anatomy.ts`): range, strength and two postures for waist, neck, shoulders and hips, elbows and knees. A
+  range that the pose of the animation was beyond of closes in over the first moments.
+- *Tone* (`muscles.ts`, `tone.ts`): the dead are limp. Whoever is awake braces in a fall (arms up, knees bent, chin on the chest)
+  and lets go once the trunk has come to rest. The tone follows health, from 1 at 70 and more down to 0.3.
+- *Settling:* a fall is over for somebody awake as soon as the trunk lies still and the limbs have come down. Then they rest 0.15 s
+  unhurt, up to 1.4 s badly hurt (before: always 1.2 s, the player 0.9 s).
+- *Result (REG-C02):* sixteen falls from 2 to 10 m/s. Beyond the limits, median per joint: 0° awake, at most 9° dead; the worst
+  single one 27° (before: medians from 58 to 104°, worst 148°). People act again after 2.9 s (median; before 5.0 s).
+- *Cost:* 0.09 ms per step for eight bodies that move at the same time (0.25 → 0.34 ms).
+- *Changed test:* people with muscles roll off a car more often than limp ones. The test with falls onto cars throws them 0.4 m/s
+  slower, so that enough of them still land on top; its limits are the same.
+- *To look at:* `dummy 5 5`, then `knock 5 5`; `knock 5 5 dead` for limp bodies, `knock player 6` for yourself.
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.
