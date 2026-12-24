@@ -35,41 +35,59 @@ export interface RenderContext {
 export interface FixedSystem {
   readonly name: string;
   readonly phase: FixedPhase;
+  /** Without it there is no game (physics, the player): a fault in it always ends the loop. */
+  readonly critical?: true;
   fixedUpdate(ctx: FixedContext): void;
 }
 
 export interface RenderSystem {
   readonly name: string;
   readonly phase: RenderPhase;
+  /** Without it there is no game (the picture): a fault in it always ends the loop. */
+  readonly critical?: true;
   renderUpdate(ctx: RenderContext): void;
 }
+
+/** Told when a system throws. `off`: it has failed too often and does not run any more. */
+export type FaultHandler = (system: string, error: unknown, off: boolean) => void;
+
+/** A system that throws in this many runs is switched off… */
+const MAX_FAULTS = 5;
+/** …unless it has worked for this many runs in between (ten seconds of simulation). */
+const FORGIVEN_AFTER = 600;
 
 interface Entry<S> {
   readonly system: S;
   readonly slot: number;
   enabled: boolean;
+  faults: number;
+  /** Runs without a fault since the last one. */
+  clean: number;
 }
 
 /**
  * Runs systems by phase in registration order and records each system's time in the profiler.
  * The composition root (game/) decides registration order explicitly.
+ *
+ * With `onFault` set, a system that throws misses that step and the others go on; one that keeps
+ * throwing is switched off. Without it the error is thrown on, which ends the loop.
  */
 export class Scheduler {
   private readonly fixed = new Map<FixedPhase, Entry<FixedSystem>[]>(FIXED_PHASES.map((p) => [p, []]));
   private readonly render = new Map<RenderPhase, Entry<RenderSystem>[]>(RENDER_PHASES.map((p) => [p, []]));
   private readonly names = new Set<string>();
 
+  onFault: FaultHandler | null = null;
+
   constructor(private readonly profiler: Profiler) {}
 
   addFixed(system: FixedSystem): this {
-    this.claim(system.name);
-    this.fixed.get(system.phase)?.push({ system, slot: this.profiler.slot(system.name), enabled: true });
+    this.fixed.get(system.phase)?.push(this.entry(system));
     return this;
   }
 
   addRender(system: RenderSystem): this {
-    this.claim(system.name);
-    this.render.get(system.phase)?.push({ system, slot: this.profiler.slot(system.name), enabled: true });
+    this.render.get(system.phase)?.push(this.entry(system));
     return this;
   }
 
@@ -93,7 +111,12 @@ export class Scheduler {
         const entry = list[i];
         if (!entry.enabled) continue;
         const t0 = now();
-        entry.system.fixedUpdate(ctx);
+        try {
+          entry.system.fixedUpdate(ctx);
+          if (entry.faults > 0 && ++entry.clean >= FORGIVEN_AFTER) entry.faults = 0;
+        } catch (error) {
+          this.failed(entry, error);
+        }
         this.profiler.record(entry.slot, now() - t0);
       }
     }
@@ -107,7 +130,12 @@ export class Scheduler {
         const entry = list[i];
         if (!entry.enabled) continue;
         const t0 = now();
-        entry.system.renderUpdate(ctx);
+        try {
+          entry.system.renderUpdate(ctx);
+          if (entry.faults > 0 && ++entry.clean >= FORGIVEN_AFTER) entry.faults = 0;
+        } catch (error) {
+          this.failed(entry, error);
+        }
         this.profiler.record(entry.slot, now() - t0);
       }
     }
@@ -122,8 +150,19 @@ export class Scheduler {
     return { fixed, render };
   }
 
-  private claim(name: string): void {
+  private entry<S extends { readonly name: string }>(system: S): Entry<S> {
+    const { name } = system;
     if (this.names.has(name)) throw new Error(`Scheduler: duplicate system name "${name}"`);
     this.names.add(name);
+    return { system, slot: this.profiler.slot(name), enabled: true, faults: 0, clean: 0 };
+  }
+
+  /** Reports the first fault and the one that switches the system off, not those in between. */
+  private failed(entry: Entry<FixedSystem | RenderSystem>, error: unknown): void {
+    if (!this.onFault || entry.system.critical) throw error;
+    entry.clean = 0;
+    entry.faults++;
+    if (entry.faults >= MAX_FAULTS) entry.enabled = false;
+    if (entry.faults === 1 || !entry.enabled) this.onFault(entry.system.name, error, !entry.enabled);
   }
 }

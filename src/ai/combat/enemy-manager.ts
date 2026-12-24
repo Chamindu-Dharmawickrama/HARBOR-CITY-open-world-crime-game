@@ -222,9 +222,7 @@ export class EnemyManager {
     this.deps.scene.add(enemy.held.mesh);
     target.onHit = (hit, outcome) => {
       const attacker = this.deps.combat.targets.get(hit.attacker);
-      const from = attacker
-        ? attacker.view.root.position
-        : { x: hit.x - hit.dx * 15, y: hit.y, z: hit.z - hit.dz * 15 };
+      const from = attacker ? attacker.feet : { x: hit.x - hit.dx * 15, y: hit.y, z: hit.z - hit.dz * 15 };
       enemy.onHurt(outcome.dealt / Math.max(1, npc.maxHealth), from.x, from.y, from.z);
     };
     this.enemies.push(enemy);
@@ -348,7 +346,7 @@ export class EnemyManager {
     const foe = this.deps.foe();
     if (!foe || !foe.alive) return true;
     const p = e.npc.motor.position;
-    const q = foe.view.root.position;
+    const q = foe.feet;
     const d2 = (p.x - q.x) ** 2 + (p.z - q.z) ** 2;
     // Out of sight and without news for a while, or far away (a beaten fighter runs off).
     const a = e.awareness;

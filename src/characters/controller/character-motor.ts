@@ -5,7 +5,7 @@ import type {
   RigidBody,
   Vector,
 } from '@dimforge/rapier3d-compat';
-import { Group, interactionGroups } from '../../physics/collision-groups';
+import { Group, interactionGroups, membershipOf } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld, type RayHit } from '../../physics/physics-world';
 
 /** Tuning for on-foot movement (metres, seconds). */
@@ -37,6 +37,8 @@ export const MOTOR = {
   floatDepth: 1.25,
   /** Skin gap kept between the capsule and the world by the character controller. */
   skin: 0.05,
+  /** What pushes against loose things (kg). */
+  mass: 80,
 } as const;
 
 export type MotorMode = 'ground' | 'air' | 'swim' | 'climb' | 'dead';
@@ -75,12 +77,28 @@ interface ClimbState {
 /** Ground the controller can climb: a grounded character rests on it (steeper ground slides). */
 const REST_NORMAL_Y = Math.cos((MOTOR.maxSlopeDeg * Math.PI) / 180);
 
+/** What a step of the controller stops at. */
 const CHARACTER_GROUPS = interactionGroups(
   Group.CHARACTER,
   Group.WORLD | Group.PROP | Group.VEHICLE | Group.DEBRIS | Group.CHARACTER | Group.SEABED,
 );
+/**
+ * What the capsule itself meets in the physics step: no vehicles. A kinematic body is endlessly heavy to
+ * the solver, so a pedestrian moved a bus, and a touch woke parked cars. Who is hit or pushed aside by a
+ * vehicle is decided in `PeopleAndVehicles` (combat).
+ */
+const CAPSULE_GROUPS = interactionGroups(
+  Group.CHARACTER,
+  Group.WORLD | Group.PROP | Group.DEBRIS | Group.CHARACTER | Group.SEABED,
+);
 /** What ledge/headroom probes can stand on or bump into. */
 const PROBE_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.PROP | Group.VEHICLE);
+
+/** Room looked for beside someone who is pushed aside: a ball at waist height (m). */
+const SHIFT = { height: 0.9, radius: 0.22 } as const;
+const SHIFT_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.PROP);
+
+const PUSHED: Vector = { x: 0, y: 0, z: 0 };
 
 export function emptyCommand(): MotorCommand {
   return { moveX: 0, moveZ: 0, speed: 'run', jump: false, crouchToggle: false, faceYaw: null };
@@ -137,7 +155,7 @@ export class CharacterMotor {
     this.collider = world.createCollider(
       rapier.ColliderDesc.capsule(MOTOR.standHalf, MOTOR.radius)
         .setTranslation(0, MOTOR.standHalf + MOTOR.radius, 0)
-        .setCollisionGroups(CHARACTER_GROUPS),
+        .setCollisionGroups(CAPSULE_GROUPS),
       this.body,
     );
     this.kcc = world.createCharacterController(MOTOR.skin);
@@ -150,8 +168,6 @@ export class CharacterMotor {
     this.kcc.setMinSlopeSlideAngle(((MOTOR.maxSlopeDeg + 4) * Math.PI) / 180);
     this.kcc.enableAutostep(MOTOR.stepHeight, 0.2, false);
     this.kcc.enableSnapToGround(0.35);
-    this.kcc.setApplyImpulsesToDynamicBodies(true);
-    this.kcc.setCharacterMass(80);
     this.pos.x = x;
     this.pos.y = y + MOTOR.skin;
     this.pos.z = z;
@@ -203,6 +219,18 @@ export class CharacterMotor {
     this.grounded = true;
     this.airTime = 0;
     this.commit();
+  }
+
+  /** Pushed aside by something that moves (a car): (dx, dz) m, or as far as nothing solid is in the way. */
+  shift(dx: number, dz: number): void {
+    const way = Math.hypot(dx, dz);
+    if (way < 1e-5) return;
+    const { x, y, z } = this.pos;
+    const free = this.physics.castSphere(x, y + SHIFT.height, z, dx, 0, dz, SHIFT.radius, way, SHIFT_GROUPS);
+    this.pos.x += (dx / way) * free;
+    this.pos.z += (dz / way) * free;
+    this.body.setTranslation(this.pos, false);
+    this.placeCollider();
   }
 
   /** Crouches or stands (standing needs headroom). Returns true when the stance is as requested. */
@@ -358,6 +386,7 @@ export class CharacterMotor {
       this.contact = c;
       const n = c.normal2;
       if (Math.abs(n.y) > 0.7) continue; // floor or ceiling, handled by grounding
+      if (c.collider) this.pushLoose(c.collider, c.normal1, c.witness1);
       const len = Math.hypot(n.x, n.z) || 1;
       const nx = n.x / len;
       const nz = n.z / len;
@@ -367,6 +396,26 @@ export class CharacterMotor {
         this.velocity.z -= into * nz;
       }
     }
+  }
+
+  /**
+   * Walks loose things (a bin that was knocked over) along, as two bodies that meet. Not vehicles: the
+   * controller's own push (`setApplyImpulsesToDynamicBodies`) leaned on them with 80 kg at every step.
+   */
+  private pushLoose(collider: Collider, n: Vector, at: Vector): void {
+    const other = collider.parent();
+    if (!other?.isDynamic() || (membershipOf(collider.collisionGroups()) & Group.VEHICLE) !== 0) return;
+    const theirs = other.velocityAtPoint(at, PUSHED);
+    const v = this.velocity;
+    // The normal points from the thing to the character.
+    const into = (theirs.x - v.x) * n.x + (theirs.y - v.y) * n.y + (theirs.z - v.z) * n.z;
+    if (into <= 0) return;
+    const mass = other.mass();
+    const push = (-into * mass * MOTOR.mass) / (mass + MOTOR.mass);
+    theirs.x = n.x * push;
+    theirs.y = n.y * push;
+    theirs.z = n.z * push;
+    other.applyImpulseAtPoint(theirs, at, true);
   }
 
   private speedFor(speed: MoveSpeed, swimming: boolean): number {
@@ -398,11 +447,18 @@ export class CharacterMotor {
     centre.y = half + MOTOR.radius;
     centre.z = 0;
     this.collider.setTranslationWrtParent(centre);
-    // The world pose follows the new offset only at the next physics step. Until then the controller
-    // would sweep the resized capsule at its old centre: standing up, that is a capsule sunk into the
-    // floor by the height difference, which the controller pushed out (a 0.34 m jump into the air).
+    this.placeCollider();
+  }
+
+  /**
+   * Puts the capsule where the body is. By itself its world pose follows only at the next physics step, and
+   * until then the controller would sweep it at its old centre: standing up, that is a capsule sunk into the
+   * floor by the height difference, which the controller pushed out (a 0.34 m jump into the air).
+   */
+  private placeCollider(): void {
+    const centre = this.colliderAt;
     centre.x = this.pos.x;
-    centre.y = this.pos.y + half + MOTOR.radius;
+    centre.y = this.pos.y + (this.crouched ? MOTOR.crouchHalf : MOTOR.standHalf) + MOTOR.radius;
     centre.z = this.pos.z;
     this.collider.setTranslation(centre);
   }

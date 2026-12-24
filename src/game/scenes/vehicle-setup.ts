@@ -92,16 +92,19 @@ export function setupVehicles(
     manager,
     physics,
     npcs,
+    exits,
     params.seed,
     randomAppearance,
     {
       maxVehicles: parkedBudget(gfx.settings),
       spawnRadius: Math.min(140, gfx.settings.nearRing * 0.7),
       despawnRadius: Math.min(200, gfx.settings.nearRing * 0.95),
+      solidRadius: gfx.settings.nearRing,
       minSpawnDistance: 45,
     },
   );
 
+  scheduler.addFixed(manager.createSnapshotSystem());
   scheduler.addFixed(npcs.createFixedSystem());
   scheduler.addFixed(recovery.createFixedSystem());
   scheduler.addFixed(manager.createFixedSystem());
@@ -146,6 +149,8 @@ function warmUpShaders(
   glow: ParticleSystem,
 ): () => void {
   const { gfx } = engine;
+  // Every model now: built when the first one of its kind drives up, it made that frame late.
+  for (const d of ALL_VEHICLES) buildVehicleModel(d);
   const def = ALL_VEHICLES.find((d) => d.kind === 'car');
   if (!def) return () => undefined;
   const model = buildVehicleModel(def);
@@ -337,6 +342,7 @@ export function setupDriving(
         npc.sit(
           {
             anchor: v.view.mesh,
+            body: v.sim.body,
             seat: v.view.model.seat.clone(),
             door: (v.view.model.doors[0]?.stand ?? v.view.model.seat).clone(),
             blend: 1,
@@ -665,6 +671,7 @@ export function setupDriving(
       .slice(0, 30);
     return {
       count: vw.manager.vehicles.length,
+      models: vehicleModelCacheSize(),
       parked: vw.parked.parkedCount,
       npcs: vw.npcs.npcs.length,
       fleeing: vw.npcs.npcs.filter((n) => n.state === 'flee' || n.state === 'stumble').length,

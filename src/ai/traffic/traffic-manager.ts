@@ -1,11 +1,13 @@
 import type { NpcManager } from '../../characters/npc/npc-character';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
+import { Arrival, ARRIVAL_PACE } from '../../core/arrival';
 import type { EventBus, GameEvents } from '../../core/events';
 import { Rng } from '../../core/rng';
 import type { FixedContext, FixedSystem } from '../../ecs/scheduler';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import { createExitSpot, type ExitSpots } from '../../vehicles/recovery/exit-spots';
+import { RECOVERY } from '../../vehicles/recovery/vehicle-recovery';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { VehicleDef } from '../../vehicles/vehicle-def';
 import type { VehicleInstance, VehicleManager } from '../../vehicles/vehicle-manager';
@@ -69,9 +71,6 @@ export interface TrafficDeps {
   fillObstacles: (field: ObstacleField, traffic: ReadonlySet<VehicleInstance>) => void;
 }
 
-/** The driver of an overturned car climbs out after it has lain still this long (s). */
-const OVERTURNED_WAIT = 0.8;
-
 type Mode = 'kinematic' | 'physics';
 
 interface Entry {
@@ -102,7 +101,8 @@ export interface TrafficCounters {
 
 const GROUND = interactionGroups(0xffff, Group.WORLD);
 const BLOCKERS = interactionGroups(0xffff, Group.VEHICLE | Group.CHARACTER | Group.RAGDOLL);
-const KNOCK_ACCEL = 30;
+/** A hit that changes a car's speed by this much shakes its driver (m/s). */
+const KNOCK = 0.5;
 
 /**
  * City traffic: keeps a density-driven number of AI cars around the camera, driven by the
@@ -139,9 +139,8 @@ export class TrafficManager {
   private spawnTimer = 0;
   private lodTimer = 0;
   private driverTimer = 0;
-  /** The first seconds fill the streets anywhere around the camera (then only out of view). */
-  private initialFill = true;
-  private fillTime = 0;
+  /** The first seconds in a place fill the streets anywhere around the camera (then only out of view). */
+  private readonly arrival = new Arrival(8);
   private dt = 1 / 60;
 
   constructor(
@@ -154,7 +153,7 @@ export class TrafficManager {
       const e = this.byVehicle.get(v);
       if (e) this.forget(e);
     });
-    deps.bus.on('vehicle:impact', ({ vehicle, force }) => this.onImpact(vehicle, force));
+    deps.bus.on('vehicle:impact', ({ vehicle, dv }) => this.onImpact(vehicle, dv));
     deps.bus.on('combat:shot', ({ x, z }) => this.onShot(x, z));
     deps.bus.on('vehicle:exploded', ({ x, z }) => this.onShot(x, z));
   }
@@ -190,8 +189,8 @@ export class TrafficManager {
       return;
     }
     const view = this.deps.view();
-    this.fillTime += dt;
-    if (this.fillTime > 8) this.initialFill = false;
+    // In the steps between those of the crowd: a car and a person in one step would be two costs in one frame.
+    if (this.arrival.update(view.x, view.z, dt)) this.spawnTimer = ARRIVAL_PACE;
     // 1) Measure physics cars, apply holds and reactions.
     for (let i = this.entries.length - 1; i >= 0; i--) {
       const e = this.entries[i];
@@ -205,8 +204,10 @@ export class TrafficManager {
       if (e.mode === 'physics') {
         const t = e.sim.body.translation();
         e.deviation = this.sim.track(e.car, t.x, t.z, e.sim.telemetry.forwardSpeed, dt);
-        // Knocked far off its lane, or lying on its side or roof (once it lies still): the driver gives up.
-        if (v.attitude === 'wheels' ? e.deviation > 7 : v.overturned > OVERTURNED_WAIT) {
+        // Knocked far off its lane, or (once it stands or lies still) short of a wheel or on its side or roof:
+        // the driver gives up.
+        const lame = !e.sim.complete && e.sim.speed < 1;
+        if (v.attitude === 'wheels' ? e.deviation > 7 || lame : v.overturned > RECOVERY.climbOutAfter) {
           this.release(e, true);
           continue;
         }
@@ -216,7 +217,7 @@ export class TrafficManager {
         e.fleeing -= dt;
         if (e.fleeing <= 0) e.car.urgency = 1;
       }
-      e.car.hold = v.held || e.shaken > 0 || v.attitude !== 'wheels';
+      e.car.hold = v.held || e.shaken > 0 || v.attitude !== 'wheels' || !e.sim.complete;
       v.hazard = e.shaken > 0;
     }
     this.sirens();
@@ -247,7 +248,7 @@ export class TrafficManager {
     }
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = this.initialFill ? 0.05 : 0.5;
+      this.spawnTimer = this.arrival.active ? ARRIVAL_PACE : 0.5;
       this.despawnFar(view);
       this.spawnNear(view);
     }
@@ -365,18 +366,16 @@ export class TrafficManager {
     const target = Math.min(o.maxCars, this.deps.target());
     if (this.entries.length >= target) return;
     const net = this.deps.net;
+    const arriving = this.arrival.active;
     let spawned = 0;
-    for (let attempt = 0; attempt < 12 && spawned < 2 && this.entries.length < target; attempt++) {
+    const [attempts, most] = arriving ? [6, 1] : [12, 2];
+    for (let attempt = 0; attempt < attempts && spawned < most && this.entries.length < target; attempt++) {
       const angle = this.rng.range(0, Math.PI * 2);
-      const min = this.initialFill ? 25 : o.spawnMin;
+      const min = arriving ? 25 : o.spawnMin;
       const radius = this.rng.range(min, o.spawnMax);
       const px = view.x + Math.sin(angle) * radius;
       const pz = view.z + Math.cos(angle) * radius;
-      if (
-        !this.initialFill &&
-        this.inView(view, px - view.x, pz - view.z, radius) &&
-        radius < o.spawnMax * 0.85
-      )
+      if (!arriving && this.inView(view, px - view.x, pz - view.z, radius) && radius < o.spawnMax * 0.85)
         continue;
       net.lanesNear(px, pz, 20, this.found);
       if (this.found.length === 0) continue;
@@ -427,7 +426,10 @@ export class TrafficManager {
         return false;
     }
     const yaw = Math.atan2(p.dx, p.dz);
-    const speed = net.speed[lane] * this.rng.range(0.55, 0.85);
+    const speed = Math.min(
+      net.speed[lane] * this.rng.range(0.55, 0.85),
+      this.sim.safeSpeed(lane, s, def.length),
+    );
     const v = this.deps.vehicles.spawn(def, p.x, p.y + 0.03, p.z, yaw, {
       colour: def.colours[this.rng.int(0, def.colours.length)],
       engineOn: true,
@@ -576,6 +578,7 @@ export class TrafficManager {
     npc.sit(
       {
         anchor: v.view.mesh,
+        body: v.sim.body,
         seat: v.view.model.seat.clone(),
         door: (v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat).clone(),
         blend: 1,
@@ -595,15 +598,14 @@ export class TrafficManager {
 
   // ---- reactions ------------------------------------------------------------------------------
 
-  private onImpact(vehicleId: number, force: number): void {
+  private onImpact(vehicleId: number, dv: number): void {
     for (const e of this.entries) {
       if (e.vehicle.id !== vehicleId) continue;
-      const accel = force / e.vehicle.def.mass;
-      if (accel < KNOCK_ACCEL) return;
+      if (dv < KNOCK) return;
       const v = e.vehicle;
       // Badly hurt or burning: the driver bails out. Otherwise stop for a moment, hazards on.
       if (v.onFire || v.engineHealth < v.def.durability * 0.35) this.release(e, true);
-      else e.shaken = Math.max(e.shaken, 2.5 + Math.min(3, accel / 40));
+      else e.shaken = Math.max(e.shaken, 2.5 + Math.min(3, dv * 1.5));
       return;
     }
   }

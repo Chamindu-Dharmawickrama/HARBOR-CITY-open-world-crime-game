@@ -8,7 +8,7 @@ import { emptyBlast } from '../../combat/explosions';
 import { PlayerCombat } from '../../combat/player/player-combat';
 import { NpcTarget, PlayerTarget } from '../../combat/target-adapters';
 import { emptyHit, type CombatTarget, type HitOutcome } from '../../combat/targets';
-import { VehicleImpacts } from '../../combat/vehicle-impacts';
+import { PeopleAndVehicles } from '../../combat/people-and-vehicles';
 import type { WeaponDef } from '../../combat/weapons/weapon-def';
 import { PLAYER_APPEARANCE } from '../../characters/rig/appearance';
 import { BONE_INDEX } from '../../characters/rig/skeleton-def';
@@ -26,7 +26,7 @@ export interface CombatHandle {
   readonly player: PlayerCombat;
   readonly playerTarget: PlayerTarget;
   /** Combat adapter of an NPC (every NPC has one while it exists). */
-  targetOf(npc: NpcCharacter): NpcTarget | undefined;
+  readonly targetOf: (npc: NpcCharacter) => NpcTarget | undefined;
   /** Spawns a standing target NPC `distance` m in front of the player. */
   spawnDummy(distance: number, sideways: number): NpcTarget;
 }
@@ -72,17 +72,23 @@ function weapon(id: string): WeaponDef {
   return def;
 }
 
-/** Weapons, damage, effects and the combat HUD for the on-foot player and every NPC. */
-export function setupCombat(
-  engine: Engine,
-  vw: VehicleWorld,
-  handle: PlayerHandle,
-  driving: PlayerVehicleController,
-  water: WaterQuery,
-  traffic: TrafficManager | null,
-  crowd: Crowd | null,
-): CombatHandle {
-  const { gfx, physics, scheduler, commands, probes, bus, input, rngs, root } = engine;
+/** The part of combat that needs no page: who can be hurt, shots, blasts, fire, cars hitting people. */
+export interface CombatCore {
+  readonly world: CombatWorld;
+  /** Combat adapter of an NPC (every NPC has one while it exists). */
+  readonly targetOf: (npc: NpcCharacter) => NpcTarget | undefined;
+  /** Adds the player as a target. */
+  addPlayer(target: PlayerTarget): void;
+  /** People struck by vehicles so far. */
+  strikes(): number;
+}
+
+/**
+ * Combat world, a target per NPC and the systems that step them. Separate from `setupCombat` (weapons
+ * in hand, HUD, commands) so that the collision rig tests the wiring the game uses.
+ */
+export function setupCombatCore(engine: Engine, vw: VehicleWorld, water: WaterQuery): CombatCore {
+  const { gfx, physics, scheduler, bus, rngs } = engine;
   const quality = gfx.settings;
   const low = quality.name === 'low';
   const world = new CombatWorld({
@@ -100,7 +106,6 @@ export function setupCombat(
     tracers: low ? 32 : 64,
   });
 
-  // ---- targets: every NPC, and the player ----------------------------------------------------
   const npcTargets = new Map<NpcCharacter, NpcTarget>();
   const addNpc = (npc: NpcCharacter): void => {
     const t = new NpcTarget(npc, vw.npcs, 'civilian');
@@ -114,15 +119,55 @@ export function setupCombat(
     if (t) world.targets.remove(t);
     npcTargets.delete(npc);
   });
+
+  let playerTarget: PlayerTarget | null = null;
+  scheduler.addFixed(world.createFixedSystem());
+  const onOwnFeet = (t: CombatTarget): boolean => {
+    if (t === playerTarget) return true;
+    const npc = (t as NpcTarget).npc;
+    return npc !== undefined && !npc.driven && !npc.seat;
+  };
+  const { targets, gunfire } = world;
+  const people = new PeopleAndVehicles(physics, bus, vw.manager, targets, gunfire, onOwnFeet);
+  scheduler.addFixed({
+    name: 'peopleAndVehicles',
+    phase: 'prePhysics',
+    fixedUpdate: (ctx) => people.fixedUpdate(ctx.dt),
+  });
+  scheduler.addRender(world.createRenderSystem(gfx.camera));
+  return {
+    world,
+    targetOf: (npc) => npcTargets.get(npc),
+    addPlayer: (target) => {
+      playerTarget = target;
+      world.targets.add(target);
+    },
+    strikes: () => people.strikes,
+  };
+}
+
+/** Weapons, damage, effects and the combat HUD for the on-foot player and every NPC. */
+export function setupCombat(
+  engine: Engine,
+  vw: VehicleWorld,
+  handle: PlayerHandle,
+  driving: PlayerVehicleController,
+  water: WaterQuery,
+  traffic: TrafficManager | null,
+  crowd: Crowd | null,
+): CombatHandle {
+  const { gfx, scheduler, commands, probes, bus, input, rngs, root } = engine;
+  const core = setupCombatCore(engine, vw, water);
+  const { world } = core;
   const { player, presentation } = handle;
   const playerTarget = new PlayerTarget(
     player,
-    presentation.view,
+    presentation,
     handle.entity,
     PLAYER_APPEARANCE.body,
     () => driving.vehicle?.id ?? -1,
   );
-  world.targets.add(playerTarget);
+  core.addPlayer(playerTarget);
 
   // ---- the player's weapons ----------------------------------------------------------------------
   const playerCombat = new PlayerCombat(
@@ -144,17 +189,6 @@ export function setupCombat(
     name: 'playerCombat',
     phase: 'gameplay',
     fixedUpdate: (ctx) => playerCombat.fixedUpdate(ctx),
-  });
-  scheduler.addFixed(world.createFixedSystem());
-  const impacts = new VehicleImpacts(vw.manager, world.targets, world.gunfire, (t) => {
-    if (t === playerTarget) return true;
-    const npc = (t as NpcTarget).npc;
-    return npc !== undefined && !npc.driven && !npc.seat;
-  });
-  scheduler.addFixed({
-    name: 'vehicleImpacts',
-    phase: 'postPhysics',
-    fixedUpdate: (ctx) => impacts.fixedUpdate(ctx.dt),
   });
 
   // Aim assist for the test commands: hold the view on a body part for a moment. It follows the
@@ -181,7 +215,6 @@ export function setupCombat(
       }
     },
   });
-  scheduler.addRender(world.createRenderSystem(gfx.camera));
   // Debug view of the player from another angle (the player keeps control and keeps aiming).
   let showcase: { angle: number; distance: number; height: number } | null = null;
   scheduler.addRender({
@@ -293,7 +326,7 @@ export function setupCombat(
     const npc = vw.npcs.spawn(randomAppearance(engine.rngs.get('dummies')), x, p.y + 0.1, z);
     npc.pinned = true;
     npc.motor.yaw = yaw + Math.PI;
-    const t = npcTargets.get(npc);
+    const t = core.targetOf(npc);
     if (!t) throw new CommandError('dummy has no combat target');
     return t;
   };
@@ -378,7 +411,7 @@ export function setupCombat(
     let bestD = Infinity;
     for (const t of world.targets.list) {
       if (t === playerTarget || !filter(t)) continue;
-      const q = t.view.root.position;
+      const q = t.feet;
       const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2;
       if (d < bestD) {
         bestD = d;
@@ -425,7 +458,7 @@ export function setupCombat(
       hit.hitbox = 1;
       hit.attacker = playerTarget.id;
       hit.attackerFaction = 'player';
-      const p = t.view.root.position;
+      const p = t.feet;
       const q = player.motor.position;
       const len = Math.hypot(p.x - q.x, p.z - q.z) || 1;
       hit.x = p.x;
@@ -504,7 +537,7 @@ export function setupCombat(
       projectiles: world.projectiles.active.length,
       thrown: world.projectiles.thrown,
       fx: world.fx ? { ...world.fx.counts, decals: world.fx.decals.count } : null,
-      impacts: impacts.strikes,
+      impacts: core.strikes(),
       ragdolls: vw.npcs.activeRagdolls,
       playerDown: player.downState,
       playerKnockdowns: player.knockdowns,
@@ -517,7 +550,7 @@ export function setupCombat(
     const p = player.motor.position;
     return world.targets.list
       .map((t) => {
-        const q = t.view.root.position;
+        const q = t.feet;
         const npc = (t as NpcTarget).npc as NpcCharacter | undefined;
         return {
           id: t.id,
@@ -536,7 +569,7 @@ export function setupCombat(
           finite: Number.isFinite(q.x + q.y + q.z),
           // Still drawn, and where the body is (a body must not vanish or sink through the ground).
           inScene: t.view.root.parent !== null && t.view.root.visible,
-          hipsY: t.view.rig.bones[BONE_INDEX.hips].getWorldPosition(hipsWorld).y,
+          hipsY: t.view.bonePosition(BONE_INDEX.hips, hipsWorld).y,
         };
       })
       .sort((a, b) => a.d - b.d)
@@ -552,7 +585,7 @@ export function setupCombat(
     world,
     player: playerCombat,
     playerTarget,
-    targetOf: (npc) => npcTargets.get(npc),
+    targetOf: core.targetOf,
     spawnDummy,
   };
 }

@@ -1,4 +1,6 @@
-import { add, convexHull, normalize, perpendicular, scale, sub, type Polygon, type Vec2 } from './geometry2d';
+import { chainCenterline } from './centerline';
+import { normalize, sub, type Vec2 } from './geometry2d';
+import { junctionOutline, roadEnds } from './junction-surface';
 import type { GraphEdge, PlanarGraph } from './planar-graph';
 import type { Junction, RoadChain } from './types';
 
@@ -69,7 +71,7 @@ export function buildChains(graph: PlanarGraph): { chains: RoadChain[]; edgeChai
 export type JunctionTrim = Junction['trims'][number];
 
 /** Junction polygons, per-edge trim distances and signal control for nodes of degree ≥ 3. */
-export function buildJunctions(graph: PlanarGraph): Junction[] {
+export function buildJunctions(graph: PlanarGraph, chains: readonly RoadChain[]): Junction[] {
   const junctions: Junction[] = [];
   graph.nodes.forEach((node, id) => {
     if (!node.alive || node.edges.length < 3) return;
@@ -87,14 +89,6 @@ export function buildJunctions(graph: PlanarGraph): Junction[] {
       }
       return { edge: inc.e, distance: Math.min(30, trim) + 1.5 };
     });
-    const corners: Vec2[] = [];
-    incident.forEach((inc, i) => {
-      const t = trims[i].distance;
-      const base = add(node, scale(inc.dir, t));
-      const side = scale(perpendicular(inc.dir), inc.half);
-      corners.push(add(base, side), sub(base, side));
-    });
-    const polygon: Polygon = convexHull(corners);
     const classes = incident.map((inc) => inc.edge.attrs.cls);
     const major = classes.filter((c) => c === 'arterial' || c === 'ring' || c === 'bridge').length;
     const crossing = incident.some((inc) => inc.edge.attrs.crossing !== null);
@@ -102,12 +96,17 @@ export function buildJunctions(graph: PlanarGraph): Junction[] {
       (node.edges.length >= 4 && major >= 1) || (crossing && node.edges.length >= 3) || major >= 3;
     junctions.push({
       node: id,
-      polygon,
+      polygon: [],
       radius: Math.max(...trims.map((t) => t.distance)),
       signalized,
       trims,
     });
   });
+  // The outline goes from the end of one road to the end of the next, wherever a bend has taken it.
+  const byNode = new Map(junctions.map((j) => [j.node, j]));
+  const lines = chains.map((chain) => chainCenterline(graph, chain, byNode));
+  const ends = roadEnds(byNode.keys(), chains, lines);
+  for (const j of junctions) j.polygon = junctionOutline(graph.nodes[j.node], ends.get(j.node) ?? []);
   return junctions;
 }
 

@@ -1,11 +1,14 @@
+import type { Collider } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { Attitude } from '../core/attitude';
+import { lerp } from '../core/math';
 import { Headlights } from '../rendering/effects/headlights';
 import type { NpcCharacter } from '../characters/npc/npc-character';
 import type { Entity } from '../ecs/entity';
 import type { FixedSystem, RenderContext, RenderSystem } from '../ecs/scheduler';
 import { interpolatePose, teleport, Transform, type PoseOut, type TransformStore } from '../ecs/transform';
 import type { World } from '../ecs/world';
+import { Thing } from '../physics/contacts';
 import type { PhysicsWorld } from '../physics/physics-world';
 import { RigidBodyRef } from '../physics/rigid-body-sync';
 import { buildVehicleModel } from './body/vehicle-mesh';
@@ -89,12 +92,16 @@ const lampRot = new THREE.Quaternion();
 const lampScale = new THREE.Vector3(1, 1, 1);
 /** Headlight beams are drawn for running vehicles within this distance of the camera (m). */
 const BEAM_RANGE = 120;
+const drift = { x: 0, y: 0, z: 0 };
+/** A vehicle without a driver falls asleep after lying still for this long (s). */
+const SLEEP_AFTER = 1;
 
 /** Creates, steps, renders and removes vehicles. */
 export class VehicleManager {
   readonly vehicles: VehicleInstance[] = [];
   private readonly byBodyHandle = new Map<number, VehicleInstance>();
   private readonly byColliderHandle = new Map<number, VehicleInstance>();
+  private readonly byIdentity = new Map<number, VehicleInstance>();
   private readonly transforms: TransformStore;
   private nextId = 1;
   private barPhase = 0;
@@ -102,6 +109,7 @@ export class VehicleManager {
   night = 0;
   private headlights: Headlights | null = null;
   private viewer: THREE.Object3D | null = null;
+  private disturbed = false;
   /** Vehicles farther than this from `shadowViewer` (the camera) cast no shadow (a draw per cascade). */
   shadowViewer: THREE.Object3D | null = null;
   shadowCastDistance = Infinity;
@@ -180,8 +188,13 @@ export class VehicleManager {
     };
     this.vehicles.push(instance);
     this.byBodyHandle.set(sim.body.handle, instance);
-    for (let i = 0; i < sim.body.numColliders(); i++)
-      this.byColliderHandle.set(sim.body.collider(i).handle, instance);
+    this.byIdentity.set(instance.id, instance);
+    const thing = new Thing('vehicle', instance.id, 'metal', def.mass);
+    for (let i = 0; i < sim.body.numColliders(); i++) {
+      const collider = sim.body.collider(i);
+      this.byColliderHandle.set(collider.handle, instance);
+      this.physics.contacts.register(thing, collider, i === 0 ? 'body' : 'cabin');
+    }
     view.setTransform(x, y, z, 0, Math.sin(half), 0, Math.cos(half));
     for (const listener of this.listeners.spawned) listener(instance);
     return instance;
@@ -192,6 +205,7 @@ export class VehicleManager {
     if (i < 0) return;
     this.vehicles.splice(i, 1);
     this.byBodyHandle.delete(v.sim.body.handle);
+    this.byIdentity.delete(v.id);
     for (let c = 0; c < v.sim.body.numColliders(); c++)
       this.byColliderHandle.delete(v.sim.body.collider(c).handle);
     for (const listener of this.listeners.removed) listener(v);
@@ -222,6 +236,26 @@ export class VehicleManager {
     return this.byColliderHandle.get(handle);
   }
 
+  /**
+   * Does `v` touch a vehicle that is not at rest yet? That one would wake it at once; without its suspension
+   * for a step it drops a little, which wakes the others again. Touching vehicles fall asleep together.
+   */
+  private isDisturbed(v: VehicleInstance): boolean {
+    this.disturbed = false;
+    for (const collider of v.sim.colliders)
+      if (!this.disturbed) this.physics.world.contactPairsWith(collider, this.onNeighbour);
+    return this.disturbed;
+  }
+
+  private readonly onNeighbour = (collider: Collider): void => {
+    const other = this.byColliderHandle.get(collider.handle);
+    if (other && other.restTime <= SLEEP_AFTER && !other.sim.body.isSleeping()) this.disturbed = true;
+  };
+
+  byId(id: number): VehicleInstance | undefined {
+    return this.byIdentity.get(id);
+  }
+
   byBody(handle: number): VehicleInstance | undefined {
     return this.byBodyHandle.get(handle);
   }
@@ -246,6 +280,17 @@ export class VehicleManager {
       }
     }
     return best;
+  }
+
+  /** First in each step: what the wheels look like now, for the pictures between this step and the next. */
+  createSnapshotSystem(): FixedSystem {
+    return {
+      name: 'vehicleSnapshot',
+      phase: 'input',
+      fixedUpdate: (): void => {
+        for (const { sim } of this.vehicles) if (sim instanceof RaycastVehicle) sim.remember();
+      },
+    };
   }
 
   /** Fixed step: every vehicle simulation (driverless ones hold their brakes). */
@@ -281,6 +326,9 @@ export class VehicleManager {
           // which momentarily add ~g·dt of vertical speed. Not while it floats and fills with
           // water (asleep, it would hang in the water forever).
           const body = v.sim.body;
+          // Something that touches it wakes the body inside Rapier, which still calls it asleep: it would
+          // drop until it sits on the road, without its suspension.
+          if (body.isSleeping() && body.linvel(drift).y !== 0) body.wakeUp();
           const afloat = water.submerged > 0 && water.flooded < 0.99 && v.def.kind !== 'boat';
           if (v.driver === 'none' && !v.righting && !v.onFire && !afloat && !body.isSleeping()) {
             const lv = body.linvel();
@@ -289,7 +337,7 @@ export class VehicleManager {
               lv.x * lv.x + lv.y * lv.y + lv.z * lv.z < 0.01 &&
               av.x * av.x + av.y * av.y + av.z * av.z < 0.01;
             v.restTime = still ? v.restTime + ctx.dt : 0;
-            if (v.restTime > 1) {
+            if (v.restTime > SLEEP_AFTER && !this.isDisturbed(v)) {
               body.sleep();
               v.restTime = 0;
             }
@@ -327,8 +375,8 @@ export class VehicleManager {
             v.view.setDetail(d2 < (v.view.near ? nearOut2 : nearIn2));
           } else v.view.setDetail(true);
           if (v.sim instanceof RaycastVehicle) {
-            v.view.updateWheels(v.sim.wheels);
-            if (v.def.kind === 'bike') v.view.setLean(v.sim.lean);
+            v.view.updateWheels(v.sim.wheels, ctx.alpha);
+            if (v.def.kind === 'bike') v.view.setLean(lerp(v.sim.wasLean, v.sim.lean, ctx.alpha));
           }
           v.view.update(ctx.frameSeconds);
           const t = v.sim.telemetry;

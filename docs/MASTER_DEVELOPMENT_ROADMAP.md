@@ -1,0 +1,637 @@
+# Master development roadmap
+
+State of the code: commit `68aca9c`, audited on 2026-12-23. **Approved by the owner on 2026-12-23. Phase 1 is under way;
+finished tasks are marked in section 3.**
+
+This document says what to build, in which order, and how to tell that it is done. The reasons are in
+`BUGS_AND_TECHNICAL_DEBT.md` (findings such as K-02), the target in `NEXT_GENERATION_GAME_VISION.md`, the technical
+choices in `TECHNOLOGY_AND_ARCHITECTURE_RECOMMENDATIONS.md`, the tests (such as REG-K02) in
+`TESTING_AND_QUALITY_ASSURANCE_PLAN.md`.
+
+**Contents:** [1 The plan at a glance](#1-the-plan-at-a-glance) · [2 Rules for every phase](#2-rules-for-every-phase) ·
+[3 Phase 1: Stabilise](#3-phase-1-stabilise) · [4 Phase 2: People](#4-phase-2-people) ·
+[5 Phase 3: Vehicles](#5-phase-3-vehicles) · [6 Phase 4: Physical world](#6-phase-4-physical-world) ·
+[7 Phase 5: Connected events](#7-phase-5-connected-events) · [8 Phase 6: Sound](#8-phase-6-sound) ·
+[9 Phase 7: Performance and scale](#9-phase-7-performance-and-scale) ·
+[10 Risks and a smaller version](#10-risks-and-a-smaller-version) ·
+[11 Decisions for the owner](#11-decisions-for-the-owner) · [12 Not in this plan](#12-not-in-this-plan)
+
+## 1 The plan at a glance
+
+| Phase | Aim | Complexity | Priority | Needs |
+|---|---|---|---|---|
+| 1 Stabilise | Contacts, falls and collisions give the right result; faults no longer end the game; time for new features is freed | High | **Critical** | – |
+| 2 People | Civilians notice, decide and move like individuals | High | **High** | Phase 1 |
+| 3 Vehicles | Weight, grip, damage and traces | High | **High** | Phase 1 |
+| 4 Physical world | Objects break, move and stay broken | Medium | Medium | Phase 1, P3-01 |
+| 5 Connected events | Something happens, and the city deals with it | High | **High** | Phases 1 and 2, P3-03 |
+| 6 Sound | Every physical event is heard as what it is | Medium | Medium | Phase 1, P3-01 |
+| 7 Performance and scale | Smooth on weaker machines, ready for more | Medium | Medium | Measured in every phase, finished last |
+
+```mermaid
+flowchart LR
+  P1[1 Stabilise] --> P2[2 People]
+  P1 --> P3[3 Vehicles]
+  P2 --> P5[5 Connected events]
+  P3 --> P4[4 Physical world]
+  P3 --> P5
+  P4 --> P5
+  P3 --> P6[6 Sound]
+  P5 --> P6
+  P6 --> P7[7 Performance and scale]
+  P1 -. frees time .-> P7
+```
+
+**Why this order.** Phase 1 comes first because nearly every later feature reads contacts, moves people or needs frame
+time. Phases 2 and 3 do not depend on each other and can be swapped; people come first because they appear in more
+findings and Phase 5 waits for them. Sound comes late because it needs the events of the other phases. Its two most
+missed parts, impact sounds (P6-01) and voices (P6-03), can be brought forward as soon as P1-02 and P2-02 are finished.
+
+**How priorities were set:** first by severity of the finding, then by how many other tasks wait for it, then by effect
+on play, then by effort and frame time. *Complexity* is Low, Medium or High and means development effort and risk
+together. The plan gives no dates, because the audit offers no basis for them.
+
+## 2 Rules for every phase
+
+1. **One branch per phase.** `main` stays playable. A phase is merged when its acceptance criteria are met and the owner
+   has played it.
+2. **Test first.** Each task starts with a failing test from the QA plan and ends when it passes.
+3. **Gate.** `npm run ci` is green, all ten missions and all jobs pass headless, and no error appears in the console.
+4. **Measure against the last phase.** Builds are compared back to back on the reference laptop
+   (`npm run bench -- --dist=<old build>`), in the scenarios street, traffic, police, crash and panic. No phase may leave
+   the street scenario above 10.7 ms on the main thread, which is today's value. If one does, P7-01 is brought forward.
+5. **Replace, then delete.** For risky replacements the old path stays switchable through the console until the phase
+   ends. Then it is removed.
+6. **Saves stay loadable.** A change of the format gets a version, a migration and a fixture.
+7. **Small steps in large files.** When a task touches one of the seven large files, it moves the part it needs into a
+   module of its own (M-03).
+8. **Later phases are refined when they begin.** Phase 1 is planned in detail. The others state aim, tasks and criteria;
+   their numbers are starting values.
+
+## 3 Phase 1: Stabilise
+
+| Field | |
+|---|---|
+| Objective | The physical basics are right, a fault does not end the game, and 1.2 ms or more of frame time is free |
+| Existing problems | K-01 to K-08, K-10, V-01 to V-03, V-06, C-01, N-05, N-06, W-04, A-06, R-01 to R-05, R-10, M-01, M-02, Q-01, Q-02 |
+| Proposed solution | One impact pipeline; one authority for vehicles against people; props that break away; calibrated damage; getting up on real ground; interpolation of everything that moves; isolation of faults |
+| Affected systems | Physics, vehicles, characters, crowd, props, traffic, combat, main loop, rendering, streaming |
+| Relevant files | `src/physics/physics-world.ts`, `src/physics/collision-groups.ts`, `src/vehicles/damage/vehicle-damage.ts`, `src/vehicles/sim/raycast-vehicle.ts`, `src/combat/vehicle-impacts.ts`, `src/ai/pedestrians/crowd.ts`, `src/characters/npc/npc-character.ts`, `src/characters/player/player-character.ts`, `src/characters/ragdoll/ragdoll.ts`, `src/world/props/prop-manager.ts`, `src/world/mesh/building-mesh.ts`, `src/core/loop.ts`, `src/ecs/scheduler.ts`, `src/world/streaming/worker-pool.ts`, `src/rendering/game-renderer.ts` |
+| Dependencies | None |
+| Implementation tasks | P1-01 to P1-17, below |
+| Complexity | **High** |
+| Priority | **Critical** |
+| Risks | Changed damage affects every chase and mission; changed collision groups can let people fall into vehicles; saved time can be lost through flickering shadows |
+| Expected outcome | Cars drive through bins, people no longer move buses, nobody stands up under the road, crashes scale with speed, movement is smooth on every screen |
+
+### Tasks
+
+Suggested order: safety net (01, 13, 10) → contacts (02, 03, 04, 07, 08) → falls (05, 06) → corrections (09, 11, 12, 15) →
+frame time (14).
+
+**P1-01 · Collision test rig** · Q-01 · Complexity Medium · Priority High · **done**
+
+- A harness in the style of `src/vehicles/handling-harness.ts` that puts vehicles, people, crowd, props, walls and slopes
+  together and runs the real systems in the order of the game. The experiments of the audit are the starting point.
+- For every finding of this phase a test that shows the error, marked as expected to fail.
+- *Done when* these tests fail for the right reason and the whole set runs in under two minutes.
+- *Result:* `src/game/rig`, described in section 5 of the test plan. 70 tests in Vitest and one in the browser show
+  the findings of this phase; the rig needs about half a minute.
+
+**P1-02 · Impact pipeline** · K-01 · Complexity High · Priority **Critical** · after P1-01 · **done**
+
+- `PhysicsWorld.step()` passes on collider pair, force direction and contact points.
+- A registry tells for every collider: kind, ID, material, part, and who set it in motion.
+- A resolver produces one impact per crash of two bodies at first contact. Speed of approach and both masses give the
+  energy; the impulses confirm it. While bodies slide along each other, it reports a scrape with speed and force.
+- `vehicle:impact` stays as an event derived from it.
+- *Done when* one crash gives one impact per pair of bodies, the normal is right within 10° and the speed within 5 %, and
+  the pile-up scenario needs less than 0.2 ms for it.
+- *Result:* `src/physics/contacts.ts`. After each step the systems read `PhysicsWorld.contacts.touches`: who met whom,
+  where, how fast, how hard, and whether they scrape. `vehicle:impact` comes once per crash and vehicle and carries
+  direction, speed, change of speed and the other body; `vehicle:scrape` tells begin and end. Every road vehicle passes at
+  50 km/h, a sedan also at 70°, 45° and 30°. Ten cars in a pile-up cost 0.03 ms on average and 0.1 ms in the 95th
+  percentile. Listeners use the change of speed instead of a force; the amount of damage is unchanged until P1-08.
+
+**P1-03 · People cannot push vehicles** · K-03 · Complexity Medium · Priority **Critical** · after P1-01 · **done**
+
+- Solver groups on capsules and vehicles so that the pair no longer meets in the solver. Persons who overlap a vehicle are
+  moved out by the shortest free way.
+- *Done when* a full crowd moves a car on the sidewalk by less than 5 cm in 60 s without damage, a slow car pushes a
+  person aside without stopping, and the player can still stand on a car roof.
+- *Result:* capsules and vehicles no longer meet in the physics step (collision groups of the capsule, because solver
+  groups alone still woke parked cars). `PeopleAndVehicles` in `src/combat` moves whoever overlaps a vehicle out by the
+  shortest way, and to the side when its nose or tail pushes. 24 people who walk (60 s) or run (20 s) past a car move
+  it by 0.00 m, and so does the player who walks against it. The crowd walks round standing cars and buses, past the free
+  end when the other one is blocked. As a side effect nobody stays inside a car after getting up or respawning (part of
+  P1-05).
+
+**P1-04 · One system for vehicles against people** · K-05, K-06, K-07 · Complexity Medium · Priority High · after P1-02,
+P1-03 · **done**
+
+- New module in `src/combat` that replaces `VehicleImpacts` and the hit part of `Crowd`. One damage curve, three results:
+  nudged, stumbling, thrown. The car receives the counter-impulse of 75 kg.
+- One event with person, vehicle, cause, speed and place. Sound, statistics, police and witnesses use it.
+- *Done when* civilians, officers, fighters and the player get the same result at the same speed.
+- *Result:* `PeopleAndVehicles` looks one step ahead, right before the physics step, so nobody slips through a car at
+  200 km/h. What counts is how fast the vehicle comes at the person: from 1.2 m/s they are nudged, from 2.5 m/s they
+  stumble, from 4 m/s they are thrown; damage is 0.7 × speed². Running into a parked car, or a car that drives past or
+  away, hurts nobody. The vehicle gets the counter-impulse: a sedan at 50 km/h loses 0.6 m/s, a motorbike throws
+  its rider. The blow goes through the contact list, so `vehicle:impact` comes with it, once. `person:struck` names the
+  person, the vehicle and the vehicle that caused it. The police go by that cause and no longer by distance (F-03), and
+  civilians killed by a car now drop money like all others. Cost with 60 vehicles and 60 people: 0.02 to 0.04 ms.
+
+**P1-05 · Getting up on real ground** · K-04 · Complexity Medium · Priority High · after P1-01 · **done**
+
+- A ray from the pelvis finds the support, including vehicles. A capsule test checks the free space. If there is none, a
+  free place in a ring around the body is searched, as `ExitSpots.find()` does.
+- For NPCs and the player.
+- *Done when* none of 200 falls on slopes, on cars, beside walls and on roofs ends below the ground or inside something.
+- *Result:* `LyingBody` in `src/characters/ragdoll`, for NPCs and the player. Whoever lies still rests on what is below
+  the hips. To get up they need ground that is not a vehicle and room for a standing body: where they lie, else the
+  nearest free place within 3.2 m that no wall separates from them. They glide there during the movement of getting up;
+  without room they stay down and try again. A body on the roof of a car falls off when the car drives away. In
+  240 falls of NPCs and 16 of the player nobody ends below the ground, inside something or in the air.
+
+**P1-06 · Ragdoll budget** · C-01 · Complexity Low · Priority High · after P1-01 · **done**
+
+- Reuse a body that lies still, then the farthest one out of view. Otherwise the new victim falls by animation.
+- *Done when* twelve people thrown at once never leave anybody hanging in the air.
+- *Result:* when all eight ragdolls are in use, the body that has lain still for longest gives way, then the farthest one
+  the camera does not see (it is set down on the ground). If neither exists, the new victim sinks to the ground by
+  animation and gets the next ragdoll that is free. A body that keeps tumbling is no longer frozen in the air after 9 s;
+  it has 20 s to come to rest.
+
+**P1-07 · Street furniture breaks away** · K-02 · Complexity Medium · Priority **Critical** · after P1-01 · **done**
+
+- Test the path of each fast vehicle against nearby props and free those that will break one step before contact. The prop
+  gets its impulse from the solver, the car loses the matching speed.
+- *Done when* a sedan at 50 to 80 km/h loses at most 12 % of its speed on a bin, bench, lamp, traffic light or hydrant
+  (the prototype lost 3 to 10 %), and a car that passes close by knocks nothing over.
+- *Result:* `Breakaway` sweeps each moving vehicle against the props around it, one step ahead. A prop comes off when
+  the vehicle brings more energy than its foundation holds (`breakEnergy`: bin 60 J, bench 1.2 kJ, hydrant 4 kJ, traffic
+  light 5 kJ, lamp 6 kJ). A sedan at 50 to 80 km/h now loses 4 to 11 % instead of everything, and the prop flies off at
+  5 to 22 m/s. A slow car pays more: a lamp takes 38 % of its speed at 15 km/h and stops it at 6 km/h. The delivery that
+  was lost because of a bin can be won. Cost: 0.03 ms per step for 30 moving cars between 200 lamps. A car that ends up
+  on top of a knocked-off lamp or bench took up to 20 s to come to rest; P1-09 found the cause (now at most 8 s).
+
+**P1-08 · Calibrated crash damage** · V-01, V-02, V-03, V-06, part of A-04 · Complexity High · Priority High · after
+P1-02 · **done**
+
+- Damage from the change of speed, with thresholds in km/h as data. Contact events on hull and cabin. Dents from the
+  physics pose and all contact points. Repaired wheel rule. An event for breaking glass.
+- A crush zone of 0.3 to 0.5 m as a progressive spring in front of the hull, first as a prototype. If it is not stable,
+  the crash stays short and only the damage is spread.
+- Starting values: no glass damage below 10 km/h, cracks from 15, shattering from 30, engine damage growing up to
+  120 km/h, wheels off from about 60 km/h when hit at the corner.
+- *Done when* the measured curve matches the table in the tests, a roof landing from 2 m counts, and the missions are
+  still winnable with the present `frailty` values or with new ones.
+- *Result:* damage follows the change of speed of the vehicle (`DAMAGE` in `vehicle-damage.ts`, km/h). A sedan against a
+  wall: at 8 km/h nothing breaks, at 20 the windows crack, at 50 they are gone and the engine has 77 % left, at 80 it has
+  59 % and at 120 km/h 40 %. An equal car standing in the way halves the blow. A corner hit from 55 km/h takes a wheel
+  off, a crash across the whole front only from about 120 km/h. A roof landing from 2 m cracks the glass and dents the
+  roof. Dents cover the whole area that was hit, and `vehicle:glass` gives broken windows a sound.
+- *Around the lost wheel:* the car stands on its brake disc and limps on at 15 to 35 km/h. Traffic drivers leave
+  such a car, police crews go on on foot, Fresh Coat puts the wheel back. Mission cars keep their wheels.
+- *Crush zone:* prototype built and measured, not adopted. A spring of 0.4 m is stable, but at 60 steps per second it
+  stretches a crash at 50 km/h from one step to three (50 ms), and the contacts no longer see an impact, so sound,
+  damage, police and missions would need a second source. Instead the hull is a little springier: a sedan comes back
+  from a wall at 3 to 4 km/h after 50. The feeling of a long crash has to come from body motion and camera (P3-02).
+- *Found on the way:* wrecks that lean on each other woke each other every second and never slept. Vehicles that touch
+  now fall asleep together; 8 of 9 test piles come to rest within 25 s, 6 of 9 before.
+
+**P1-09 · Smooth motion, honest rules** · R-01, R-02 · Complexity Medium · Priority High · **done**
+
+- Previous and current values for wheels, steering, lean, ragdoll parts, loose wheels, debris and grenades, blended in the
+  frame. `CombatTarget` offers the simulation position; rules no longer read the view.
+- *Done when* at 90 and 144 Hz the steps of a flying body differ by less than 1 cm from a smooth path.
+- *Result:* `PhysicsWorld.follow` remembers where a body was before the last step (ragdoll parts, loose wheels,
+  grenades); wheels, steering, suspension, the lean of motorbikes and the helicopters keep their last values as well. All
+  are drawn less than 1 cm from a smooth path at 90 and 144 Hz (up to 14 cm before).
+- *Rules:* `CombatTarget.feet` is where someone is in the simulation, on foot, lying, tumbling or in a seat. Shots, blows,
+  blasts, fire, the fighters and the police go by it. For hit zones and at the start of a fall the skeleton is brought to
+  the moment of the simulation first (`poseNow`), so the same blast does the same damage at 20 and at 144 pictures per
+  second; the hit zones differ by 2.4 cm at most (the swing of the arms while someone speeds up). The player's own aim
+  still comes from the picture, because that is what the player sees.
+- *Animation* follows the simulated time: slow motion slows it down, the pause menu stops it.
+- *Found on the way:* a parked vehicle that fell asleep with something moving on it dropped by 20 cm every two seconds,
+  because Rapier woke its body and still called it asleep. It wakes up properly now.
+
+**P1-10 · Faults stay small** · R-03, R-04, R-10, M-01, M-02 · Complexity Medium · Priority High · **done**
+
+- Catch per system and per event handler; report once; switch off after repeated failures. Physics and player remain
+  fatal, but the game is saved first. Development builds and tests still stop at once.
+- A worker that dies is replaced and its requests are repeated. A lost graphics context pauses the game with a message and
+  rebuilds the sky light afterwards. Unknown mission places fail the mission. The ram threshold compares speeds.
+- *Done when* a test system that throws, a killed worker and a lost context each leave a playable game.
+- *Result:* a system that throws misses that step and is switched off after five faults close together; the player gets a
+  notice and an autosave. Physics, the player and the picture stay fatal, after a save. After a lost context the picture
+  is back within 3 to 5 s and 1 % as bright as before (High, real GPU). A ram counts from about 12 km/h. The console
+  command `fault` breaks things on purpose.
+
+**P1-11 · Roofs and missing colliders** · K-08, K-10 · Complexity Low · Priority High · **done**
+
+- Hulls end at the visible roof, with thin boxes for the parapet. Colliders for cranes, water tanks, air-conditioning
+  units and billboard frames.
+- *Done when* the player stands within 2 cm of the visible roof on all three mission roofs and is stopped by a crane.
+- *Result:* all 605 flat roofs carry at the drawn height, and every parapet is a low wall of its own (1.1 m), on the
+  terraces of towers as well. This makes 3,820 blocks instead of 724; the fullest chunk needs 0.8 ms for them, once.
+  Seven roofs whose sides are too short for a parapet had been drawn as a solid block 1.1 m too high, with the equipment
+  sunk into it; they are now plain flat roofs.
+- *Equipment:* cranes, water tanks, air units and billboards are solid. The boxes that are drawn are the ones that collide,
+  so the two cannot drift apart. None stands on a lane, a path, a parking spot or a place of the story (tested).
+- *Clean Shot:* a bullet left the chest and hit the parapet unless the player touched it. Through a scope it now starts at
+  the eye, where the scope is, and the hint sends the player to the edge of the roof.
+
+**P1-12 · Obstacles and surfaces** · N-05, N-06, W-04, A-06, S-08 · Complexity Low · Priority High · **done**
+
+- Traffic gets every person on foot with the real height and ignores what is more than 2.5 m above or below. A lookup for
+  "what does a foot touch" that knows roads. The nearest walkers get the footsteps. Red-light cases are logged and traced.
+- *Done when* traffic brakes for officers and mission people, does not stop in the tunnel for people above, and steps on
+  roads sound like asphalt in all districts.
+- *Result:* traffic sees everybody on foot (`NpcManager.npcs`) at the height where they are, and leaves out what is more
+  than 2.5 m above or below its road. As before, it also waits in front of someone lying there.
+- *Surfaces:* `SurfaceIndex.underfoot(x, y, z)` answers for feet, and later for wheels: roads, both bridges with their
+  walkways, the tunnel, the sidewalks along the water, roofs. It is right on every lane and on 99.9 % of the sidewalk nodes.
+  `sample` stays as it is for the terrain mesh.
+- *Footsteps* belong to the nearest people who are walking; those who stand no longer take a place.
+- *Red lights:* confirmed. In 15 simulated minutes at three crossroads there were three violations, all by cars less than a
+  second old that had appeared at 11 to 13 m/s about five metres before a red light. New cars now start at a speed from
+  which they can stop at the line and behind the next car.
+- *Found on the way:* around 27 of 254 blocks people walk on the edge of the kerb (N-11). The repair changes the city
+  layout, so it belongs to P4-07.
+
+**P1-13 · Benchmarks for the worst scenes** · Q-02 · Complexity Low · Priority High · **done**
+
+- `crash`: a pile-up of ten cars with props and people. `panic`: shots in a full street.
+- *Done when* both run through `npm run bench` and their values are recorded for the unchanged game.
+- *Result:* `npm run bench -- --scenario=crash` and `--scenario=panic`. The unchanged game needs 17.6 and 16.4 ms on the
+  main thread (PT-6 and PT-7 in the test plan).
+
+**P1-14 · Free frame time** · R-05 · Complexity Medium · Priority High · after P1-13 · **done**
+
+- Bones outside the scene graph, computed only for a new pose. The far shadow cascade every second or third frame.
+  Occlusion culling every second frame. Each step is measured on its own and kept only if it helps.
+- *Done when* the street scenario needs at least 1.2 ms less than the last build in alternating runs.
+- *Result:* measured on the reference laptop at Medium, builds in turn, with other programs keeping the processor busy.
+  Average of three rounds: 13.1 ms on the main thread instead of 17.7 ms for the build before this task and 16.4 ms for the build
+  before Phase 1. The load changes from run to run. Compared with the systems that no step touched, the new build needs
+  about 18 % less than the one before this task. Draws fell from about 190 to 155, triangles from 405,000 to 325,000.
+- *Kept, each measured on its own:* bones outside the scene graph (`src/rendering/body-skeleton.ts`), about 10 % of the main
+  thread; occlusion culling every second frame, 3 % more; the far shadow cascade every second frame
+  (`src/rendering/environment/far-cascade.ts`), 4 % more. After a cut or a quick turn both are drawn at once.
+  `farshadows off` in the console draws every shadow in every frame, to compare.
+- *Found with the profiler:* after each step the physics library looked through every body and collider for torn soft bodies,
+  which the game does not have (5 %). Three.js worked out Euler angles for every bone that nobody read (3 %), and matrices for
+  city meshes that never move. Wheels of parked cars were placed again in every frame. All four are gone.
+- *Found with the crash benchmark:* the quick filling of streets from P1-15 put up to a dozen people and cars into one frame.
+  That made 17 to 22 frames above 50 ms in 70 seconds with seven cuts, instead of 0 to 5. Now one arrives after the other, and
+  detailed bodies are built one per frame, the nearest first: 4 to 8 such frames remain, all within a second of a cut. Before
+  Phase 1 there were fewer because the streets stayed empty for a while. A person has to become cheaper for more (P7-03).
+
+**P1-15 · Check the suspicions** · S-01 to S-03, S-05 to S-07, S-09 · Complexity Low · Priority Medium · **done**
+
+- *Done when* each is confirmed with a number and a task, or closed.
+- *Result, fixed:* streets are full again one second after a respawn (39 people instead of 9). Cover ends when the car that
+  gave it drives away. While checking these a third fault turned up (S-09): a car left with its engine running, or on its
+  roof, fell out of the world once the player was about 270 m away. Such cars are now held until their street is back.
+- *Result, closed:* nobody gets up on or inside a moving vehicle (18 runs), and the time on the ground does not depend on the
+  slope (144 falls). It is long because the body is limp, which P2-07 changes.
+- *Found by the browser tests:* a driver who waits in a parked car stayed at the wheel when it lay on its roof or burned.
+  They now climb out like traffic drivers.
+- *Result, passed on:* 4 of 129 parked cars appeared in plain view, at 96 to 138 m. P2-10 covers them together with the
+  pedestrians. Most of the time in single long frames at street level (S-05) is not spent in the systems of the
+  game; the cause is not proven, and P7-08 looks at them on a quiet machine.
+
+**P1-16 · Roads without walls** · W-07, W-08 · Complexity Medium · Priority High · added while the phase was tested · **done**
+
+- *Found by the scripted run through the missions:* on the way to the bridge in mission 9 the car stopped dead on a clear road.
+  Junctions were drawn flat, 10 to 25 m from the ends of their roads, and on a hillside that made a step of up to 2.5 m.
+- *Done when* no road of the city has a step that stops a car, and no hole beside it.
+- *Result:* a test follows both wheel tracks of every lane and of every turn, 411 km, over the ground as it is drawn and
+  collided with. Steps above 0.4 m: none on the roads instead of 217, three in the turns instead of 390, where a corner is cut across
+  the kerb. Seven roads that lay buried under yards are back, and so is the missing ground at the tunnel. Roads,
+  blocks, buildings, props and places are where they were.
+- *Also fixed:* the walls of the tunnel ramp, the sides of the bridges and the kerbs along the water could not be seen from the
+  road (W-08), and the pale teeth along the pavements of Linden Heights are gone.
+- *Left for later:* roads still lie level across a slope, which makes high kerbs on some hillsides (W-09, P4-07).
+
+**P1-17 · Nothing built late** · R-11, R-12 · Complexity Low · Priority Medium · added while the phase was measured · **done**
+
+- *Found by the benchmarks at the end of the phase:* the flythrough compiled a shader while it was recorded, the first car of
+  each model was built in the frame in which it appeared, and up to four people were built in one step. All three are older than this phase.
+- *Done when* no benchmark compiles a shader while recording, every car model is ready when play begins, and one person at most is
+  built per step.
+- *Result:* shaders that loading has prepared stay (two flythroughs without a late one; before, every flythrough had one). People arrive
+  one per step, as many per second as before.
+- *Did not help:* the long frames after a cut in the crash benchmark. Three runs each, in turn, with vsync: 1, 4 and 5 frames above
+  50 ms with the change, 0, 2 and 5 without it.
+- *Car models:* all 15 are built while the city loads, 0.3 s together, instead of 24 to 33 ms each during play.
+
+### Acceptance criteria
+
+- All REG tests for the findings of this phase pass; none is marked as expected to fail any more.
+- All existing tests pass, `handling.int.test.ts` with unchanged targets.
+- All missions and jobs pass headless, and a scripted run through the real build passes them as well.
+- Street scenario at or below 9.5 ms on the main thread at comparable load.
+- The owner has driven, walked and crashed for a while and agrees with the feel of the new damage.
+
+### Measured at the end of the phase
+
+Radeon 780M, Medium, 1080p, no vsync, the build before this phase and the one after P1-16 in turns. Other programs kept the processor
+busy all the time, so only the comparison counts. Main thread per frame in ms, average of the runs:
+
+| Scenario | Runs each | Before | After | Draws before | Draws after |
+|---|---|---|---|---|---|
+| PT-1 `street` | 3 | 14.2 | 11.4 | 190 | 161 |
+| PT-2 `traffic` | 2 | 12.6 | 12.3 | 225 | 176 |
+| PT-3 `combat` | 2 | 6.8 | 6.3 | 62 | 57 |
+| PT-4 `police` | 2 | 25.1 | 21.6 | 294 | 258 |
+| PT-5 `flythrough` | 2 | 11.8 | 9.8 | 162 | 146 |
+| PT-6 `crash` | 2 | 19.1 | 18.3 | 278 | 264 |
+| PT-7 `panic` | 2 | 17.8 | 15.4 | 202 | 172 |
+
+- *Street:* 20 % less than before the phase. The audit measured 10.7 to 11.6 ms with less load, which would make 8.6 to 9.3 ms today. The
+  limit of 9.5 ms itself was reached in one of three runs (9.4 ms); a quiet machine has to confirm it.
+- *Traffic and crash:* the difference is smaller than the scatter between runs.
+- *Long frames with vsync,* as people play, above 50 ms in 70 s: street 1, 5 and 5 before and 2, 1 and 0 after; flythrough none in any run;
+  crash 0 and 2 before and 4 and 5 after. The crash scenario misses its target of none: after a cut the new street fills at
+  once, and every person and car has to be built (P7-03).
+
+### Missions in the real build
+
+A script played all ten missions in the production build after P1-16 through the virtual pad: preset Low, no traffic, no
+pedestrians, a player who cannot be shot dead, time at 1.5 times the normal speed. P1-17 came later and touches no mission. An objective that the script
+could only skip counts as not passed. There was no console error and no contained fault in any of these runs.
+
+| Missions | Result |
+|---|---|
+| 1, 4, 5, 7, 8 and 10 | Passed without a retry |
+| 6, Riptide | Passed without a retry once the script could steer a boat. Until then it lost the boat it chased, run after run: it slowed down to turn, and a slow boat hardly turns |
+| 2, Tailgate | Passed three times in a row. In one earlier run the script drove much faster than the car it chased, hit parked cars until its own car exploded, and did not finish |
+| 3, Precious Cargo | Passed with one retry: the script lost the van it escorts |
+| 9, Double Cross | Passed when the police were switched off. With the police after it the script did not escape: four runs in this build and two in the build before this phase, with arrests and wrecked cars in both. It drives too simply for a chase, and so few runs do not show whether the new crash damage made the escape harder |
+
+Left to the owner's hand test: whether the escape in mission 9 is fair with the new damage.
+
+## 4 Phase 2: People
+
+| Field | |
+|---|---|
+| Objective | Civilians notice what they could notice, decide by character and situation, and move accordingly |
+| Existing problems | N-01 to N-04, N-09, C-02 to C-09, W-03, part of K-03 and F-01 |
+| Proposed solution | Stimuli and senses; traits, memory and scored choice; walking round obstacles; movement in all directions; better falls and injuries; new clips |
+| Affected systems | Crowd, animation, ragdolls, fighters (shared senses), police witnesses, voices (prepared) |
+| Relevant files | `src/ai/pedestrians/crowd.ts`, `src/ai/pedestrians/sidewalk-nav.ts`, `src/ai/combat/perception.ts`, `src/ai/combat/tactics.ts`, `src/ai/combat/local-planner.ts`, `src/characters/anim/animator.ts`, `src/characters/anim/blend-1d.ts`, `src/characters/anim/gait.ts`, `src/characters/anim/motion-style.ts`, `src/content/animations.ts`, `src/content/population.ts`, `src/game/scenes/combat-setup.ts` |
+| Dependencies | P1-02 (crash as stimulus), P1-04, P1-05, P1-14 |
+| Implementation tasks | P2-01 to P2-11, below |
+| Complexity | **High** |
+| Priority | **High** |
+| Risks | A city that overreacts; jams on narrow sidewalks; sliding feet; frame time |
+| Expected outcome | A crash or a drawn gun changes a street visibly, and no two people do the same |
+
+| Task | What is done | Findings | Complexity | Priority | Done when |
+|---|---|---|---|---|---|
+| **P2-01 Stimuli and senses** | A list of stimuli per step; one shared spatial index for people, vehicles and props; seeing with distance, angle, light and walls; hearing with distance and walls; a delay before the reaction; the field "controlled by" (REC-18) | N-01, N-02 | High | High | In a test street, people with a clear view notice a crash within 1.5 s; those behind a building only hear it; cost at most 0.15 ms for 48 people |
+| **P2-02 Traits, memory, choice** | `Crowd` split into population, steering and mind. Traits from the appearance seed. Scored actions: ignore, look, step back, watch, film, help, call, freeze, hide, flee, confront. The panic rule is removed at the end | N-01, N-02 | High | High | Twenty onlookers do at least four different things; the same seed gives the same choice; choices can be read in the overlay |
+| **P2-03 Walking round things** | Furniture lists per sidewalk link, walking line moved aside; parked cars and wrecks as temporary obstacles (a first version came with P1-03); dodging tests the free side with a ray | N-03, K-03, W-03 | Medium | High | No walk through trees, lamps, cars or walls in 60 s per district; the crowd test stays smooth |
+| **P2-04 Fleeing and shelter** | Attacker's position passed on; routes scored by their first 10 m; corners, cars and shop doors as shelter | N-04 | Medium | Medium | At least 90 % of first steps lead away from the attacker |
+| **P2-05 Movement in all directions** | Velocity in body axes; side, back and diagonal gaits; blend by direction and speed | C-03 | High | High | The standing foot slips less than 5 cm per step in eight directions |
+| **P2-06 Start, stop, turn, feet** | Clips for starting, stopping, turning on the spot; feet tilt with the ground; slightly softer acceleration; walls take away the speed into them | C-04, C-07, C-09 | Medium | Medium | Input is visible within 100 ms; feet touch a 10 % slope with heel and toe; no speed is left at a wall |
+| **P2-07 Limits and muscle tone** | Adapter for ball joints in `src/physics`; limits per axis; tone by state of consciousness; new settling rule | C-02 | Medium | Medium | Joints stay within 15° of their limits (median); unhurt people act again after 3 s (median) |
+| **P2-08 Injuries** | Injury level from hits, falls and crashes: limp, crawl, lie and call | C-05 | Medium | Medium | A leg hit at walking speed leads to a limp; severe injuries wait for help or end after a time |
+| **P2-09 Clips and activities** | About 15 clips: phone, film, point, argue, wave, hands on head, examine, help up, lean, sit, eat, look around, limp idle, flinch, beckon. Activity points at benches, walls, shop windows, bus stops | C-06 | High | Medium | Each reaction of P2-02 has a visible gesture; a street at noon shows at least five activities |
+| **P2-10 Appearing and disappearing** | New people behind corners, in doors or far away with a fade; removal only when hidden or tiny; parked cars with the same rule | N-09, F-01 | Medium | Medium | Below 1 % appear in view in the driving test |
+| **P2-11 Player melee** (optional) | Block, dodge, grab | C-08 | Medium | Low | Owner's decision |
+
+### Acceptance criteria
+
+- REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.
+- In the benchmark `panic`, the main thread stays below 16 ms; the street scenario rises by at most 0.5 ms.
+- All missions pass. Civilians do not block mission scenes.
+- The owner has watched a crash, a shooting and a quiet street and finds the reactions believable.
+
+## 5 Phase 3: Vehicles
+
+| Field | |
+|---|---|
+| Objective | Vehicles have weight, grip depends on the road, and crashes leave damage that can be seen and felt |
+| Existing problems | V-04, V-05, V-07 to V-12, W-04, F-05, R-07 |
+| Proposed solution | Surface registry; softer bodies per class; zones of damage; deformation in both detail levels; traces and particles; camera and controller feedback |
+| Affected systems | Vehicle physics, damage, vehicle drawing, effects, traffic and police drivers, camera, settings |
+| Relevant files | `src/vehicles/sim/raycast-vehicle.ts`, `src/vehicles/physics/tire.ts`, `src/vehicles/damage/vehicle-damage.ts`, `src/vehicles/body/vehicle-view.ts`, `src/vehicles/recovery/vehicle-recovery.ts`, `src/content/vehicles.ts`, `src/world/mesh/surface-index.ts`, `src/rendering/effects/decal-renderer.ts`, `src/rendering/camera/chase-camera.ts`, `src/ai/traffic/physics-driver.ts`, `src/police/pursuit-driver.ts` |
+| Dependencies | P1-02, P1-08, P1-09, P1-12 |
+| Implementation tasks | P3-01 to P3-08, below |
+| Complexity | **High** |
+| Priority | **High** |
+| Risks | The handling that the owner approved changes; AI drivers slide off; missions with driving become harder; fill rate on the integrated graphics chip |
+| Expected outcome | Each class drives differently, rain matters, and a crash changes the car |
+
+| Task | What is done | Findings | Complexity | Priority | Done when |
+|---|---|---|---|---|---|
+| **P3-01 Surfaces and grip** | Table of surfaces (grip dry and wet, roughness, mark, dust, sound); each wheel knows its surface; wetness from the weather | V-07, W-04 | Medium | High | Braking distance grows by about 35 % on wet asphalt and 80 % on grass; handling tests run per surface |
+| **P3-02 Body motion per class** | Roll centre, anti-roll bars, springs and dampers retuned; targets per class in the handling tests | V-08 | Medium | High | Roll between 2 and 6° per g by class; all present handling targets still met; owner approves by driving |
+| **P3-03 Zones of damage** | Front, rear, sides, roof, each wheel; effects on power, cooling, steering, suspension, tyres, lights, fuel. Tyres can be shot | V-04, F-05 | High | High | A damaged front corner pulls the car to one side; the car stays drivable up to a stated severity |
+| **P3-04 Visible deformation** | Same dents on near and far mesh, new normals, bent and lost bonnet, doors and bumpers; at most 12 individually dented cars | V-05 | High | Medium | A wreck looks like one at 60 m; at most 1 ms per crash |
+| **P3-05 Injured occupants** | Injury from the change of speed, protection by class, slumped or dazed drivers; a setting for the player | V-09 | Medium | Medium | No injury at 30 km/h, severe above 100 km/h; missions stay winnable |
+| **P3-06 Traces and particles** | Ribbon buffer for tyre marks; smoke, dust, spray and sparks by surface, slip and scrape | V-10 | Medium | Medium | One draw for all marks; the bench rises by at most 0.3 ms |
+| **P3-07 Camera and controller** | Shake from impacts, roll in the bonnet view, vibration; settings for shake and field of view | R-07 | Low | Medium | Can be switched off; no movement of the camera without a cause |
+| **P3-08 AI drivers and recovery** | Traffic and police drivers plan with the real grip; recovery keeps the damage and serves AI cars; wheels press on loose objects and bodies | V-11, V-12 | Medium | Medium | Ten minutes of rain in the traffic test without a crash caused by a bend |
+
+### Acceptance criteria
+
+- REG tests for V-04, V-05, V-07 to V-12 and R-07 pass.
+- The handling suite passes with extended targets (surface, roll per class).
+- The owner has driven all 13 road vehicles in dry and wet conditions. **This hand test is a gate:** without approval the
+  tuning is changed or taken back.
+- All driving missions, races and police pursuits pass; the street scenario rises by at most 0.3 ms.
+
+## 6 Phase 4: Physical world
+
+| Field | |
+|---|---|
+| Objective | Things in the city can be moved and broken, with consequences that last for a while |
+| Existing problems | W-01 to W-03, W-05, W-06, W-09, K-09, N-10, N-11, F-04, part of M-04 |
+| Proposed solution | Props as data with stages of damage; blasts, bullets and fire act on them; broken things change the world; repair after some hours |
+| Affected systems | Props, explosions, gunfire, traffic signals, street light, rain, saves, city generator |
+| Relevant files | `src/world/props/prop-library.ts`, `src/world/props/prop-manager.ts`, `src/world/gen/props.ts`, `src/world/gen/nav.ts`, `src/combat/explosions.ts`, `src/combat/gunfire.ts`, `src/rendering/environment/light-map.ts`, `src/rendering/environment/rain.ts`, `src/ai/traffic/signals.ts`, `src/ai/density.ts`, `src/save/save-game.ts` |
+| Dependencies | P1-07, P1-02, P3-01 |
+| Implementation tasks | P4-01 to P4-09, below |
+| Complexity | Medium |
+| Priority | Medium |
+| Risks | Many small rules; number of awake bodies; changes in the generator can move stashes and mission places, on which old saves rely |
+| Expected outcome | A street shows what happened in it |
+
+| Task | What is done | Findings | Complexity | Priority | Done when |
+|---|---|---|---|---|---|
+| **P4-01 Props with stages** | One definition per type: mass, material, break speed, stages, parts, effects; validated like the other content | W-02 | Medium | High | The present twelve types run through the new data without a visible change |
+| **P4-02 Forces on objects** | Blasts, bullets and fire use the impact record for props, debris and bodies on the ground | W-01 | Medium | High | A car that explodes moves everything loose within 5 m outwards |
+| **P4-03 Consequences** | Hydrant jet with puddle, dark lamp (its part of the light map is recomputed), dead traffic light with a four-way stop, broken glass | W-02 | Medium | Medium | Ten minutes of traffic at a dead signal without a jam or crash |
+| **P4-04 More kinds, better places** | About 25 types: cones, crates, barriers, café tables, parking meters, mailboxes, bus shelters, fences and others; furniture near the kerb, not in the walking line; benches to sit on | W-02, W-03 | Medium | Medium | Still one draw for all props; no furniture on walking lines |
+| **P4-05 Damage that lasts** | Debris stays until it is out of view and over budget; repair after some game hours; state saved; gaps in the save closed (heat, current car) | W-02, M-04 | Medium | Medium | Save and load give the same street; a fixture of the present format still loads |
+| **P4-06 Shelter from rain** | A height mask of what is above; no rain or wet ground under bridges, awnings and in the tunnel | W-06 | Low | Low | Dry ground in the tunnel in a storm |
+| **P4-07 Missing bodies and walkways** | Colliders for pitched and sawtooth roofs, helicopter and cameras as targets, walkways on both bridges, paths in the middle of every sidewalk, roads that lean with the hill | K-09, F-04, N-10, N-11, W-09 | Medium | Low | People walk over the bridges; positions of stashes are unchanged or migrated |
+| **P4-08 Weather and hour matter** | Density, routes, walking speed, umbrellas, shelter, wipers, slower traffic, lit windows by hour, trees that shake when hit | W-05 | Medium | Medium | A storm halves the number of people in the open and slows traffic |
+| **P4-09 Water in motion** (optional) | One wave function for picture, boats, swimmers and wakes | – | Medium | Low | Boats rock in a storm; the boat mission is still winnable |
+
+### Acceptance criteria
+
+- REG tests for W-01 to W-03, W-05, W-06, W-09, K-09, F-04, N-10 and N-11 pass.
+- At least ten types have two or more stages. Never more than about 60 loose objects, and in the crash scenario at most
+  150 awake bodies.
+- All missions pass in the changed city. Old saves load, and found stashes stay found.
+- The street scenario rises by at most 0.2 ms.
+
+## 7 Phase 5: Connected events
+
+| Field | |
+|---|---|
+| Objective | Crashes, injuries, fights and fires have a sequel in which people, traffic and services take part |
+| Existing problems | N-07, N-08, F-01 to F-03, F-05, rest of N-02, part of M-04 |
+| Proposed solution | Incidents as shared facts; tasks for civilians, drivers, police and ambulance; causes that can be followed |
+| Affected systems | Traffic, crowd, police, fighters, missions, statistics |
+| Relevant files | `src/ai/traffic/traffic-sim.ts`, `src/ai/traffic/traffic-manager.ts`, `src/ai/pedestrians/crowd.ts`, `src/ai/combat/enemy-manager.ts`, `src/ai/combat/enemy.ts`, `src/police/police-manager.ts`, `src/police/witnesses.ts`, `src/police/lane-router.ts`, `src/game/scenes/police-setup.ts`, `src/game/scenes/population-setup.ts`, `src/missions/mission-stage.ts` |
+| Dependencies | P1-02, P1-04, P2-01, P2-02, P2-08, P2-09, P3-03 |
+| Implementation tasks | P5-01 to P5-09, below |
+| Complexity | **High** |
+| Priority | **High** |
+| Risks | Blocked streets and endless tasks; two systems that move one person; police balance; missions disturbed by helpers |
+| Expected outcome | The example in the vision plays out without a script |
+
+| Task | What is done | Findings | Complexity | Priority | Done when |
+|---|---|---|---|---|---|
+| **P5-01 Incidents** | `IncidentManager`: groups impacts, bodies, fires and blocked lanes; severity, needs, states with time limits; view in the overlay | N-08 | Medium | High | A crash of three cars is one incident and ends within five minutes in every case |
+| **P5-02 Civilians at an incident** | Ring of onlookers with places, filming, calling, first help, spreading fear | N-02, N-08 | Medium | High | Onlookers keep out of lanes and fire; calls can be seen and interrupted |
+| **P5-03 Drivers at an incident** | Get out, look, argue or flee, get in again; traffic passes a wreck through the oncoming lane | N-07, N-08 | High | High | A blocked lane flows again within 30 s; ten minutes headless without a collision |
+| **P5-04 Ambulance** | The `medic` vehicle with a crew finds the way with `LaneRouter`, treats the injured, leaves | N-08 | High | Medium | Arrives within 90 s on a free route; gives up in an orderly way otherwise |
+| **P5-05 Who did it** | Cause chain in the impact record for crimes and statistics; people killed by cars are counted | F-03, M-04 | Low | High | No blame for a stranger's accident; blame for pushing one car into another |
+| **P5-06 Fighters see everyone** | Targets by hostility instead of "the player"; fighters and officers dodge cars | F-02 | High | Medium | Police and gang fight each other; cost at most 0.2 ms for eight fighters |
+| **P5-07 The same officers** | Crews move between seat and street and back | F-01 | Medium | Medium | The same faces before and after getting out |
+| **P5-08 Missions use the same events** | `MissionStage` reads impacts and incidents; helpers and onlookers stay out of mission scenes | K-01, M-01 | Medium | High | All missions pass, headless and in the real build |
+| **P5-09 Bullets through thin things** | Penetration by material for glass, wood and sheet metal | F-05 | Medium | Low | Cover behind a wooden fence protects less than a wall |
+
+### Acceptance criteria
+
+- REG tests for N-02, N-07, N-08, F-01 to F-03 and F-05 pass.
+- A thirty-minute automatic run through the city ends without blocked streets, orphaned people or growing lists.
+- All missions, jobs, races and police scenes pass; the police scenario is not slower than after Phase 4 by more than
+  0.5 ms.
+- The owner has caused three accidents and watched what happens.
+
+## 8 Phase 6: Sound
+
+| Field | |
+|---|---|
+| Objective | Every physical event is heard as what it is, and people have voices |
+| Existing problems | A-01 to A-05 |
+| Proposed solution | A table from material pair and energy to layered sounds; loops for scraping and tyres; short voice lines; checks for silent events |
+| Affected systems | Sound library, voices, audio set-up, speech pipeline |
+| Relevant files | `src/audio/sound-library.ts`, `src/audio/synth/impact-sounds.ts`, `src/audio/synth/loop-sounds.ts`, `src/audio/voices/voice-pool.ts`, `src/game/audio/vehicle-sounds.ts`, `src/game/scenes/audio-setup.ts`, `src/content/audio.ts`, `src/content/voice-cast.ts`, `scripts/voices.mjs` |
+| Dependencies | P1-02, P3-01; P2-02 for the voices |
+| Implementation tasks | P6-01 to P6-08, below |
+| Complexity | Medium |
+| Priority | Medium; P6-01 and P6-03 High and movable to an earlier phase |
+| Risks | Noise clutter, repetition, more start time and memory |
+| Expected outcome | A crash can be understood with closed eyes |
+
+| Task | What is done | Findings | Complexity | Priority | Done when |
+|---|---|---|---|---|---|
+| **P6-01 Impact sounds** | New recipes for wood, plastic, sheet metal and earth; layers thud, body, detail, tail; volume over the whole range of speeds | A-01 | Medium | High | Each pair of materials differs measurably in its spectrum; volume grows up to 120 km/h |
+| **P6-02 Scraping and rolling** | Loops driven by sliding speed and force; rolling wheels and debris | A-01 | Medium | Medium | Sound starts and ends with the contact |
+| **P6-03 Voices** | About 400 short lines from six to eight speakers through `npm run voices`: fright, pain, anger, calls, orders; cool-down per person and street | A-02 | Medium | High | No line twice within 30 s near the player; at most 2 MB more download |
+| **P6-04 Tyres and road** | Loops for asphalt, wet, grass and gravel, metal deck | A-03 | Medium | Medium | Surface changes are audible within 0.2 s |
+| **P6-05 No silent events** | Glass, falling props, bouncing parts, falling bodies, brakes, suspension; events without listeners used or removed | A-04 | Medium | High | Every entry in the list of A-04 has a sound |
+| **P6-06 Space** | Doppler for all engine voices, varied horns, several fires, vehicles that block sound | A-05 | Low | Low | A car that passes at 80 km/h changes its pitch |
+| **P6-07 Ambience from the street** | Murmur from the number and mood of people near by, birds that fall silent after shots | – | Low | Low | An empty street sounds empty |
+| **P6-08 Synchronisation test** | Measures the delay from event to sound start | – | Low | Medium | At most two frames plus the travel time of sound |
+
+### Acceptance criteria
+
+- REG tests for A-01 to A-05 pass; at most 32 voices; audio below 0.5 ms on the main thread.
+- Start time grows by at most 0.5 s.
+- The owner recognises the material in at least 16 of 20 test sounds.
+
+## 9 Phase 7: Performance and scale
+
+| Field | |
+|---|---|
+| Objective | Smooth on the reference machine in every scene, usable on weaker ones, and proven over long sessions |
+| Existing problems | R-05, R-06, R-08, R-09, M-03, Q-03, S-04 |
+| Proposed solution | Fewer draws, shared bodies, adaptive quality, tests on real graphics hardware and in other browsers |
+| Affected systems | Rendering, characters, quality settings, tests, large classes |
+| Relevant files | `src/rendering/game-renderer.ts`, `src/rendering/quality.ts`, `src/rendering/shadow-depth.ts`, `src/characters/rig/character-mesh.ts`, `src/vehicles/body/vehicle-view.ts`, `src/game/bench.ts`, `scripts/bench.mjs`, `playwright.config.ts` |
+| Dependencies | P1-14; best after the content of the other phases exists |
+| Implementation tasks | P7-01 to P7-09, below |
+| Complexity | Medium |
+| Priority | Medium; P7-01 becomes **High** as soon as a phase misses its frame time |
+| Risks | Visible loss of variety; visible changes of quality; test machine needed |
+| Expected outcome | 10 ms on the main thread at street level with everything switched on |
+
+| Task | What is done | Findings | Complexity | Priority | Done when |
+|---|---|---|---|---|---|
+| **P7-01 Fewer draws** | One draw for a distant car, merged pieces of chunks, distant people in groups | R-05 | High | High | 25 % fewer draws in the street scenario without a visible difference |
+| **P7-02 Adaptive quality** | Slow controller for people, shadow range and resolution; off in benchmarks | R-06 | Medium | Medium | With the processor slowed to half, the frame rate stays above 45 |
+| **P7-03 Shared bodies** | Pool of 12 to 16 shapes with colours and proportions as attributes | R-08 | High | Medium | A new person costs below 0.5 ms; no two alike in one street |
+| **P7-04 Small costs and leftovers** | R-09, version number, unused event and pool | R-09 | Low | Low | List closed |
+| **P7-05 Split the large files** | What rule 7 has left over | M-03 | Medium | Medium | No file above 1,000 lines without a stated reason; checked by lint |
+| **P7-06 Physics worker** (optional) | Trial with one scene and a decision | – | High | Low | A number for gain and delay |
+| **P7-07 WebGPU** (optional) | Test scene with 100 animated people in both renderers | – | Medium | Low | A number and a decision |
+| **P7-08 Long runs and real graphics** | One hour of automatic play with memory samples; browser tests on a real graphics chip; then a trial with more people and cars | Q-03, S-04 | Medium | Medium | Memory grows by less than 50 MB after the first ten minutes |
+| **P7-09 Other browsers** | Browser tests in Firefox, a manual run in Safari; differences fixed or documented | Q-03 | Medium | Medium | A table of supported browsers in the README |
+
+### Acceptance criteria
+
+- Reference laptop, less than 30 % foreign load, Medium: street at most 10 ms on the main thread, police at most 12 ms,
+  p95 at most 20 ms.
+- One hour of automatic play without an error and without growing memory.
+- Browser tests pass on a real graphics chip and in Firefox.
+
+## 10 Risks and a smaller version
+
+### Risks of the whole plan
+
+| Risk | Sign | Answer |
+|---|---|---|
+| The frame time does not suffice | A phase ends above 10.7 ms at street level | P7-01 is brought forward; fewer people before simpler behaviour |
+| Missions become too hard or too easy | Drive test or hand test fails | Values per mission (`frailty`, time limits) before changes to the physics |
+| The city overreacts | People flee at every bump | Weights and cool-down as data, tuned in P2-02 with the owner |
+| A large file breaks while it is split | Tests of the area fail | Split only what a task needs, tests first |
+| Long work without a visible gain | – | Every phase ends with something the player sees: cars that drive through bins (1), a street that reacts (2), cars with weight (3) |
+| Measurements mislead | Differences below 5 % on a laptop with background load | Alternating runs, a second machine if possible |
+
+### If less time is available
+
+This selection still closes every Critical and High finding, except for two parts: no ambulance comes (N-08), and scraping
+stays silent (A-01). Everything else can follow later without rework.
+
+| Phase | Keep | Postpone |
+|---|---|---|
+| 1 | All of it | – |
+| 2 | P2-01 to P2-05, P2-07, half of the clips in P2-09, P2-10 | P2-06, P2-08, P2-11 |
+| 3 | P3-01, P3-02, P3-06, P3-07 | P3-03, P3-04, P3-05, P3-08 |
+| 4 | P4-01, P4-02 | P4-03 to P4-09 |
+| 5 | P5-01 to P5-03, P5-05, P5-08 | P5-04, P5-06, P5-07, P5-09 |
+| 6 | P6-01, P6-03, P6-05 | P6-02, P6-04, P6-06 to P6-08 |
+| 7 | P7-01, P7-02 | The rest |
+
+One dependency needs care in the small version: drivers who get out (P5-03) then react to light damage only, because zones
+of damage (P3-03) and injuries (P2-08) are missing.
+
+## 11 Decisions for the owner
+
+| Decision | When | Recommendation |
+|---|---|---|
+| Start with Phase 1 as described? | Now | Yes |
+| People (Phase 2) or vehicles (Phase 3) first? | End of Phase 1 | People |
+| How fragile should cars be, and how much should a crash hurt the player? | P1-08, P3-05 | More forgiving than reality, with a setting |
+| How much body roll? | P3-02 | Decide by driving, class by class |
+| Tone of the voices (language, how drastic)? | P6-03 | As in the present dialogue |
+| Hand-made clips only, or converted motion data as well? | End of Phase 2 | Hand-made first, then compare |
+| May the city layout change (walkways, moved furniture)? | P4-04, P4-07 | Yes, if old saves stay valid |
+| Is there a second test machine without background load? | Phase 1 | Useful; results on the present laptop vary by a factor of 1.7 |
+
+## 12 Not in this plan
+
+New story missions, enterable interiors, new districts, multiplayer, phones and tablets, translation, and options for
+accessibility beyond camera movement. None of these is excluded for later. They are left out because they add content to
+a base that should be repaired first. `NEXT_GENERATION_GAME_VISION.md` explains the technical exclusions.

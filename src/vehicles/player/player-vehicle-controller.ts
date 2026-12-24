@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import type { PlayerCharacter } from '../../characters/player/player-character';
-import type {
-  PlayerCameraSystem,
-  PlayerPresentation,
-  SeatOverride,
-} from '../../characters/player/player-systems';
+import type { SeatOverride } from '../../characters/anim/seat';
+import type { PlayerCameraSystem, PlayerPresentation } from '../../characters/player/player-systems';
 import type { EventBus, GameEvents } from '../../core/events';
 import type { Vec2Out } from '../../core/input/deadzone';
 import type { InputSystem } from '../../core/input/input-system';
@@ -47,8 +44,8 @@ export const DRIVE = {
   hotwireTime: 2.5,
   /** Above this speed (m/s) getting out means bailing out. */
   bailSpeed: 4,
-  /** Impact force (N per kg of bike) that throws a rider off a motorbike. */
-  bikeThrowForce: 120,
+  /** A hit that changes a motorbike's speed by this much throws its rider off (m/s). */
+  bikeThrow: 2,
   /** Share of the hull under water above which getting out is never a bail-out (no speed left). */
   wetExit: 0.25,
   /** A motorbike this far under water no longer carries its rider (they swim). */
@@ -79,6 +76,7 @@ export class PlayerVehicleController {
   readonly chase: ChaseCamera;
   private readonly seat: SeatOverride = {
     anchor: new THREE.Object3D(),
+    body: null,
     seat: new THREE.Vector3(),
     door: new THREE.Vector3(),
     blend: 0,
@@ -116,7 +114,7 @@ export class PlayerVehicleController {
     private readonly collision: CameraCollision,
   ) {
     this.chase = new ChaseCamera(camera, collision);
-    bus.on('vehicle:impact', ({ vehicle, force }) => this.onImpact(vehicle, force));
+    bus.on('vehicle:impact', ({ vehicle, dv }) => this.onImpact(vehicle, dv));
     vehicles.listeners.removed.push((v) => {
       if (v === this.vehicle) this.leave(false, true);
     });
@@ -601,16 +599,16 @@ export class PlayerVehicleController {
     this.player.damage(Math.min(45, speed * 1.3), 'bail', false);
   }
 
-  private onImpact(vehicleId: number, force: number): void {
+  private onImpact(vehicleId: number, dv: number): void {
     const v = this.vehicle;
     if (!v || v.id !== vehicleId || this.phase !== 'driving' || v.def.kind !== 'bike') return;
-    if (force < v.def.mass * DRIVE.bikeThrowForce) return;
+    if (dv < DRIVE.bikeThrow) return;
     // Thrown over the bars.
     const lv = v.sim.body.linvel();
     const front = this.localToWorld(v, this.scratchLocal.set(0, 1.4, 1.2), new THREE.Vector3());
     if (v.sim instanceof RaycastVehicle) v.sim.balanced = false;
     this.leave(true, true, front, lv.x * 0.8, 4, lv.z * 0.8);
-    this.player.damage(Math.min(60, force / v.def.mass / 6), 'thrown', false);
+    this.player.damage(Math.min(60, dv * 10), 'thrown', false);
   }
 
   /**
@@ -665,6 +663,7 @@ export class PlayerVehicleController {
   private prepareSeat(v: VehicleInstance): void {
     const seat = this.seat;
     seat.anchor = v.view.mesh;
+    seat.body = v.sim.body;
     seat.seat.copy(v.view.model.seat);
     seat.clip = v.def.kind === 'bike' ? 'sitRide' : 'sitDrive';
     seat.blend = 0;

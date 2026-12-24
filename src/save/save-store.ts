@@ -53,10 +53,18 @@ export class SaveStore {
     return best;
   }
 
-  /** Writes the game to the slot; false if the backend refused (quota, private mode). */
+  /**
+   * Writes the game to the slot; false if the backend refused (quota, private mode) or if the game could
+   * not be read back (a broken state must not replace a good save).
+   */
   async save(slot: SaveSlot, game: SaveGame): Promise<boolean> {
+    const record = { ...game, version: SAVE_VERSION };
+    if (!readSave(record).ok) {
+      console.warn('[save] not written: the game is in a state that could not be loaded again');
+      return false;
+    }
     try {
-      await this.backend.put(keyOf(slot), { ...game, version: SAVE_VERSION });
+      await this.backend.put(keyOf(slot), record);
       return true;
     } catch (error) {
       console.warn('[save] write failed:', error);

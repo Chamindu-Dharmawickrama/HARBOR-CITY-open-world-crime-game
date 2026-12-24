@@ -1,4 +1,5 @@
 import { GROUPS_SEABED } from '../../physics/collision-groups';
+import { Thing } from '../../physics/contacts';
 import type * as THREE from 'three';
 import { UnderwaterMotes } from '../../rendering/environment/underwater-motes';
 import type { SharedMaterialUniforms } from '../../rendering/materials/glsl';
@@ -68,12 +69,13 @@ export function setupWater(
 
   const m = WATER_SCENE.bedMargin;
   // Its own collision group: ground rays waiting for streamed chunks must not take it for land.
-  physics.createFixedBox({
+  const bed = physics.createFixedBox({
     halfExtents: [(maxX - minX) / 2 + m, 1, (maxZ - minZ) / 2 + m],
     position: [(minX + maxX) / 2, SEA_FLOOR - 1, (minZ + maxZ) / 2],
     friction: WATER_SCENE.bedFriction,
     groups: GROUPS_SEABED,
   });
+  physics.contacts.register(new Thing('ground', -1, 'earth', Infinity), bed);
   const { material, look: seabedLook } = createSeabedMaterial(shared);
   const seabed = createSeabedMesh(material, minX - m, minZ - m, maxX + m, maxZ + m, SEA_FLOOR);
   seabed.visible = false;

@@ -1,6 +1,9 @@
-import type { RigidBody } from '@dimforge/rapier3d-compat';
+import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
 import type { VehicleDef } from '../vehicle-def';
 import type { VehicleControls } from './vehicle-controls';
+
+/** A push that would speed the vehicle up by this much (m/s²) counts as a contact: also scraping along a wall. */
+export const FELT = 0.5;
 
 /** Live readout for HUD/telemetry/audio. */
 export interface VehicleTelemetry {
@@ -65,6 +68,7 @@ export function createWaterContact(): WaterContact {
 /** Common surface of every drivable simulation (cars, bikes, boats). */
 export interface VehicleSim {
   readonly body: RigidBody;
+  readonly colliders: readonly Collider[];
   readonly def: VehicleDef;
   readonly controls: VehicleControls;
   readonly telemetry: VehicleTelemetry;

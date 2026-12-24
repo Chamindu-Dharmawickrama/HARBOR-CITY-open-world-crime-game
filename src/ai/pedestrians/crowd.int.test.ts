@@ -173,3 +173,25 @@ describe('crowd motion', () => {
     expect(r.worstTurn, report).toBeLessThanOrEqual(7.01);
   });
 });
+
+describe('people arriving', () => {
+  it('come one per step, companions too, and the street still fills', () => {
+    const { crowd, step } = setup(5);
+    let most = 0;
+    const run = (seconds: number): void => {
+      for (let tick = 0; tick < seconds * 60; tick++) {
+        const before = crowd.stats.spawned;
+        step();
+        most = Math.max(most, crowd.stats.spawned - before);
+      }
+    };
+    run(8);
+    expect(crowd.peds.length).toBeGreaterThan(30);
+    // The first seconds are over: from now on people come only where nobody looks.
+    crowd.clear();
+    run(12);
+    expect(crowd.peds.length).toBeGreaterThan(30);
+    expect(crowd.peds.some((p) => p.leader !== null)).toBe(true);
+    expect(most).toBe(1);
+  });
+});

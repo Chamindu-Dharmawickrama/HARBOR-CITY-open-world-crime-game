@@ -5,6 +5,7 @@ import { buildClipLibrary } from '../../characters/anim/clip-library';
 import { Pose } from '../../characters/anim/pose';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { AUDIO_TUNING } from '../../content/audio';
+import type { NpcCharacter } from '../../characters/npc/npc-character';
 import { GroundSurface } from '../../world/gen/types';
 import { footDown, footstepSurface, Footsteps, type StepSound } from './footsteps';
 
@@ -186,5 +187,40 @@ describe('Footsteps', () => {
     const strokes = walk({ speed: 1.7, seconds: 8, mode: 'swim' });
     expect(strokes.length).toBeGreaterThan(8);
     expect(strokes.every((s) => s.surface === 'swim')).toBe(true);
+  });
+
+  it('REG-A06: the nearest walkers are heard, whatever their place in the list', () => {
+    const animator = new Animator(library);
+    const input = emptyAnimatorInput();
+    input.speed = 1.4;
+    const pose = new Pose();
+    // Twenty people in a row, the farthest first; everyone is within earshot.
+    const people = Array.from(
+      { length: 20 },
+      (_, i) =>
+        ({
+          entity: i + 1,
+          alive: true,
+          seat: null,
+          ragdoll: null,
+          knockedDown: false,
+          animator,
+          motor: { speed: 1.4 },
+          interpolated: { x: 20 - i, y: 0, z: 0 },
+        }) as unknown as NpcCharacter,
+    );
+    const heard = new Set<number>();
+    const steps = new Footsteps(
+      (s) => heard.add(s.x).size > 0,
+      () => GroundSurface.sidewalk,
+      () => false,
+      { ...AUDIO_TUNING, footstepRange: 25 },
+    );
+    for (let i = 0; i < 180; i++) {
+      animator.update(input, DT, pose);
+      steps.update(null, null, people, 0, 0);
+    }
+    const nearest = Array.from({ length: AUDIO_TUNING.footstepNpcs }, (_, i) => i + 1);
+    expect([...heard].sort((a, b) => a - b)).toEqual(nearest);
   });
 });

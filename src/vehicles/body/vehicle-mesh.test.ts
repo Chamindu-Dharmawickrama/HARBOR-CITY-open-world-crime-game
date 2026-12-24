@@ -131,10 +131,11 @@ describe('procedural vehicle bodies', () => {
       suspensionLength: 0.2,
       steer: i < 2 ? 0.4 : 0,
       rotation: 1.2,
+      was: { suspensionLength: 0.2, steer: 0, rotation: 1 },
       detached: false,
       flat: false,
     }));
-    a.updateWheels(wheels as unknown as Parameters<VehicleView['updateWheels']>[0]);
+    a.updateWheels(wheels as unknown as Parameters<VehicleView['updateWheels']>[0], 1);
     const hub = a.bones[model.hubBones[0]];
     const spin = a.bones[model.wheelBones[0]];
     expect(hub.quaternion.y).toBeCloseTo(Math.sin(0.2), 5);
@@ -143,6 +144,19 @@ describe('procedural vehicle bodies', () => {
     const steering = model.steering;
     if (!steering) throw new Error('steering');
     expect(a.bones[steering.bone].quaternion.w).toBeLessThan(0.99);
+    // Whatever changes is drawn, also when it is only one thing: straight ahead again, a flat tyre, no wheel.
+    const draw = (): void =>
+      a.updateWheels(wheels as unknown as Parameters<VehicleView['updateWheels']>[0], 1);
+    wheels[0].steer = 0;
+    draw();
+    expect(hub.quaternion.y).toBeCloseTo(0, 5);
+    expect(a.bones[steering.bone].quaternion.w).toBeCloseTo(1, 5);
+    wheels[0].flat = true;
+    draw();
+    expect(spin.scale.x).toBeCloseTo(0.86, 5);
+    wheels[0].detached = true;
+    draw();
+    expect(spin.scale.x).toBeLessThan(0.001);
     a.dispose();
     b.dispose();
   });

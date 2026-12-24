@@ -16,11 +16,12 @@ import {
   WeatherState,
   type WeatherKind,
 } from '../../core/weather';
-import { CommandError, numberArg } from '../../debug/command-registry';
+import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import type { RenderContext } from '../../ecs/scheduler';
 import { ALL_GROUPS, Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit } from '../../physics/physics-world';
 import type { Headlights } from '../../rendering/effects/headlights';
+import { FarCascade } from '../../rendering/environment/far-cascade';
 import { HeightFog } from '../../rendering/environment/height-fog';
 import { bakeLightMap, type LampLight, type LightMapBounds } from '../../rendering/environment/light-map';
 import { Rain } from '../../rendering/environment/rain';
@@ -112,6 +113,7 @@ export function setupEnvironment(
   sun.shadow.normalBias = ENVIRONMENT.shadowNormalBias;
   // Vehicles cast through single-draw proxies on their own layer.
   enableShadowProxies(sun.shadow.camera);
+  const farCascade = new FarCascade(sun.shadow);
   scene.add(sun);
   const fog = new HeightFog(0xffffff, 0, gfx.settings.drawDistance);
   scene.fog = fog;
@@ -275,12 +277,19 @@ export function setupEnvironment(
   scheduler.addRender({
     name: 'environment',
     phase: 'ui',
-    renderUpdate: (ctx: RenderContext): void => update(ctx.frameSeconds),
+    renderUpdate: (ctx: RenderContext): void => {
+      update(ctx.frameSeconds);
+      farCascade.prepare(camera);
+    },
   });
 
   // Before the first frame: evaluate the look, then build a full environment map from it.
   update(0);
   scene.environment = env.buildNow();
+  engine.gfx.redrawAfterLoss.push(() => {
+    scene.environment = env.buildNow();
+    farCascade.redraw();
+  });
 
   // ---- debug surface -----------------------------------------------------------------------------
   commands.register({
@@ -308,6 +317,15 @@ export function setupEnvironment(
       return `Weather ${kind}${seconds > 0 ? ` over ${seconds} s` : ''}.`;
     },
   });
+  commands.register({
+    name: 'farshadows',
+    usage: 'farshadows [on|off]',
+    help: 'Draw the far shadows every second frame (on) or in every frame (off)',
+    run: (args) => {
+      farCascade.enabled = toggleArg(args, 0, farCascade.enabled);
+      return `Far shadows ${farCascade.enabled ? 'every second frame' : 'in every frame'}.`;
+    },
+  });
   probes.register('environment', () => ({
     hours: timeOfDay.hours,
     day: timeOfDay.day,
@@ -328,6 +346,7 @@ export function setupEnvironment(
     fogDensity: sky.fogDensity,
     envBuilds: env.builds,
     shadows: sun.castShadow,
+    cascadesDrawn: { ...farCascade.drawn },
     lamps: pools.length,
     rain: rain.describe(),
     passes: gfx.post.passes,

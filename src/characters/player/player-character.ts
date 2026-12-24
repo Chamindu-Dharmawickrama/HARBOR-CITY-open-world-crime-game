@@ -2,9 +2,10 @@ import type { EventBus, GameEvents } from '../../core/events';
 import type { InputSystem } from '../../core/input/input-system';
 import { wrapAngle } from '../../core/math';
 import { Group, interactionGroups } from '../../physics/collision-groups';
+import { Thing } from '../../physics/contacts';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
-import { Pose } from '../anim/pose';
-import { Ragdoll } from '../ragdoll/ragdoll';
+import { LYING_PELVIS, LyingBody } from '../ragdoll/lying-body';
+import { BODY_MASS, Ragdoll } from '../ragdoll/ragdoll';
 import type { CharacterView } from '../rig/character-view';
 import { PLAYER_COVER, PlayerCover, type CoverSpot } from './player-cover';
 import {
@@ -45,6 +46,8 @@ export const PLAYER = {
   /** Lying still after a knockdown before getting up, and the get-up blend (seconds). */
   downTime: 0.9,
   getUpTime: 1.1,
+  /** Looks again for room to stand up after this long (s). */
+  roomRetry: 0.3,
   /** Getting out (bailing, thrown off a bike) faster than this tumbles as a ragdoll (m/s). */
   ragdollExitSpeed: 7,
   /** Eye height above the feet standing, and above the pelvis of a body lying in the water (m). */
@@ -133,11 +136,13 @@ export class PlayerCharacter {
   /** Knockdown / death body state. */
   downState: PlayerDownState = 'none';
   ragdoll: Ragdoll | null = null;
-  /** Lying pose and where it is anchored (also where the player gets up). */
-  readonly downPose = new Pose();
-  readonly downRoot = { x: 0, y: 0, z: 0, yaw: 0 };
-  /** Ground height under the ragdoll when it started (render root). */
-  ragdollGroundY = 0;
+  /** Seconds simulated so far (the animation follows them). */
+  simulated = 0;
+  /** Lying on the ground, and the way back onto the feet. */
+  readonly lying: LyingBody;
+  /** Where the player stood when the ragdoll started. */
+  private readonly fallen = { x: 0, y: 0, z: 0 };
+  private ragdollGroundY = 0;
   /** Increments each time getting up starts (the presentation blends from the lying pose). */
   getUps = 0;
   knockdowns = 0;
@@ -154,11 +159,13 @@ export class PlayerCharacter {
   coverPeek = 0;
   coverEntries = 0;
   private coverTimer = 0;
+  /** How long there has been nothing left to hide behind (s). */
+  private goneTimer = 0;
   private leaveTimer = 0;
   private readonly coverProbe: PlayerCover;
   private readonly coverSpot: CoverSpot = { x: 0, y: 0, z: 0, nx: 0, nz: 1, low: true };
   private downTimer = 0;
-  private visual: { view: CharacterView; height: number } | null = null;
+  private visual: { view: CharacterView; height: number; thing: Thing; poseNow: () => void } | null = null;
   private readonly pelvisTmp = { x: 0, y: 0, z: 0 };
   private placement: Placement | null = null;
   private lastLandings = 0;
@@ -180,10 +187,22 @@ export class PlayerCharacter {
   ) {
     this.motor = new CharacterMotor(physics, env, x, y, z);
     this.coverProbe = new PlayerCover(physics);
+    this.lying = new LyingBody(physics, env);
   }
 
   get alive(): boolean {
     return !this.dead;
+  }
+
+  /** Where the player is in the simulation: the feet, or what is below the hips after a fall. */
+  get feet(): Readonly<{ x: number; y: number; z: number }> {
+    if (this.ragdoll) {
+      this.ragdoll.pelvis(this.fallen);
+      this.fallen.y -= LYING_PELVIS;
+      return this.fallen;
+    }
+    // In a vehicle the motor follows the seat.
+    return this.motor.position;
   }
 
   /** On the ground or tumbling (no control). */
@@ -200,9 +219,11 @@ export class PlayerCharacter {
     this.stunned = Math.max(this.stunned, 0.22 * strength);
   }
 
-  /** Connects the visible body (ragdolls are built from its current pose). */
-  attachBody(view: CharacterView, height: number): void {
-    this.visual = { view, height };
+  /** Connects the visible body. A ragdoll starts from its pose, which `poseNow` brings to the present first. */
+  attachBody(view: CharacterView, height: number, entity: number, poseNow: () => void): void {
+    const thing = new Thing('person', entity, 'flesh', BODY_MASS);
+    this.visual = { view, height, thing, poseNow };
+    this.physics.contacts.register(thing, this.motor.collider);
   }
 
   /**
@@ -326,6 +347,7 @@ export class PlayerCharacter {
 
   /** One fixed step. */
   step(dt: number): void {
+    this.simulated += dt;
     if (this.placing) {
       this.tryPlace(dt);
       if (this.placing) return;
@@ -446,6 +468,7 @@ export class PlayerCharacter {
       this.coverPeek = 0;
       this.coverTimer = 0;
       this.leaveTimer = 0;
+      this.goneTimer = 0;
       this.coverEntries++;
     }
     const c = this.cover;
@@ -472,6 +495,11 @@ export class PlayerCharacter {
         this.aiming = false;
         return true;
       }
+    }
+    this.goneTimer = this.coverProbe.stands(c) ? 0 : this.goneTimer + dt;
+    if (this.goneTimer > PLAYER_COVER.gone) {
+      this.leaveCover();
+      return false;
     }
     // Along the wall: the right of facing it.
     const tx = -c.nz;
@@ -525,7 +553,8 @@ export class PlayerCharacter {
     const visual = this.visual;
     if (!visual || this.seated || this.motor.mode === 'swim') return false;
     this.ragdollGroundY = this.motor.position.y;
-    this.ragdoll = new Ragdoll(this.physics, visual.view, visual.height, vx, vy, vz);
+    visual.poseNow();
+    this.ragdoll = new Ragdoll(this.physics, visual.view, visual.height, vx, vy, vz, visual.thing);
     this.ragdoll.water = this.env;
     this.downState = 'ragdoll';
     this.knockdowns++;
@@ -560,19 +589,12 @@ export class PlayerCharacter {
       r.step(dt);
       r.pelvis(this.pelvisTmp);
       // The camera and AI follow the body.
-      motor.teleport(
-        this.pelvisTmp.x,
-        Math.min(this.ragdollGroundY, this.pelvisTmp.y - 0.2),
-        this.pelvisTmp.z,
-      );
+      const { x, y, z } = this.pelvisTmp;
+      motor.teleport(x, Math.min(this.lying.groundBelow(x, y, z, this.ragdollGroundY), y - 0.2), z);
       if (this.pelvisTmp.y < PLAYER.killPlaneY && !this.dead) this.kill('fell');
       if (r.settled) {
-        const root = this.downRoot;
-        root.x = this.pelvisTmp.x;
-        root.z = this.pelvisTmp.z;
-        root.y = Math.min(this.ragdollGroundY, this.pelvisTmp.y - 0.1);
-        root.yaw = r.heading();
-        r.writePose(this.downPose, root.x, root.y, root.z, root.yaw);
+        this.lying.lay(r, 'here', this.ragdollGroundY);
+        const { root } = this.lying;
         this.endRagdoll();
         this.downState = 'down';
         this.downTimer = PLAYER.downTime;
@@ -583,7 +605,11 @@ export class PlayerCharacter {
     }
     this.downTimer -= dt;
     if (this.downState === 'down') {
-      if (!this.dead && this.downTimer <= 0) {
+      const v = this.pelvisTmp;
+      if (this.lying.isCarriedOff(v)) this.startRagdoll(v.x, v.y, v.z);
+      else if (!this.dead && this.downTimer <= 0 && !this.lying.findPlace())
+        this.downTimer = PLAYER.roomRetry;
+      else if (!this.dead && this.downTimer <= 0) {
         this.downState = 'getUp';
         this.downTimer = PLAYER.getUpTime;
         this.getUps++;
@@ -592,6 +618,9 @@ export class PlayerCharacter {
       }
       return;
     }
+    this.lying.rise(1 - Math.max(0, this.downTimer) / PLAYER.getUpTime);
+    const { root } = this.lying;
+    motor.teleport(root.x, root.y, root.z);
     if (this.downTimer <= 0) {
       this.downState = 'none';
       this.lastLandings = motor.landings;

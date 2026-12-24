@@ -24,7 +24,41 @@ export interface GameEvents {
   'vehicle:exited': { vehicle: number; bailed: boolean };
   'vehicle:windowSmashed': { vehicle: number; x: number; y: number; z: number };
   'vehicle:hotwired': { vehicle: number };
-  'vehicle:impact': { vehicle: number; force: number; x: number; y: number; z: number };
+  /** A vehicle ran into something, or was run into: once per crash and vehicle, when the two meet. */
+  'vehicle:impact': {
+    vehicle: number;
+    /** What it met: kind (physics/contacts `ThingKind`), id (vehicle, entity of a person, prop, else −1), material. */
+    other: string;
+    otherId: number;
+    material: string;
+    /** How fast they came together, and how fast they slide past each other (m/s). */
+    speed: number;
+    slide: number;
+    /** Change of this vehicle's own speed (m/s). */
+    dv: number;
+    x: number;
+    y: number;
+    z: number;
+    /** The way it is pushed. */
+    nx: number;
+    ny: number;
+    nz: number;
+  };
+  /** A vehicle starts or stops scraping along something (`speed` m/s; `seconds` so far). */
+  'vehicle:scrape': {
+    vehicle: number;
+    other: string;
+    otherId: number;
+    material: string;
+    on: boolean;
+    speed: number;
+    seconds: number;
+    x: number;
+    y: number;
+    z: number;
+  };
+  /** The windows of a vehicle crack or shatter: a crash, a blast, a bullet. */
+  'vehicle:glass': { vehicle: number; state: 'cracked' | 'shattered'; x: number; y: number; z: number };
   'vehicle:damaged': { vehicle: number; engineHealth: number; amount: number };
   'vehicle:onFire': { vehicle: number };
   'vehicle:exploded': { vehicle: number; x: number; y: number; z: number };
@@ -72,7 +106,22 @@ export interface GameEvents {
   /** A combat AI character gave up (hands raised) or fled the fight. */
   'enemy:surrendered': { enemy: number; x: number; z: number };
   'enemy:retreating': { enemy: number; x: number; z: number };
-  'ped:hitByVehicle': { vehicle: number; speed: number; killed: boolean };
+  /**
+   * Somebody on foot was hit by a vehicle: anybody, the player too, once per blow. `cause` is the vehicle that
+   * started it: the one that pushed this one, else the same. `speed` (m/s) is how fast it came at them.
+   */
+  'person:struck': {
+    person: number;
+    vehicle: number;
+    cause: number;
+    result: 'nudged' | 'stumbles' | 'thrown';
+    speed: number;
+    damage: number;
+    killed: boolean;
+    x: number;
+    y: number;
+    z: number;
+  };
   'ped:panicked': { count: number; x: number; z: number };
   /** The player broke the law (`crime` is a crime id from content/crimes.ts), witnessed or not. */
   'crime:committed': { crime: string; x: number; z: number };
@@ -135,8 +184,18 @@ export interface GameEvents {
 
 export type EventHandler<P> = (payload: P) => void;
 type AnyHandler = (payload: unknown) => void;
+/** What a handler threw (which can be anything, also null). */
+interface Failure {
+  readonly error: unknown;
+}
 
+/**
+ * Typed events, queued until the end of the step. A handler that throws keeps the event from nobody: the
+ * others still get it, and what follows it in the queue is still sent.
+ */
 export class EventBus<M extends object = GameEvents> {
+  /** Told about a handler that threw. Without it the first error is thrown once everything is delivered. */
+  onFault: ((type: keyof M, error: unknown) => void) | null = null;
   private readonly handlers = new Map<keyof M, readonly AnyHandler[]>();
   private readonly queueTypes: (keyof M)[] = [];
   private readonly queuePayloads: unknown[] = [];
@@ -166,9 +225,8 @@ export class EventBus<M extends object = GameEvents> {
 
   /** Dispatches immediately. */
   emitNow<K extends keyof M>(type: K, payload: M[K]): void {
-    const list = this.handlers.get(type);
-    if (!list) return;
-    for (const handler of list) handler(payload);
+    const failure = this.dispatch(type, payload);
+    if (failure) throw failure.error;
   }
 
   /**
@@ -177,19 +235,40 @@ export class EventBus<M extends object = GameEvents> {
    */
   flush(maxEvents = 10_000): number {
     let processed = 0;
+    let failure: Failure | null = null;
     for (let i = 0; i < this.queueLength; i++) {
       if (++processed > maxEvents) {
+        const error = new Error(`EventBus.flush: more than ${maxEvents} events — handler feedback loop?`);
         this.clear();
-        throw new Error(`EventBus.flush: more than ${maxEvents} events — handler feedback loop?`);
+        if (!this.onFault) throw error;
+        this.onFault(this.queueTypes[i], error);
+        return processed;
       }
       const type = this.queueTypes[i];
       const payload = this.queuePayloads[i];
       this.queuePayloads[i] = undefined;
-      const list = this.handlers.get(type);
-      if (list) for (const handler of list) handler(payload);
+      const failed = this.dispatch(type, payload);
+      failure ??= failed;
     }
     this.queueLength = 0;
+    if (failure) throw failure.error;
     return processed;
+  }
+
+  /** Hands an event to all its handlers. Returns the first error unless `onFault` took it. */
+  private dispatch(type: keyof M, payload: unknown): Failure | null {
+    const list = this.handlers.get(type);
+    if (!list) return null;
+    let failure: Failure | null = null;
+    for (const handler of list) {
+      try {
+        handler(payload);
+      } catch (error) {
+        if (this.onFault) this.onFault(type, error);
+        else failure ??= { error };
+      }
+    }
+    return failure;
   }
 
   get pending(): number {

@@ -2,6 +2,7 @@ import type { RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { Group, interactionGroups, membershipOf } from '../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
+import { toVehicle } from '../vehicles/vehicle-frame';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
 import type { WaterQuery } from '../vehicles/sim/vehicle-sim';
 import { hitboxZone, type HitboxHit } from './hitboxes/hitbox-set';
@@ -61,7 +62,6 @@ export function emptyShotHit(): ShotHit {
 }
 
 const local = new THREE.Vector3();
-const quat = new THREE.Quaternion();
 
 /**
  * Hitscan: one Rapier ray against the static world, street furniture, vehicles and debris, plus
@@ -139,12 +139,7 @@ export class Hitscan {
     // Window band of the vehicle hit: occupants of that vehicle can be reached behind it.
     let glassLimit = -1;
     if (worldVehicle && out.kind === 'vehicle') {
-      const root = worldVehicle.view.root;
-      quat.copy(root.quaternion).invert();
-      local
-        .set(ox + dx * best, oy + dy * best, oz + dz * best)
-        .sub(root.position)
-        .applyQuaternion(quat);
+      toVehicle(worldVehicle, local.set(ox + dx * best, oy + dy * best, oz + dz * best));
       if (local.y > worldVehicle.def.height * HITSCAN.glassBand)
         glassLimit = best + worldVehicle.def.width * 1.3;
     }
@@ -159,10 +154,11 @@ export class Hitscan {
         // Behind the glass — unless someone in front of the vehicle was already hit.
         limit = (out.kind as ShotHitKind) === 'character' ? best : glassLimit;
       }
-      const root = t.view.root.position;
+      const root = t.feet;
       const s = t.height / 1.8;
-      const cy = root.y + 0.8 * s;
-      const tb = raySphere(ox, oy, oz, dx, dy, dz, root.x, cy, root.z, 1.25 * s);
+      // Someone who is going down may still be upright, or lie flat.
+      const cy = root.y + (t.down ? 0.5 : 0.8) * s;
+      const tb = raySphere(ox, oy, oz, dx, dy, dz, root.x, cy, root.z, (t.down ? 1.5 : 1.25) * s);
       if (tb < 0 || tb >= limit) continue;
       const fx = root.x - ox;
       const fz = root.z - oz;

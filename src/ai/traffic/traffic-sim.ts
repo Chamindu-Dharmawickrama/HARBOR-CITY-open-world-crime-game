@@ -43,6 +43,10 @@ const RED_MAX_DECEL = 7;
 const STOP_GAP = 0.6;
 const LANE_SHIFT_RATE = 1.1;
 const SAMPLE_STEP = 2.5;
+/** New cars can stop with this deceleration before whatever lies ahead (m/s²). */
+const SPAWN_DECEL = 1.2;
+/** Whatever is this far above or below the road is on another level: a bridge, a roof, the tunnel (m). */
+const OTHER_LEVEL = 2.5;
 const MAX_SAMPLES = 28;
 /** Lanes planned ahead (enough to see a whole chain of junctions joined by internal links). */
 const ROUTE_AHEAD = 24;
@@ -206,6 +210,7 @@ export class TrafficSim {
   private readonly proj: LaneProjection = { s: 0, lat: 0, dist: 0 };
   private readonly proj2: LaneProjection = { s: 0, lat: 0, dist: 0 };
   private readonly sx = new Float64Array(MAX_SAMPLES);
+  private readonly sy = new Float64Array(MAX_SAMPLES);
   private readonly sz = new Float64Array(MAX_SAMPLES);
   private readonly sdx = new Float64Array(MAX_SAMPLES);
   private readonly sdz = new Float64Array(MAX_SAMPLES);
@@ -274,6 +279,19 @@ export class TrafficSim {
       if (c.route[0] === lane && s < 12 && this.net.length[c.lane] - c.s < 15) return false;
     }
     return true;
+  }
+
+  /**
+   * The highest speed at which a new car at (lane, s) can still stop gently before the end of the lane or its
+   * stop line and behind the next car: whatever the lights show, it has not seen them coming.
+   */
+  safeSpeed(lane: number, s: number, length: number): number {
+    const net = this.net;
+    const front = s + length / 2;
+    let room = (net.stopS[lane] >= 0 ? net.stopS[lane] : net.length[lane]) - front;
+    for (const c of this.cars)
+      if (c.lane === lane && c.s > s) room = Math.min(room, c.s - c.length / 2 - front);
+    return Math.sqrt(2 * SPAWN_DECEL * Math.max(0, room - 2));
   }
 
   /** World pose of a car (lane point plus its lateral offset) — position and travel direction. */
@@ -742,7 +760,7 @@ export class TrafficSim {
       for (let i = 0; i < n; i++) {
         const dx = o.x - this.sx[i];
         const dz = o.z - this.sz[i];
-        if (dx * dx + dz * dz > r * r) continue;
+        if (dx * dx + dz * dz > r * r || Math.abs(o.y - this.sy[i]) > OTHER_LEVEL) continue;
         // Behind the front bumper (beside or under the car) does not count.
         const along = this.sd[i] + dx * this.sdx[i] + dz * this.sdz[i] - o.radius;
         if (along < -0.5) break;
@@ -776,6 +794,7 @@ export class TrafficSim {
       net.sample(lane, s, this.point);
       const lat = car.lat;
       this.sx[n] = this.point.x - this.point.dz * lat;
+      this.sy[n] = this.point.y;
       this.sz[n] = this.point.z + this.point.dx * lat;
       this.sdx[n] = this.point.dx;
       this.sdz[n] = this.point.dz;

@@ -16,6 +16,7 @@ import { ParticleSystem } from '../rendering/particles/particle-system';
 import type { ParkingSpot } from '../world/gen/parking';
 import { createVehicleMaterials } from './body/vehicle-materials';
 import { DAMAGE, VehicleDamage } from './damage/vehicle-damage';
+import { ExitSpots } from './recovery/exit-spots';
 import { ParkedVehicles } from './parked/parked-vehicles';
 import { RaycastVehicle } from './sim/raycast-vehicle';
 import type { VehicleDef } from './vehicle-def';
@@ -260,15 +261,28 @@ describe('vehicles in the world (Rapier)', () => {
   it('parked vehicles: deterministic per spot, spawn near the centre within the budget, leave when far', () => {
     const { manager, physics, npcs, step } = setup();
     const spots: ParkingSpot[] = [];
+    const exits = new ExitSpots(physics, { waterLevel: -20, isWater: () => false });
     for (let i = 0; i < 40; i++)
       spots.push({ index: i, kind: 'curb', district: 'meridian', x: -100 + i * 7, y: 0, z: -60, yaw: 0 });
     const make = (): ParkedVehicles =>
-      new ParkedVehicles(spots, ALL_VEHICLES, PARKING_RULES, manager, physics, npcs, 42, randomAppearance, {
-        maxVehicles: 6,
-        spawnRadius: 120,
-        despawnRadius: 160,
-        minSpawnDistance: 0,
-      });
+      new ParkedVehicles(
+        spots,
+        ALL_VEHICLES,
+        PARKING_RULES,
+        manager,
+        physics,
+        npcs,
+        exits,
+        42,
+        randomAppearance,
+        {
+          maxVehicles: 6,
+          spawnRadius: 120,
+          despawnRadius: 160,
+          solidRadius: 260,
+          minSpawnDistance: 0,
+        },
+      );
     const parked = make();
     const plans = spots.map((s) => parked.plan(s)?.def.id ?? null);
     expect(spots.map((s) => make().plan(s)?.def.id ?? null)).toEqual(plans);

@@ -213,7 +213,7 @@ export function setupActivities(engine: Engine, deps: ActivityDeps): ActivityHan
   };
   const playerXZ = (): { x: number; z: number } => {
     const v = driving.vehicle;
-    const p = v ? v.view.root.position : player.motor.position;
+    const p = v ? v.sim.body.translation() : player.motor.position;
     return { x: p.x, z: p.z };
   };
 
@@ -508,7 +508,7 @@ export function setupActivities(engine: Engine, deps: ActivityDeps): ActivityHan
   const stepStashes = (): void => {
     if (!player.alive) return;
     const v = driving.vehicle;
-    const p = v ? v.view.root.position : player.motor.position;
+    const p = v ? v.sim.body.translation() : player.motor.position;
     const reach = v ? ACT.stashVehicle : STASHES.radius;
     for (const st of stashes) {
       if (stashFound(found, st.index)) continue;

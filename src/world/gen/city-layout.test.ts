@@ -10,7 +10,7 @@ import {
   type Polygon,
 } from './geometry2d';
 import { edgeCorridor } from './blocks';
-import { chainCenterline } from './nav';
+import { chainCenterline } from './centerline';
 import { generateParkingSpots } from './parking';
 import type { CityLayout, DistrictId } from './types';
 

@@ -22,6 +22,9 @@ import { emptySpreadModifiers, spreadAngle } from '../weapons/spread';
 import { shotInterval, type HoldStyle, type WeaponDef, type WeaponSlot } from '../weapons/weapon-def';
 import { emptyTickResult, THROW_WINDUP, type TriggerInput, type WeaponState } from '../weapons/weapon-state';
 
+/** Where the player's bullets start, above the feet of someone 1.8 m tall (m): with a scope, at the eye. */
+export const SHOT_HEIGHT = { chest: 1.42, scope: 1.62 } as const;
+
 const SLOT_ACTIONS: readonly (readonly [ButtonAction, WeaponSlot])[] = [
   ['slot1', 1],
   ['slot2', 2],
@@ -334,11 +337,12 @@ export class PlayerCombat {
       probe,
     );
     point.set(probe.x, probe.y, probe.z);
-    // Bullets leave the upper chest (inside the body: nothing between eye and gun is skipped).
+    // Bullets leave inside the body: nothing between eye and gun is skipped.
     const p = motor.position;
     const s = this.self.height / 1.8;
     const yaw = motor.yaw;
-    origin.set(p.x - Math.cos(yaw) * 0.14 * s, p.y + 1.42 * s, p.z + Math.sin(yaw) * 0.14 * s);
+    const from = def.aimFov !== null && player.aiming ? SHOT_HEIGHT.scope : SHOT_HEIGHT.chest;
+    origin.set(p.x - Math.cos(yaw) * 0.14 * s, p.y + from * s, p.z + Math.sin(yaw) * 0.14 * s);
     shotDir.subVectors(point, origin);
     const len = shotDir.length();
     if (len < 1.2 || shotDir.dot(camForward) < 0) shotDir.copy(camForward);
@@ -447,7 +451,7 @@ export class PlayerCombat {
     let bestScore = Infinity;
     for (const t of this.combat.targets.list) {
       if (t === this.self || !t.alive || t.down || t.vehicleId >= 0) continue;
-      const q = t.view.root.position;
+      const q = t.feet;
       const dx = q.x - p.x;
       const dz = q.z - p.z;
       const d = Math.hypot(dx, dz);
@@ -462,7 +466,7 @@ export class PlayerCombat {
       }
     }
     if (best) {
-      const q = best.view.root.position;
+      const q = best.feet;
       m.yaw = Math.atan2(q.x - p.x, q.z - p.z);
     } else m.yaw = viewYaw;
   }

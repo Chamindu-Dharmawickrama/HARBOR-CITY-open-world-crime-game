@@ -13,6 +13,7 @@ import { minAreaRect, area as polygonArea } from '../../world/gen/geometry2d';
 import type { CityDef } from '../../world/gen/types';
 import { ChunkIndex } from '../../world/mesh/chunk-index';
 import { buildPropLibrary, createPropMaterial } from '../../world/props/prop-library';
+import { Breakaway } from '../../vehicles/damage/breakaway';
 import { PropManager } from '../../world/props/prop-manager';
 import { buildSignAtlas, SignRenderer } from '../../world/props/sign-renderer';
 import { ringsFor } from '../../world/streaming/chunk-planner';
@@ -44,6 +45,7 @@ import { setupSaves, type SaveHandle } from './save-setup';
 import { MenuHost } from '../menu-host';
 import { SaveService } from '../save-service';
 import { createCombatBench } from './combat-bench';
+import { createCrashBench } from './crash-bench';
 import { createPoliceBench } from './police-bench';
 import { createStreetBench } from './street-bench';
 import { addStyleSamples } from '../../ui/style-warm-up';
@@ -61,6 +63,9 @@ const COURSE_NEAR = { x: -930, z: 760 };
  * 100 m). Farther out a person's shadow is a few texels of the far cascade.
  */
 const SHADOW_RANGE = { people: 0.3, vehicles: 0.5 } as const;
+
+/** Hidden meshes are looked for in every frame once the camera moves (m) or turns (3.5°) this much per frame. */
+const CULLING = { move: 1, turnCos: Math.cos(0.061) } as const;
 
 /** GPU upload volume per frame while streaming (keeps the command buffer from stalling). */
 const UPLOAD_BYTES_PER_FRAME = 768 * 1024;
@@ -128,6 +133,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   const workers = clamp((navigator.hardwareConcurrency || 4) - 2, 1, 4);
   const pool = new WorkerPool(workers, city, params.seed);
   await pool.ready();
+  pool.onFailure = (error) => engine.reportFault('world worker', error);
   const landmarks = await pool.landmarks();
   const landmarkSolid = meshFromData(landmarks.solid, groundMaterial, 'landmarks:solid');
   const landmarkDetail = meshFromData(landmarks.detail, groundMaterial, 'landmarks:detail');
@@ -199,6 +205,10 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   let propTimer = 0;
   const candidates: { o: Occluder; score: number }[] = [];
   const forward = new THREE.Vector3();
+  /** Where the camera stood and looked when hidden meshes were last looked for. */
+  const culledFrom = new THREE.Vector3(Infinity, 0, 0);
+  const culledToward = new THREE.Vector3();
+  let cullTurn = 0;
   const cityWorld: RenderSystem = {
     name: 'cityWorld',
     phase: 'ui',
@@ -211,10 +221,19 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
         lastPropUpdate.copy(camera.position);
         props.updateVisibility(camera.position.x, camera.position.z, gfx.settings.propDistance);
       }
-      if (occlusionEnabled) runOcclusion();
+      // Every second frame is enough: the occluders are smaller than the buildings by more than the
+      // camera moves in between. After a jump or a quick turn it cannot wait. The far shadows (`FarCascade`)
+      // are drawn in the other frames.
+      cullTurn = 1 - cullTurn;
+      const calm =
+        culledFrom.distanceToSquared(camera.position) < CULLING.move ** 2 &&
+        culledToward.dot(forward) > CULLING.turnCos;
+      if (occlusionEnabled && (cullTurn === 1 || !calm)) runOcclusion();
     },
   };
   function runOcclusion(): void {
+    culledFrom.copy(camera.position);
+    culledToward.copy(forward);
     camera.updateMatrixWorld();
     viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     culler.begin(viewProjection.elements);
@@ -253,6 +272,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   // Vehicles (parked cars follow the streaming centre — also during the benchmark).
   const parkingSpots = generateParkingSpots(layout, model.terrain);
   const vehicleWorld = setupVehicles(engine, water.query, parkingSpots, () => camera.position);
+  scheduler.addFixed(new Breakaway(vehicleWorld.manager, props).createFixedSystem());
   environment.attachVehicles(vehicleWorld.manager);
   // People are lit by the street lamps at night like everything else.
   linkCharacterMaterial(vehicleWorld.npcs.material, shared);
@@ -458,8 +478,9 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     });
     if (params.bench === 'combat') scheduler.addRender(createCombatBench(engine));
     if (params.bench === 'police') scheduler.addRender(createPoliceBench(engine));
-    if (params.bench === 'street')
-      scheduler.addRender(createStreetBench(engine, playerHandle, population.nav));
+    if (params.bench === 'street' || params.bench === 'panic')
+      scheduler.addRender(createStreetBench(engine, playerHandle, population.nav, params.bench === 'panic'));
+    if (params.bench === 'crash') scheduler.addRender(createCrashBench(engine, vehicleWorld, population.net));
   }
   if (params.bench === 'traffic') scheduler.addRender(createTrafficChaseCamera(camera, population.traffic));
   setupAudio(engine, audio, {
@@ -582,6 +603,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
     help: 'Toggle software occlusion culling',
     run: (args) => {
       occlusionEnabled = toggleArg(args, 0, occlusionEnabled);
+      for (const mesh of streamer.shownMeshes) mesh.visible = true;
       return `Occlusion culling ${occlusionEnabled ? 'on' : 'off'}.`;
     },
   });

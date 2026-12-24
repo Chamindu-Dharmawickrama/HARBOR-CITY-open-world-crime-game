@@ -72,6 +72,13 @@ export interface CombatTarget {
   readonly hitboxes: HitboxSet;
   /** Standing height (m). */
   readonly height: number;
+  /**
+   * Where they are in the simulation: the feet of someone standing, what is below the hips of someone lying or
+   * tumbling, the seat in a vehicle. Rules go by this; the picture, `view`, is a moment behind.
+   */
+  readonly feet: { readonly x: number; readonly y: number; readonly z: number };
+  /** How they move by themselves (m/s). */
+  readonly velocity: { readonly x: number; readonly z: number };
   readonly alive: boolean;
   /** False while it cannot be hit at all (hidden, being placed). */
   readonly hittable: boolean;
@@ -87,6 +94,8 @@ export interface CombatTarget {
   readonly speed: number;
   readonly crouched: boolean;
   applyHit(hit: CombatHit, out: HitOutcome): void;
+  /** Pushed aside by (dx, dz) m, as far as there is room. */
+  shove(dx: number, dz: number): void;
 }
 
 /** Every damageable character in the world. */
@@ -114,11 +123,6 @@ export class TargetRegistry {
   get size(): number {
     return this.list.length;
   }
-}
-
-/** Feet position of a target (its visual root). */
-export function targetFeet(t: CombatTarget): { x: number; y: number; z: number } {
-  return t.view.root.position;
 }
 
 /** Whether attacker side `a` treats side `b` as hostile (the player can hurt anyone). */

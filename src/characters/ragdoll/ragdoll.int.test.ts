@@ -93,8 +93,7 @@ describe('ragdoll', () => {
     pose.hips[1] = -0.15;
     view.setTransform(1, 0.5, -2, 0.7);
     view.applyPose(pose);
-    view.root.updateMatrixWorld(true);
-    const before = view.rig.bones.map((b) => b.getWorldPosition(new THREE.Vector3()));
+    const before = view.rig.bones.map((_, i) => view.bonePosition(i, new THREE.Vector3()));
     const ragdoll = new Ragdoll(physics, view, height, 0, 0, 0);
     // A few steps with joints acting: a seamless start leaves nothing for them to correct.
     for (let i = 0; i < 3; i++) {
@@ -105,12 +104,11 @@ describe('ragdoll', () => {
     ragdoll.writePose(out, 1, 0.5, -2, 0.7);
     view.setTransform(1, 0.5, -2, 0.7);
     view.applyPose(out);
-    view.root.updateMatrixWorld(true);
     let worst = 0;
     const at = new THREE.Vector3();
-    view.rig.bones.forEach((b, i) => {
+    view.rig.bones.forEach((_, i) => {
       // Three steps of falling under gravity: ~1.6 cm.
-      const d = b.getWorldPosition(at).distanceTo(before[i]);
+      const d = view.bonePosition(i, at).distanceTo(before[i]);
       worst = Math.max(worst, d);
     });
     expect(worst).toBeLessThan(0.04);

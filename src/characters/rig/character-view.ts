@@ -24,7 +24,9 @@ const LEGS = [
 
 const ankle = new THREE.Vector3();
 const target = new THREE.Vector3();
-const pole = new THREE.Vector3();
+/** Knees bend forward. */
+const FORWARD = new THREE.Vector3(0, 0, 1);
+const turn = new THREE.Quaternion();
 
 /**
  * The visible character: positions the rig at the character's feet with its facing yaw,
@@ -60,9 +62,16 @@ export class CharacterView {
     rig.far.layers.set(rig.mesh.visible ? SHADOW_PROXY_LAYER : 0);
   }
 
-  /** Where the head is right now, in the world (as last drawn). */
-  headPosition(out: THREE.Vector3): THREE.Vector3 {
-    return out.setFromMatrixPosition(this.bones[BONE_INDEX.head].matrixWorld);
+  /** Where a bone is in the world, with the pose it has now. */
+  bonePosition(bone: number, out: THREE.Vector3): THREE.Vector3 {
+    this.root.updateWorldMatrix(true, false);
+    return this.bones[bone].getWorldPosition(out).applyMatrix4(this.root.matrixWorld);
+  }
+
+  /** How a bone is turned in the world, with the pose it has now. */
+  boneRotation(bone: number, out: THREE.Quaternion): THREE.Quaternion {
+    this.bones[bone].getWorldQuaternion(out);
+    return out.premultiply(this.root.getWorldQuaternion(turn));
   }
 
   /** Facing yaw (rad) of the last transform. */
@@ -126,12 +135,10 @@ export class CharacterView {
    * Call after applyPose. `weight` fades the effect (0 = pure animation).
    */
   plantFeet(ground: GroundQuery, weight: number, dt: number): void {
-    this.root.updateMatrixWorld(true);
     const rootY = this.root.position.y;
     let lowest = 0;
     for (let i = 0; i < 2; i++) {
-      const foot = this.bones[LEGS[i][2]];
-      foot.getWorldPosition(ankle);
+      this.bonePosition(LEGS[i][2], ankle);
       let offset = 0;
       if (weight > 0) {
         const groundY = ground.groundHeight(
@@ -159,17 +166,16 @@ export class CharacterView {
       return;
     const hips = this.bones[BONE_INDEX.hips];
     hips.position.y += this.hipsDrop;
-    hips.updateMatrixWorld(true);
-    pole.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     for (let i = 0; i < 2; i++) {
       const [u, l, f] = LEGS[i];
       const foot = this.bones[f];
+      // In the axes of the body, which stands upright.
       foot.getWorldPosition(ankle);
       // After the pelvis drop every ankle moved down by hipsDrop; restore each foot's own offset.
       target.copy(ankle);
       target.y += this.footOffset[i] - this.hipsDrop;
       if (Math.abs(target.y - ankle.y) < 1e-4) continue;
-      solveTwoBoneIK(this.bones[u], this.bones[l], foot, target, pole);
+      solveTwoBoneIK(this.bones[u], this.bones[l], foot, target, FORWARD);
     }
   }
 }

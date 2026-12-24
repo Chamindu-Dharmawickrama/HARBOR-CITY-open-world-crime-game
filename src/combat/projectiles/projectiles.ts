@@ -1,6 +1,7 @@
 import type { RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { Group, interactionGroups } from '../../physics/collision-groups';
+import type { DrawnBody } from '../../physics/drawn-body';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import type { Faction } from '../targets';
 import type { WeaponDef } from '../weapons/weapon-def';
@@ -15,6 +16,7 @@ export const PROJECTILE_GROUPS = interactionGroups(
 export interface Projectile {
   readonly def: WeaponDef;
   readonly body: RigidBody;
+  readonly drawn: DrawnBody;
   readonly mesh: THREE.Mesh;
   /** Thrower entity and side. */
   readonly thrower: number;
@@ -92,6 +94,7 @@ export class Projectiles {
     const p: Projectile = {
       def,
       body,
+      drawn: this.physics.follow(body),
       mesh,
       thrower,
       faction,
@@ -123,13 +126,11 @@ export class Projectiles {
     }
   }
 
-  /** Render: meshes follow their bodies. */
-  sync(): void {
+  /** Render: meshes follow their bodies, `alpha` of the way between the last two steps. */
+  sync(alpha: number): void {
     for (const p of this.active) {
-      const t = p.body.translation();
-      const r = p.body.rotation();
-      p.mesh.position.set(t.x, t.y, t.z);
-      p.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      p.drawn.position(alpha, p.mesh.position);
+      p.drawn.rotation(alpha, p.mesh.quaternion);
     }
   }
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DrawPacer, isSoftwareRenderer } from './draw-pacer';
 import { installHeightFog } from './environment/height-fog';
+import { keepPrograms, type CountedProgram } from './kept-programs';
 import { PostPipeline } from './post/post-pipeline';
 import { assignShadowDepthMaterials } from './shadow-depth';
 import { effectivePixelRatio, type QualitySettings } from './quality';
@@ -70,6 +71,8 @@ export class GameRenderer {
   /** Seconds until new shadow casters get their per-variant depth material (see shadow-depth). */
   private depthSweep = 0;
   private readonly warmUps: ShaderWarmUp[] = [];
+  /** Programs that stay although nothing draws with them at the moment. */
+  private readonly kept = new WeakSet<CountedProgram>();
   private probeTarget: THREE.WebGLRenderTarget | null = null;
   /** Set by `paceDraws`: only some frames are drawn. */
   private pacer: DrawPacer | null = null;
@@ -80,6 +83,13 @@ export class GameRenderer {
   /** Counters of the last drawn frame (three resets its own every frame). */
   private readonly lastDraw = { calls: 0, triangles: 0, lines: 0 };
   readonly post: PostPipeline;
+  /** Told when the browser takes the graphics context away (true) and when everything is drawn again. */
+  onContextLost: ((lost: boolean) => void) | null = null;
+  /**
+   * After a lost context three uploads geometry, loaded textures and shaders again. Textures that the
+   * game itself has drawn are empty: whoever owns one draws it again here.
+   */
+  readonly redrawAfterLoss: (() => void)[] = [];
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -105,11 +115,26 @@ export class GameRenderer {
     // Shadow maps are drawn once per frame (render() asks for it): three would otherwise redraw
     // every cascade on each renderer.render() call, also for extra scene passes and probes.
     this.renderer.shadowMap.autoUpdate = false;
+    // The scene stays where it is. Otherwise three takes it as moved in every frame, and all that is in it.
+    this.scene.matrixAutoUpdate = false;
     // Stats are reset once per frame by beginFrame() so multi-pass frames are counted in full.
     this.renderer.info.autoReset = false;
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, quality.drawDistance);
     this.gpuName = detectGpuName(this.renderer.getContext());
     this.post = new PostPipeline(this.renderer, this.scene, this.camera, quality);
+    // Registered after three's own listeners: it has set up its state again when `restore` runs.
+    canvas.addEventListener('webglcontextlost', () => this.onContextLost?.(true));
+    canvas.addEventListener('webglcontextrestored', () => this.restore());
+  }
+
+  private restore(): void {
+    // The frame it waited for will never be finished.
+    this.drawFence = null;
+    this.pacer?.finished(performance.now());
+    for (const redraw of this.redrawAfterLoss) redraw();
+    // The first frame compiles the shaders again: that belongs under the cover.
+    this.draw(0);
+    this.onContextLost?.(false);
   }
 
   /** WebGL runs on the CPU (no usable GPU): the page is composited there too. */
@@ -201,6 +226,7 @@ export class GameRenderer {
     });
     this.draw(0);
     for (const o of culled) o.frustumCulled = true;
+    keepPrograms(this.renderer.info.programs ?? [], this.kept);
     for (const u of undo) u();
   }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { skipUnchangedBones } from '../../rendering/lazy-skeleton';
+import { lerp } from '../../core/math';
+import { bindToBody, bodySkeleton } from '../../rendering/body-skeleton';
 import { SHADOW_PROXY_LAYER } from '../../rendering/shadow-layers';
 import type { WheelState } from '../sim/raycast-vehicle';
 import type { VehicleDef } from '../vehicle-def';
@@ -60,6 +61,9 @@ export class VehicleView {
   private blink = 0;
   private nearGeometry: THREE.BufferGeometry;
   private geometryOwned = false;
+  /** Suspension, steering, turn and size of each wheel as last drawn. */
+  private readonly wheelDrawn: Float64Array;
+  private steeredTo = 0;
 
   constructor(
     readonly model: VehicleModel,
@@ -93,25 +97,21 @@ export class VehicleView {
       bone.position.copy(this.rest[i]);
       if (b.parent >= 0) this.bones[b.parent].add(bone);
     });
-    this.mesh.add(this.bones[0]);
-    // Never drawn: hidden bones keep their world matrices but leave the render traversals.
-    this.bones[0].visible = false;
-    this.mesh.bind(new THREE.Skeleton(this.bones));
     // Parked and stopped cars keep their bone texture (the proxy below shares the skeleton).
-    skipUnchangedBones(this.mesh.skeleton);
+    bindToBody(this.mesh, bodySkeleton(this.bones));
     this.mesh.boundingSphere = model.bounds.clone();
     this.root.add(this.mesh);
-    // Attached binding cancels the proxy's own transform, so it skins exactly like the mesh; it
-    // follows the mesh (root + lean) only for culling.
+    // It has the transform of the mesh (root + lean).
     this.shadowCaster = new THREE.SkinnedMesh(model.farGeometry, materials.paint);
     this.shadowCaster.name = `vehicleShadow:${def.id}`;
     this.shadowCaster.layers.set(SHADOW_PROXY_LAYER);
     this.shadowCaster.castShadow = true;
-    this.shadowCaster.bind(this.mesh.skeleton, this.mesh.bindMatrix);
+    bindToBody(this.shadowCaster, this.mesh.skeleton);
     this.shadowCaster.boundingSphere = model.bounds.clone();
     this.root.add(this.shadowCaster);
     this.doorOpen = model.doors.map(() => 0);
     this.doorTarget = model.doors.map(() => 0);
+    this.wheelDrawn = new Float64Array(model.wheelBones.length * 4).fill(NaN);
   }
 
   setTransform(x: number, y: number, z: number, qx: number, qy: number, qz: number, qw: number): void {
@@ -135,49 +135,67 @@ export class VehicleView {
     this.applyGlass();
   }
 
-  /** Wheels follow the simulation: spin, steering, suspension travel; detached wheels vanish. */
-  updateWheels(wheels: readonly WheelState[]): void {
+  /**
+   * Wheels follow the simulation: spin, steering, suspension travel. A detached wheel vanishes; the hub with
+   * its brake disc stays. `alpha`: between the last two steps.
+   */
+  updateWheels(wheels: readonly WheelState[], alpha: number): void {
     const model = this.model;
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
+      const length = lerp(w.was.suspensionLength, w.suspensionLength, alpha);
+      const steer = lerp(w.was.steer, w.steer, alpha);
+      const rotation = lerp(w.was.rotation, w.rotation, alpha);
       const spinIndex = model.wheelBones[i];
       if (spinIndex === undefined) continue;
+      const size = w.detached ? 0.0001 : w.flat ? 0.86 : 1;
+      if (!this.wheelMoved(i, length, steer, rotation, size)) continue;
       const spin = this.bones[spinIndex];
       const hubIndex = model.hubBones[i] ?? -1;
       const carrier = hubIndex >= 0 ? this.bones[hubIndex] : spin;
-      if (w.detached) {
-        carrier.scale.setScalar(0.0001);
-        continue;
-      }
-      carrier.scale.setScalar(1);
       // A flat tyre: the wheel sits a little smaller on its rim.
-      spin.scale.setScalar(w.flat ? 0.86 : 1);
+      spin.scale.setScalar(size);
       const forkBone = model.forkBone;
       if (forkBone >= 0 && i === 0) {
         // Bike: the fork steers; the wheel just spins (and travels) inside it.
         const rest = this.rest[spinIndex];
-        this.bones[forkBone].quaternion.setFromAxisAngle(Y, w.steer);
-        spin.position.set(rest.x, rest.y + (w.hy - w.suspensionLength - this.def.wheelRadius) * 0.6, rest.z);
-        spin.quaternion.setFromAxisAngle(X, w.rotation);
+        this.bones[forkBone].quaternion.setFromAxisAngle(Y, steer);
+        spin.position.set(rest.x, rest.y + (w.hy - length - this.def.wheelRadius) * 0.6, rest.z);
+        spin.quaternion.setFromAxisAngle(X, rotation);
         continue;
       }
       if (hubIndex >= 0) {
         // The hub (brake disc, caliper) steers and travels; only the wheel spins.
         const rest = this.rest[hubIndex];
-        carrier.position.set(rest.x, w.hy - w.suspensionLength, rest.z);
-        carrier.quaternion.setFromAxisAngle(Y, w.steer);
-        spin.quaternion.setFromAxisAngle(X, w.rotation);
+        carrier.position.set(rest.x, w.hy - length, rest.z);
+        carrier.quaternion.setFromAxisAngle(Y, steer);
+        spin.quaternion.setFromAxisAngle(X, rotation);
         continue;
       }
       const rest = this.rest[spinIndex];
-      spin.position.set(rest.x, w.hy - w.suspensionLength, rest.z);
-      steerQ.setFromAxisAngle(Y, w.steer);
-      spin.quaternion.setFromAxisAngle(X, w.rotation).premultiply(steerQ);
+      spin.position.set(rest.x, w.hy - length, rest.z);
+      steerQ.setFromAxisAngle(Y, steer);
+      spin.quaternion.setFromAxisAngle(X, rotation).premultiply(steerQ);
     }
     const steering = model.steering;
     if (steering && wheels.length > 0) {
-      this.bones[steering.bone].quaternion.setFromAxisAngle(steering.axis, wheels[0].steer * STEERING_RATIO);
+      const steer = lerp(wheels[0].was.steer, wheels[0].steer, alpha);
+      if (steer === this.steeredTo) return;
+      this.steeredTo = steer;
+      this.bones[steering.bone].quaternion.setFromAxisAngle(steering.axis, steer * STEERING_RATIO);
     }
+  }
+
+  /** Is the wheel drawn otherwise than last time? Those of parked cars are not. */
+  private wheelMoved(i: number, length: number, steer: number, rotation: number, size: number): boolean {
+    const d = this.wheelDrawn;
+    const o = i * 4;
+    if (d[o] === length && d[o + 1] === steer && d[o + 2] === rotation && d[o + 3] === size) return false;
+    d[o] = length;
+    d[o + 1] = steer;
+    d[o + 2] = rotation;
+    d[o + 3] = size;
+    return true;
   }
 
   /** Door swing (opens outward about its front hinge). */
@@ -186,6 +204,7 @@ export class VehicleView {
     for (let i = 0; i < doors.length; i++) {
       const target = this.doorTarget[i];
       let open = this.doorOpen[i];
+      if (open === target) continue;
       open += Math.max(-dt * 3, Math.min(dt * 3, target - open));
       this.doorOpen[i] = open;
       const door = doors[i];

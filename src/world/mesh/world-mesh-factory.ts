@@ -12,7 +12,7 @@ export type ChunkPiece = 'groundDetail' | 'groundCoarse' | 'buildings0' | 'build
 export interface ColliderData {
   groundVertices: Float32Array;
   groundIndices: Uint32Array;
-  /** One point cloud (x,y,z…) per convex building tier. */
+  /** Corners (x, y, z…) of the convex blocks of the buildings: storeys and parapets. */
   hulls: Float32Array[];
 }
 

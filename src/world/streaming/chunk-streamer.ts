@@ -1,6 +1,7 @@
 import type { Collider } from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
 import { GROUPS_STATIC_WORLD } from '../../physics/collision-groups';
+import { GROUND } from '../../physics/contacts';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import type { ChunkContents, ChunkIndex, ChunkKey } from '../mesh/chunk-index';
 import type { ChunkPiece, ColliderData, PieceResult } from '../mesh/world-mesh-factory';
@@ -63,6 +64,26 @@ export interface StreamerStats {
   colliderChunks: number;
   uploadsLastFrame: number;
   failed: number;
+}
+
+/** What is solid in a chunk: the ground as a triangle mesh and the blocks of its buildings. */
+export function createChunkColliders(physics: PhysicsWorld, data: ColliderData): Collider[] {
+  const { rapier, world } = physics;
+  const colliders: Collider[] = [];
+  if (data.groundIndices.length > 0) {
+    const desc = rapier.ColliderDesc.trimesh(data.groundVertices, data.groundIndices)
+      .setCollisionGroups(GROUPS_STATIC_WORLD)
+      .setFriction(0.9);
+    const ground = world.createCollider(desc);
+    physics.contacts.register(GROUND, ground);
+    colliders.push(ground);
+  }
+  for (const hull of data.hulls) {
+    const desc = rapier.ColliderDesc.convexHull(hull);
+    if (desc)
+      colliders.push(world.createCollider(desc.setCollisionGroups(GROUPS_STATIC_WORLD).setFriction(0.7)));
+  }
+  return colliders;
 }
 
 /**
@@ -283,20 +304,7 @@ export class ChunkStreamer {
   }
 
   private createColliders(chunk: ChunkRuntime, data: ColliderData): void {
-    const { rapier, world } = this.deps.physics;
-    const colliders: Collider[] = [];
-    if (data.groundIndices.length > 0) {
-      const desc = rapier.ColliderDesc.trimesh(data.groundVertices, data.groundIndices)
-        .setCollisionGroups(GROUPS_STATIC_WORLD)
-        .setFriction(0.9);
-      colliders.push(world.createCollider(desc));
-    }
-    for (const hull of data.hulls) {
-      const desc = rapier.ColliderDesc.convexHull(hull);
-      if (desc)
-        colliders.push(world.createCollider(desc.setCollisionGroups(GROUPS_STATIC_WORLD).setFriction(0.7)));
-    }
-    chunk.colliders = colliders;
+    chunk.colliders = createChunkColliders(this.deps.physics, data);
     this.deps.props.addColliders(chunk.contents.props);
   }
 
@@ -335,16 +343,13 @@ export class ChunkStreamer {
       }
       if (chunk.shownGround && chunk.shownGround !== groundMesh) chunk.shownGround.visible = false;
       if (chunk.shownBuildings && chunk.shownBuildings !== buildingMesh) chunk.shownBuildings.visible = false;
+      // From then on the occlusion culler decides.
+      if (groundMesh && chunk.shownGround !== groundMesh) groundMesh.visible = true;
+      if (buildingMesh && chunk.shownBuildings !== buildingMesh) buildingMesh.visible = true;
       chunk.shownGround = groundMesh;
       chunk.shownBuildings = buildingMesh;
-      if (groundMesh) {
-        groundMesh.visible = true;
-        this.visible.push(groundMesh);
-      }
-      if (buildingMesh) {
-        buildingMesh.visible = true;
-        this.visible.push(buildingMesh);
-      }
+      if (groundMesh) this.visible.push(groundMesh);
+      if (buildingMesh) this.visible.push(buildingMesh);
     }
   }
 

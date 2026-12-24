@@ -14,6 +14,7 @@ export function createPhysicsStepSystem(physics: PhysicsWorld): FixedSystem {
   return {
     name: 'physicsStep',
     phase: 'physics',
+    critical: true,
     fixedUpdate(): void {
       physics.step();
     },
@@ -30,6 +31,7 @@ export function createRigidBodySyncSystem(world: World): FixedSystem {
   const f = transforms.f;
   return {
     name: 'rigidBodySync',
+    critical: true,
     phase: 'postPhysics',
     fixedUpdate(): void {
       for (let n = 0; n < entities.length; n++) {

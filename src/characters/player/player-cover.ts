@@ -23,6 +23,8 @@ export const PLAYER_COVER = {
   knee: 0.75,
   /** Gap kept between the capsule and the wall. */
   gap: 0.1,
+  /** Cover that has gone (a car that drove off) is left after this long (s). */
+  gone: 0.3,
   /** Sideways step out of high cover to shoot past its edge (m). */
   peek: 0.65,
 } as const;
@@ -97,6 +99,14 @@ export class PlayerCover {
       out.low = !tall;
     }
     return best < Infinity;
+  }
+
+  /** Is there still something to hide behind at the spot? */
+  stands({ x, y, z, nx, nz }: CoverSpot): boolean {
+    const reach = MOTOR.radius + PLAYER_COVER.gap + 0.7;
+    return [PLAYER_COVER.knee, PLAYER_COVER.chest].some((height) =>
+      this.physics.castRay(x, y + height, z, -nx, 0, -nz, reach, this.hit, WALL_GROUPS),
+    );
   }
 
   /** True if the wall is still there behind a point `side` metres along the wall from (x, z). */

@@ -23,7 +23,9 @@ export const RoofStyle = {
 
 export type BuildingLod = 0 | 1 | 2;
 
+/** Height and thickness of the wall around a flat roof (m). */
 const PARAPET = 1.1;
+const PARAPET_WIDTH = 0.35;
 
 export function buildBuildingMesh(buildings: readonly BuildingSpec[], lod: BuildingLod): MeshData {
   const m = new MeshBuilder();
@@ -86,6 +88,15 @@ function ring(m: MeshBuilder, outer: Polygon, inner: Polygon, y: number): void {
   }
 }
 
+/**
+ * The flat roof of a storey block inside its parapet; null where there is no parapet: on houses, under
+ * pitched and sawtooth roofs, and on the few outlines with sides too short for one.
+ */
+function insideParapet(b: BuildingSpec, t: number): Polygon | null {
+  if (b.style === 'house' || (t === b.tiers.length - 1 && b.roof !== 'flat')) return null;
+  return insetPolygon(b.tiers[t].footprint, PARAPET_WIDTH);
+}
+
 function detailed(m: MeshBuilder, b: BuildingSpec, lod0: boolean): void {
   const base = b.baseY;
   b.tiers.forEach((tier: BuildingTier, t: number) => {
@@ -103,25 +114,16 @@ function detailed(m: MeshBuilder, b: BuildingSpec, lod0: boolean): void {
       sawtoothRoof(m, b, tier.footprint, top);
       return;
     }
-    const parapetHere = lod0 && b.style !== 'house';
-    walls(m, tier.footprint, bottom, parapetHere ? top + PARAPET : top, base);
-    if (parapetHere) {
-      const inner = insetPolygon(tier.footprint, 0.35);
-      if (inner) {
-        facade(m, b);
-        wallsInward(m, inner, top, top + PARAPET, base);
-        roofData(m, b, RoofStyle.parapetCap);
-        ring(m, tier.footprint, inner, top + PARAPET);
-        roofData(m, b, RoofStyle.flat);
-        cap(m, inner, top);
-      } else {
-        roofData(m, b, RoofStyle.flat);
-        cap(m, tier.footprint, top + PARAPET);
-      }
-    } else {
-      roofData(m, b, RoofStyle.flat);
-      cap(m, tier.footprint, top);
+    const inner = lod0 ? insideParapet(b, t) : null;
+    walls(m, tier.footprint, bottom, inner ? top + PARAPET : top, base);
+    if (inner) {
+      facade(m, b);
+      wallsInward(m, inner, top, top + PARAPET, base);
+      roofData(m, b, RoofStyle.parapetCap);
+      ring(m, tier.footprint, inner, top + PARAPET);
     }
+    roofData(m, b, RoofStyle.flat);
+    cap(m, inner ?? tier.footprint, top);
     if (lod0 && t === 0 && b.tiers.length > 1) cornice(m, b, tier.footprint, top);
   });
 }
@@ -266,18 +268,27 @@ function farBox(m: MeshBuilder, b: BuildingSpec): void {
   cap(m, rect, b.baseY + height);
 }
 
-/** Convex hull points (footprint × bottom/top) per tier, for physics colliders. */
+/** What is solid of a building: corners of convex blocks, one per storey block and per side of a parapet. */
 export function buildingHulls(b: BuildingSpec): Float32Array[] {
-  return b.tiers.map((tier, t) => {
+  const hulls: Float32Array[] = [];
+  b.tiers.forEach((tier, t) => {
     const bottom = t === 0 ? b.baseY : b.baseY + b.tiers[t - 1].top;
-    const top =
-      b.baseY +
-      tier.top +
-      (t === b.tiers.length - 1 && b.roof === 'flat' && b.style !== 'house' ? PARAPET : 0);
-    const out = new Float32Array(tier.footprint.length * 6);
-    tier.footprint.forEach((p, i) => {
-      out.set([p.x, bottom, p.z, p.x, top, p.z], i * 6);
+    const roof = b.baseY + tier.top;
+    const edge = tier.footprint;
+    const inner = insideParapet(b, t);
+    hulls.push(prism(edge, bottom, roof));
+    if (!inner) return;
+    edge.forEach((from, i) => {
+      const j = (i + 1) % edge.length;
+      hulls.push(prism([from, edge[j], inner[j], inner[i]], roof, roof + PARAPET));
     });
-    return out;
   });
+  return hulls;
+}
+
+/** The corners of an upright block with this outline. */
+function prism(outline: Polygon, bottom: number, top: number): Float32Array {
+  const out = new Float32Array(outline.length * 6);
+  outline.forEach((p, i) => out.set([p.x, bottom, p.z, p.x, top, p.z], i * 6));
+  return out;
 }

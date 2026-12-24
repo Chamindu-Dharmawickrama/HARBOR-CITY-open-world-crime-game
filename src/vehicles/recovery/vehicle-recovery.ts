@@ -17,6 +17,8 @@ export const RECOVERY = {
   tumble: 2.5,
   /** Its driver can put it back this long after it came to rest (s) … */
   readyAfter: 0.4,
+  /** Other drivers climb out this long after it came to rest off its wheels (s). */
+  climbOutAfter: 0.8,
   /** … and it rolls back by itself after this long if the player at the wheel does nothing. */
   autoAfter: 8,
   /** On its wheels but going nowhere: this long on the pedals (s) without getting this far (m). */

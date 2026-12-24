@@ -1280,3 +1280,23 @@ describe('MissionRunner — cutscenes, choices and pursuits', () => {
     expect(r.runner.quiet).toBe(false);
   });
 });
+
+describe('REG-M02: a mistake in a mission does not end the game', () => {
+  it('a place that does not exist fails the mission with a message', () => {
+    const r = rig();
+    let error: unknown = null;
+    try {
+      r.runner.start(
+        mission([
+          { kind: 'goTo', id: 'first', text: 'Go to the start', place: 'start', radius: 5 },
+          { kind: 'goTo', id: 'lost', text: 'Go nowhere', place: 'nowhere', radius: 5 },
+        ]),
+      );
+      r.run(1);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeNull();
+    expect(r.events).toContainEqual(expect.stringMatching(/^failed ./));
+  });
+});

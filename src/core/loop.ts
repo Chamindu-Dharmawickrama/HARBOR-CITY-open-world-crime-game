@@ -60,6 +60,7 @@ export const browserFrameScheduler: FrameScheduler = {
 export class GameLoop {
   timeScale = 1;
   private paused = false;
+  private suspended = false;
   private pendingSingleSteps = 0;
   private running = false;
   private lastTimeMs: number | null = null;
@@ -98,6 +99,20 @@ export class GameLoop {
     this.accumulator.reset();
   }
 
+  /**
+   * Suspended, the loop runs nothing at all, whatever the pause menu does: without a picture nobody can
+   * play. Frames are still asked for, so that it goes on where it stopped.
+   */
+  setSuspended(suspended: boolean): void {
+    this.suspended = suspended;
+    this.accumulator.reset();
+    this.lastTimeMs = null;
+  }
+
+  get isSuspended(): boolean {
+    return this.suspended;
+  }
+
   /** While paused, runs exactly `count` fixed steps over the next frames. */
   stepOnce(count = 1): void {
     this.pendingSingleSteps += count;
@@ -124,7 +139,7 @@ export class GameLoop {
   private readonly onFrame = (timeMs: number): void => {
     if (!this.running) return;
     try {
-      this.tick(timeMs);
+      if (!this.suspended) this.tick(timeMs);
     } catch (error) {
       this.running = false;
       this.callbacks.onError(error);

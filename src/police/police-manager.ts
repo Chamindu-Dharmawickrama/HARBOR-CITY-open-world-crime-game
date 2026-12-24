@@ -273,7 +273,7 @@ export class PoliceManager {
         let nearest: Heli | null = null;
         let best = Infinity;
         for (const h of this.helis) {
-          h.view.update(h.flight, ctx.frameSeconds);
+          h.view.update(h.flight, ctx.alpha, ctx.frameSeconds);
           const d = (h.flight.pos.x - cam.x) ** 2 + (h.flight.pos.z - cam.z) ** 2;
           if (d < best) {
             best = d;
@@ -283,9 +283,9 @@ export class PoliceManager {
         const light = this.deps.light();
         const s = this.spotlight;
         if (nearest) {
-          const f = nearest.flight;
-          s.position.set(f.pos.x, f.pos.y + 0.4, f.pos.z);
-          s.target.position.copy(f.beam);
+          const { root, spot } = nearest.view;
+          s.position.set(root.position.x, root.position.y + 0.4, root.position.z);
+          s.target.position.copy(spot);
           s.target.updateMatrixWorld();
           s.intensity = (1 - light) * 9000 + 400;
           s.distance = 260;
@@ -512,6 +512,14 @@ export class PoliceManager {
         if (v.overturned > CREW_CLIMBS_OUT && ((level > 0 && this.deploy(c, p)) || out)) {
           if (c.state === 'respond') this.removeCar(c);
         }
+        continue;
+      }
+      if (!c.sim.complete) {
+        // Lost a wheel: on foot from here, once it stands.
+        o.kind = 'stop';
+        c.driver.drive(dt, o);
+        if (c.sim.speed < 1 && ((level > 0 && this.deploy(c, p)) || out) && c.state === 'respond')
+          this.removeCar(c);
         continue;
       }
       if (level === 0) {
@@ -761,6 +769,7 @@ export class PoliceManager {
         npc.sit(
           {
             anchor: v.view.mesh,
+            body: v.sim.body,
             seat: v.view.model.seat.clone(),
             door: (v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat).clone(),
             blend: 1,

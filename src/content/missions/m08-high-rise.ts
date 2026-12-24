@@ -90,7 +90,7 @@ export const M08_HIGH_RISE: MissionDef = {
       targets: ['roofCrew'],
       start: [
         ...spawn(...crew, briefcase),
-        help('They have not seen you yet. Shoot first, and keep moving: the roof has no cover.', 7),
+        help('They have not seen you yet. Shoot first, and keep moving: there is little cover up here.', 7),
       ],
       triggers: [
         {

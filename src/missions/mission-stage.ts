@@ -5,6 +5,7 @@ import type { Enemy } from '../ai/combat/enemy';
 import type { EnemyManager, Squad } from '../ai/combat/enemy-manager';
 import type { ActionClip, Animator } from '../characters/anim/animator';
 import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
+import { BONE_INDEX } from '../characters/rig/skeleton-def';
 import type { PlayerCharacter } from '../characters/player/player-character';
 import type { CharacterAppearance } from '../characters/rig/appearance';
 import { headingOf } from '../core/attitude';
@@ -26,6 +27,7 @@ import { BoatSim } from '../vehicles/sim/boat-sim';
 import { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import { parkedControls } from '../vehicles/sim/vehicle-controls';
 import type { VehicleDef } from '../vehicles/vehicle-def';
+import { toVehicle, toWorld } from '../vehicles/vehicle-frame';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
 import { pilotBoat } from './boat-pilot';
 import { SceneryView } from './scenery-view';
@@ -38,7 +40,7 @@ import type {
   MissionWorld,
   WalkOrder,
 } from './mission-world';
-import { walkAround } from './walk-around';
+import { walkAround } from '../vehicles/walk-around';
 
 export const STAGE = {
   /** Actors appear once their spot is this far inside the collider ring (m). */
@@ -54,9 +56,12 @@ export const STAGE = {
   faceDistance: 10,
   /** Pickups are collected on foot within this distance (m). */
   pickupRadius: 1.6,
-  /** Ramming a fleeing car: extra engine damage per hit (fraction of durability), cooldown (s). */
+  /**
+   * Ramming a fleeing car: extra engine damage per hit (fraction of durability) once the hit changes its
+   * speed by this much (m/s; between equal cars about 12 km/h faster than it), cooldown (s).
+   */
   ramDamage: 0.06,
-  ramForce: 8,
+  ramSpeed: 1.5,
   ramCooldown: 0.6,
   ramDistance: 8,
   /** Seconds a vehicle actor waits for its own spot before trying beside it. */
@@ -328,7 +333,7 @@ export class MissionStage implements MissionWorld {
         }
       }
     });
-    host.bus.on('vehicle:impact', ({ vehicle, force }) => this.rammed(vehicle, force));
+    host.bus.on('vehicle:impact', ({ vehicle, dv }) => this.rammed(vehicle, dv));
   }
 
   setPlaces(places: Iterable<MissionPlace>): void {
@@ -688,7 +693,7 @@ export class MissionStage implements MissionWorld {
       out.face = a.npc.appearance.body.height * FACE_SHARE;
       if (a.npc.knockedDown) {
         // Lying or getting up: the camera stays on the head.
-        a.npc.view.headPosition(local);
+        a.npc.view.bonePosition(BONE_INDEX.head, local);
         out.x = local.x;
         out.z = local.z;
         out.face = local.y - out.y;
@@ -967,6 +972,7 @@ export class MissionStage implements MissionWorld {
           npc.sit(
             {
               anchor: v.view.mesh,
+              body: v.sim.body,
               seat: v.view.model.seat.clone(),
               door: (
                 v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat
@@ -1427,8 +1433,7 @@ export class MissionStage implements MissionWorld {
       }
     }
     const door = this.doorFor(v, seat);
-    v.view.mesh.updateMatrixWorld();
-    doorWorld.copy(door).applyMatrix4(v.view.mesh.matrixWorld);
+    toWorld(v, doorWorld.copy(door));
     const q = npc.motor.position;
     const dx = doorWorld.x - q.x;
     const dz = doorWorld.z - q.z;
@@ -1444,10 +1449,9 @@ export class MissionStage implements MissionWorld {
       return;
     }
     // Around the car, not through it (a walker shoves what is in the way).
-    local.set(q.x, q.y, q.z);
-    v.view.mesh.worldToLocal(local);
+    toVehicle(v, local.set(q.x, q.y, q.z));
     walkAround(local.x, local.z, door.x, door.z, v.def.width / 2, v.def.length / 2, corner);
-    local.set(corner.x, door.y, corner.z).applyMatrix4(v.view.mesh.matrixWorld);
+    toWorld(v, local.set(corner.x, door.y, corner.z));
     this.hurry(npc, local.x, local.z, dt);
   }
 
@@ -1533,6 +1537,7 @@ export class MissionStage implements MissionWorld {
     npc.sit(
       {
         anchor: v.view.mesh,
+        body: v.sim.body,
         seat: this.seatVector(v, seat),
         door: this.doorFor(v, seat).clone(),
         blend: 1,
@@ -1605,6 +1610,7 @@ export class MissionStage implements MissionWorld {
     const across = 1 - (1 - t) ** 2;
     const down = t * t;
     const f = h.flight;
+    f.remember();
     f.pos.set(
       h.from.x + (h.to.x - h.from.x) * across,
       h.from.y + (h.to.y - h.from.y) * down,
@@ -1619,8 +1625,8 @@ export class MissionStage implements MissionWorld {
   }
 
   /** Per frame: helicopter views (rotors, pose). */
-  renderUpdate(frameSeconds: number): void {
-    for (const a of this.actors.values()) if (a.heli) a.heli.view.update(a.heli.flight, frameSeconds);
+  renderUpdate(alpha: number, frameSeconds: number): void {
+    for (const a of this.actors.values()) if (a.heli) a.heli.view.update(a.heli.flight, alpha, frameSeconds);
   }
 
   private thaw(a: Actor, sim: RaycastVehicle): void {
@@ -1649,7 +1655,7 @@ export class MissionStage implements MissionWorld {
   }
 
   /** Extra engine damage when the player's car rams a fleeing mission car. */
-  private rammed(vehicle: number, force: number): void {
+  private rammed(vehicle: number, dv: number): void {
     const a = this.byVehicle.get(vehicle);
     const v = a?.vehicle;
     if (
@@ -1657,7 +1663,7 @@ export class MissionStage implements MissionWorld {
       !v ||
       (a.order?.style !== 'flee' && a.hunt <= 0) ||
       a.ramCooldown > 0 ||
-      force < STAGE.ramForce ||
+      dv < STAGE.ramSpeed ||
       v.wrecked
     )
       return;

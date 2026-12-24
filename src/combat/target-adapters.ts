@@ -1,6 +1,7 @@
 import type { RigidBody } from '@dimforge/rapier3d-compat';
 import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
 import type { PlayerCharacter } from '../characters/player/player-character';
+import type { PlayerPresentation } from '../characters/player/player-systems';
 import type { CharacterView } from '../characters/rig/character-view';
 import type { BoneName } from '../characters/rig/skeleton-def';
 import { ARMOR_ABSORB } from '../characters/stats/vitals';
@@ -10,9 +11,11 @@ import type { CombatHit, CombatTarget, Faction, HitOutcome } from './targets';
 
 /** Velocity a body falls with after a hit: along the shot, plus a little lift. */
 function knockVelocity(hit: CombatHit, scale: number, out: { x: number; y: number; z: number }): void {
-  const push = hit.push * scale;
+  // A vehicle says exactly how fast they fly (`PeopleAndVehicles`).
+  const push = hit.push * (hit.kind === 'vehicle' ? 1 : scale);
   out.x = hit.dx * push;
-  out.y = Math.max(0.4, hit.dy * push + (hit.kind === 'blast' || hit.kind === 'vehicle' ? push * 0.6 : 0.6));
+  out.y = hit.dy * push;
+  if (hit.kind !== 'vehicle') out.y = Math.max(0.4, out.y + (hit.kind === 'blast' ? push * 0.6 : 0.6));
   out.z = hit.dz * push;
 }
 
@@ -51,7 +54,7 @@ export class NpcTarget implements CombatTarget {
     public faction: Faction,
   ) {
     const body = npc.appearance.body;
-    this.hitboxes = new HitboxSet(npc.view, body.height, body.build);
+    this.hitboxes = new HitboxSet(npc.view, body.height, body.build, () => npc.poseNow());
   }
 
   get id(): number {
@@ -62,6 +65,12 @@ export class NpcTarget implements CombatTarget {
   }
   get height(): number {
     return this.npc.appearance.body.height;
+  }
+  get feet(): Readonly<{ x: number; y: number; z: number }> {
+    return this.npc.feet;
+  }
+  get velocity(): Readonly<{ x: number; z: number }> {
+    return this.npc.motor.velocity;
   }
   get alive(): boolean {
     return this.npc.alive;
@@ -127,10 +136,15 @@ export class NpcTarget implements CombatTarget {
       const strength = clamp(dealt / 30, 0.35, 1);
       if (hit.kind === 'bullet' || hit.kind === 'melee') npc.react(hitBone(hit), hit.dx, hit.dz, strength);
       else npc.animator.flinch(strength);
-      // Heavy blows rock fighters on their own feet back a step.
-      if (dealt >= 25 && hit.kind !== 'fire') npc.stagger(hit.dx, hit.dz, 0.25 + Math.min(0.3, dealt / 200));
+      // Heavy blows and slow cars rock people on their own feet back a step.
+      if ((dealt >= 25 && hit.kind !== 'fire') || hit.kind === 'vehicle')
+        npc.stagger(hit.dx, hit.dz, 0.25 + Math.min(0.3, dealt / 200));
     }
     this.onHit?.(hit, out);
+  }
+
+  shove(dx: number, dz: number): void {
+    this.npc.motor.shift(dx, dz);
   }
 }
 
@@ -138,6 +152,7 @@ export class NpcTarget implements CombatTarget {
 export class PlayerTarget implements CombatTarget {
   readonly kind = 'player' as const;
   readonly faction = 'player' as const;
+  readonly view: CharacterView;
   readonly hitboxes: HitboxSet;
   threat = 1;
   /** Damage taken from enemies is scaled by this (difficulty). */
@@ -145,16 +160,23 @@ export class PlayerTarget implements CombatTarget {
 
   constructor(
     private readonly player: PlayerCharacter,
-    readonly view: CharacterView,
+    presentation: PlayerPresentation,
     readonly id: number,
     private readonly build: { height: number; build: number },
     private readonly vehicleOf: () => number,
   ) {
-    this.hitboxes = new HitboxSet(view, build.height, build.build);
+    this.view = presentation.view;
+    this.hitboxes = new HitboxSet(this.view, build.height, build.build, () => presentation.poseNow());
   }
 
   get height(): number {
     return this.build.height;
+  }
+  get feet(): Readonly<{ x: number; y: number; z: number }> {
+    return this.player.feet;
+  }
+  get velocity(): Readonly<{ x: number; z: number }> {
+    return this.player.motor.velocity;
   }
   get alive(): boolean {
     return this.player.alive;
@@ -212,7 +234,12 @@ export class PlayerTarget implements CombatTarget {
       if (player.ragdoll && hit.hitbox >= 0)
         player.ragdoll.pushPart(hitboxBone(hit.hitbox), hit.dx * hit.push, 0, hit.dz * hit.push);
     } else if (hit.knockdown) out.knockedDown = player.knockdown(vel.x, vel.y, vel.z);
+    else if (hit.kind === 'vehicle') player.stagger(hit.dx, hit.dz, 1);
     else if (out.dealt >= 30 && (hit.kind === 'bullet' || hit.kind === 'melee'))
       player.stagger(hit.dx, hit.dz, Math.min(1, out.dealt / 50));
+  }
+
+  shove(dx: number, dz: number): void {
+    this.player.motor.shift(dx, dz);
   }
 }

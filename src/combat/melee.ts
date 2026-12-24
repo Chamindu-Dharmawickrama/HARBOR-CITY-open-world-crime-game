@@ -79,7 +79,7 @@ export class Melee {
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       if (t === s.attacker || !t.alive || !t.hittable || t.down || t.vehicleId >= 0) continue;
-      const p = t.view.root.position;
+      const p = t.feet;
       const dx = p.x - s.x;
       const dz = p.z - s.z;
       const d2 = dx * dx + dz * dz;
@@ -132,7 +132,7 @@ export class Melee {
     const pick = { hitbox: -1 };
     const target = this.find(s, pick);
     if (!target) return null;
-    const p = target.view.root.position;
+    const p = target.feet;
     const dx = p.x - s.x;
     const dz = p.z - s.z;
     const len = Math.hypot(dx, dz) || 1;

@@ -174,7 +174,7 @@ export interface RoadChain {
 
 export interface Junction {
   node: number;
-  /** Convex intersection polygon on the ground. */
+  /** Outline on the ground (CCW, seen whole from the node): from the end of each road to that of the next. */
   polygon: Polygon;
   radius: number;
   signalized: boolean;
