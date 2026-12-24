@@ -46,6 +46,8 @@ export class Pedestrian implements Observer {
   /** Lateral offset from the sidewalk centre line (+ = right of travel), and where it eases to. */
   side = 0;
   sideTarget = 0;
+  /** How far beside the centre line they really walk: `side`, moved aside where furniture stands. */
+  line = 0;
   /** Archetype walking speed (m/s), and the speed actually walked (accelerations are limited). */
   speed: number;
   curSpeed = 0;
@@ -85,6 +87,12 @@ export class Pedestrian implements Observer {
   /** The standing vehicle next to them, and whether they are walking round it. */
   car: StandingCar | null = null;
   detour = false;
+  /** Which way they last got round something they ran into off their path (1 left, −1 right). */
+  turnsTo = 1;
+  /** Near the end of a link, where the furniture of the next one stands. */
+  atNode = false;
+  /** Something stopped them on the last tick. */
+  blocked = false;
   /** The current link was checked on stepping onto it (kerbs). */
   entered = false;
   /** Bumped on every new route; a companion compares it with the route it copied. */
@@ -103,6 +111,7 @@ export class Pedestrian implements Observer {
     this.slot = slot;
     this.side = rng.range(-0.6, 0.6);
     this.sideTarget = this.side;
+    this.line = this.side;
     this.rayPhase = slot & 1;
     const character = characterFor(npc.appearance);
     this.mind = new Mind(character, this.memory, new Rng(`mind:${personalSeed(npc.appearance)}`));

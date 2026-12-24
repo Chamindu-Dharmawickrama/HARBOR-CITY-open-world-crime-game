@@ -447,6 +447,24 @@ order; this is what the code adds to it.
 - *Test changed:* the scene of REG-N06 picked its car in the first step, while the streets were still filling, and a lorry
   appeared on the spot. It now waits 3 s and takes a car within 60 m. Its limit is the same.
 
+**P2-03 · Walking round things** · **done**
+
+- `WalkingLine` looks at each sidewalk link when somebody first walks there: which furniture stands beside it, what stands so
+  close together that nobody fits between, and on which side there is room. The line swings out before a prop and back
+  behind it, farther ahead the faster somebody goes. The generated city and its hash stay the same. Knocked-over
+  furniture no longer counts.
+- *Off the line* (jumping aside, helping, returning to the sidewalk, walking round a car) people feel ahead with a ball at
+  chest height. They go past what is in the way, or stop. The same applies where two links meet beside furniture.
+- *Jumping aside:* if a wall leaves no room on the near side, they jump to the other one.
+- New people appear beside a tree, no longer in it. Couples walk in file where there is no room for two.
+- Parked cars and wrecks were done in P1-03.
+- *Result:* on all sidewalk links the line keeps at least 0.5 m from everything solid (1.1 million points). In 60 s of walking
+  per district 46 people went through something before (31 of them in Linden Heights) and none do now. Beside a wall the
+  jump used to end 3 m deep in it, now outside.
+- *Cost:* 0.05 to 0.07 ms per step for 35 to 48 people (Node).
+- *Left for P4-07:* on slopes some sidewalks have a step of up to 0.9 m beside or in them (W-09). People walk over it. The
+  test does not count such steps as walls.
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.

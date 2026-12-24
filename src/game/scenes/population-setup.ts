@@ -3,6 +3,7 @@ import { densityAt, targetCount } from '../../ai/density';
 import { Crowd } from '../../ai/pedestrians/crowd';
 import type { ArchetypeId } from '../../ai/pedestrians/pedestrian';
 import type { CrowdPlayer } from '../../ai/pedestrians/steering';
+import { WalkingLine } from '../../ai/pedestrians/walking-line';
 import { SidewalkNav } from '../../ai/pedestrians/sidewalk-nav';
 import { LaneNetwork } from '../../ai/traffic/lane-network';
 import { SignalLights } from '../../ai/traffic/signal-lights';
@@ -11,6 +12,7 @@ import { LaneSpots } from '../../ai/traffic/lane-spots';
 import { TrafficManager, type TrafficView } from '../../ai/traffic/traffic-manager';
 import { randomAppearance, type CharacterAppearance } from '../../characters/rig/appearance';
 import { ARCHETYPE_MIX, ARCHETYPES, DENSITY, TRAFFIC_RULES } from '../../content/population';
+import { CITY } from '../../content/city';
 import { REACTION_TABLE } from '../../content/reactions';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import type { Rng } from '../../core/rng';
@@ -89,6 +91,11 @@ export function setupPopulation(
   // Stranded vehicles go back to the nearest clear stretch of road.
   vw.recovery.roads = new LaneSpots(net);
   const nav = new SidewalkNav(layout, (x, z) => terrain.districtAt(x, z), net.internalEdges);
+  const widths = new Map(CITY.districts.map((d) => [d.id, d.sidewalkWidth]));
+  const walkingLine = new WalkingLine(layout.props, nav, {
+    widthAt: (node) => widths.get(nav.district[node] ?? 'linden') ?? 3,
+    gone: (prop) => props.isKnocked(prop),
+  });
   const quality = gfx.settings;
   const rings = ringsFor(quality);
   const camera = gfx.camera;
@@ -143,6 +150,7 @@ export function setupPopulation(
   const crowd = new Crowd(
     {
       nav,
+      walkingLine,
       npcs: vw.npcs,
       vehicles: vw.manager,
       nearby: vw.nearby,

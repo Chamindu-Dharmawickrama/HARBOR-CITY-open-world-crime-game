@@ -1,6 +1,7 @@
 import type { RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { Crowd } from '../../ai/pedestrians/crowd';
+import { WalkingLine } from '../../ai/pedestrians/walking-line';
 import { SidewalkNav } from '../../ai/pedestrians/sidewalk-nav';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
 import type { PlayerCharacter } from '../../characters/player/player-character';
@@ -155,7 +156,7 @@ export class CollisionRig {
     const body = options.player ? this.createPlayer(engine, water, options.player) : null;
     this.player = body?.player ?? null;
     this.playerView = body?.presentation.view ?? null;
-    this.crowd = options.crowd ? this.createCrowd(engine, options.crowd) : null;
+    this.crowd = options.crowd ? this.createCrowd(engine, options.crowd, specs) : null;
     this.population =
       site && options.population
         ? setupPopulation(engine, site.model, this.vehicles, this.props, null)
@@ -282,12 +283,17 @@ export class CollisionRig {
     return body;
   }
 
-  private createCrowd(engine: Engine, line: CrowdLine): Crowd {
+  private createCrowd(engine: Engine, line: CrowdLine, props: readonly PropSpec[]): Crowd {
     const { npcs, manager } = this.vehicles;
+    const nav = new SidewalkNav(straightSidewalk(line), () => 'meridian');
     const middle = (line.z0 + line.z1) / 2;
     const crowd = new Crowd(
       {
-        nav: new SidewalkNav(straightSidewalk(line), () => 'meridian'),
+        nav,
+        walkingLine: new WalkingLine(props, nav, {
+          widthAt: () => 4,
+          gone: (id) => this.props.isKnocked(id),
+        }),
         npcs,
         vehicles: manager,
         nearby: this.vehicles.nearby,

@@ -66,6 +66,8 @@ const NOTES = 5;
 const FLIGHT = [10, 15] as const;
 /** Whoever is busy running for their life does not stop to phone the police. */
 const CALLS_FROM: ReadonlySet<PedState> = new Set<PedState>(['walk', 'route', 'dwell', 'react']);
+/** A jump out of a car's way goes about this far (m). */
+const JUMP = 2.2;
 /** What carries at least this far makes people start (m). */
 const STARTLING = 60;
 const PATHS_PER_TICK = 3;
@@ -87,6 +89,9 @@ const REJOIN_GAP = 0.6;
 const REJOIN_DONE = 0.25;
 /** A companion walks this far behind its leader along the path (m) and lets go beyond PAIR_BREAK. */
 const PAIR_GAP = 0.3;
+/** Two people side by side need this much room; with less one walks this far behind the other (m). */
+const SHOULDERS = 0.55;
+const IN_FILE = 0.9;
 const PAIR_BREAK = 8;
 
 const POINT = emptyLinkPoint();
@@ -145,6 +150,7 @@ export class Crowd {
     this.peds = this.population.peds;
     this.steering = new Steering({
       nav,
+      walkingLine: deps.walkingLine,
       nearby,
       physics,
       vehicles,
@@ -546,8 +552,15 @@ export class Crowd {
       p.along = p.path[0] === a ? along : len - along;
       p.crossing = crossing;
       p.entered = true;
-      // Going back the way they came: stop and turn round (not walk backwards).
-      if (p.path[0] !== a) p.curSpeed = 0;
+      // Going back the way they came: stop and turn round (not walk backwards), on the same side of the sidewalk.
+      if (p.path[0] !== a) {
+        p.curSpeed = 0;
+        p.side = -p.side;
+        p.sideTarget = -p.sideTarget;
+        p.line = -p.line;
+        p.offX = -p.offX;
+        p.offZ = -p.offZ;
+      }
     }
     return true;
   }
@@ -675,7 +688,9 @@ export class Crowd {
     }
     if (l.routeId !== p.leaderRoute) return want;
     const ahead = this.progressGap(p, l);
-    return clamp(l.curSpeed + (ahead - PAIR_GAP) * 1.2, 0, Math.max(want, l.speed) * 1.3);
+    // Where there is no room for two, one goes first.
+    const gap = Math.abs(p.line - l.line) < SHOULDERS ? IN_FILE : PAIR_GAP;
+    return clamp(l.curSpeed + (ahead - gap) * 1.2, 0, Math.max(want, l.speed) * 1.3);
   }
 
   /** How far the leader is ahead along the route they share (m; negative = behind). */
@@ -841,7 +856,7 @@ export class Crowd {
         const sees = -(rx * Math.sin(p.yaw) + rz * Math.cos(p.yaw)) > -0.3 * Math.hypot(rx, rz);
         if (along <= front || !sees) continue;
         if ((along - front) / speed < 1.1 && Math.abs(across) < half + 0.9) {
-          this.jumpAside(p, lx, lz, across, 0.65);
+          this.jumpAside(p, lx, lz, across, half, 0.65);
           this.stats.dodges++;
         }
       }
@@ -849,8 +864,22 @@ export class Crowd {
   }
 
   /** Off to the side of a vehicle they are on; (lx, lz) points to its left. */
-  private jumpAside(p: Pedestrian, lx: number, lz: number, across: number, seconds: number): void {
-    const away = across >= 0 ? 1 : -1;
+  private jumpAside(
+    p: Pedestrian,
+    lx: number,
+    lz: number,
+    across: number,
+    half: number,
+    seconds: number,
+  ): void {
+    let away = across >= 0 ? 1 : -1;
+    // A wall on that side: over to the other one, if there is more room.
+    const clear = half + 0.5;
+    const room = this.steering.freeTo(p, lx * away, lz * away, JUMP);
+    if (room < Math.min(JUMP, clear - Math.abs(across))) {
+      const other = this.steering.freeTo(p, -lx * away, -lz * away, JUMP);
+      if (other >= Math.min(JUMP, clear + Math.abs(across))) away = -away;
+    }
     p.evadeDir.x = lx * away;
     p.evadeDir.z = lz * away;
     p.state = 'evade';
@@ -883,7 +912,7 @@ export class Crowd {
     const q = v.sim.body.rotation();
     const lx = 1 - 2 * (q.y * q.y + q.z * q.z);
     const lz = 2 * (q.x * q.z - q.w * q.y);
-    this.jumpAside(p, lx, lz, (p.pos.x - t.x) * lx + (p.pos.z - t.z) * lz, 0.5);
+    this.jumpAside(p, lx, lz, (p.pos.x - t.x) * lx + (p.pos.z - t.z) * lz, v.def.width / 2, 0.5);
   }
 
   /** Counts by state for probes. */

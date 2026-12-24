@@ -7,6 +7,7 @@ import type { Nearby } from '../nearby';
 import type { TrafficView } from '../traffic/traffic-manager';
 import { Pedestrian, type Archetype, type ArchetypeId } from './pedestrian';
 import type { SidewalkNav } from './sidewalk-nav';
+import type { WalkingLine } from './walking-line';
 
 /** Seconds between two new people out of view. One at a time: a body takes milliseconds to build. */
 const SPAWN_EVERY = 0.125;
@@ -20,6 +21,8 @@ export interface CrowdOptions {
 
 export interface PopulationDeps {
   nav: SidewalkNav;
+  /** Where the furniture on the sidewalks lets people walk. */
+  walkingLine: WalkingLine;
   npcs: NpcManager;
   nearby: Nearby;
   seed: number;
@@ -42,6 +45,7 @@ export class CrowdPopulation {
   private readonly capacity: number;
   private readonly rng: Rng;
   private readonly people: NpcCharacter[] = [];
+  private readonly place = { x: 0, z: 0 };
   private readonly nodes: number[] = [];
   private readonly arrival = new Arrival(6);
   private spawnTimer = 0;
@@ -122,14 +126,17 @@ export class CrowdPopulation {
     const rng = new Rng(`${this.deps.seed}:ped:${this.deps.counts.spawned}`);
     const id = leader?.archetype.id ?? this.deps.pickArchetype(nav.district[node], rng);
     const archetype = this.deps.archetypes[id];
-    const npc = this.deps.npcs.spawn(this.deps.appearance(rng, id), nav.x[node], nav.y[node], nav.z[node]);
+    const { place } = this;
+    this.deps.walkingLine.standAt(node, place);
+    if (leader) this.beside(leader, place);
+    const npc = this.deps.npcs.spawn(this.deps.appearance(rng, id), place.x, nav.y[node], place.z);
     npc.driven = true;
     npc.state = 'walk';
     npc.handTo('crowd', () => this.letGo(npc));
     const p = new Pedestrian(npc, archetype, rng, this.serial++);
-    p.pos.x = nav.x[node] + (leader ? 0.6 : 0);
+    p.pos.x = place.x;
     p.pos.y = nav.y[node];
-    p.pos.z = nav.z[node];
+    p.pos.z = place.z;
     p.navY = nav.y[node];
     p.yaw = rng.range(-Math.PI, Math.PI);
     // A companion sets off with its leader (route() copies the leader's route once it walks).
@@ -142,6 +149,15 @@ export class CrowdPopulation {
     this.deps.counts.spawned++;
     npc.moveTo(p.pos.x, p.pos.y, p.pos.z, p.yaw, 0, 1 / 60, this.deps.npcs.transformStore);
     return p;
+  }
+
+  /** A free place next to somebody, for the one they came with. */
+  private beside({ pos }: Pedestrian, place: { x: number; z: number }): void {
+    for (let i = 0; i < 4; i++) {
+      place.x = pos.x + [0.6, -0.6, 0, 0][i];
+      place.z = pos.z + [0, 0, 0.6, -0.6][i];
+      if (!this.deps.walkingLine.closeTo(place.x, pos.y, place.z)) return;
+    }
   }
 
   private despawnFar(view: TrafficView): void {

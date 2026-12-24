@@ -8,8 +8,16 @@ import type { Nearby } from '../nearby';
 import type { Pedestrian } from './pedestrian';
 import { emptyLinkPoint, type SidewalkNav } from './sidewalk-nav';
 import { StandingCar } from './standing-cars';
+import type { WalkingLine } from './walking-line';
 
 const GROUND = interactionGroups(0xffff, Group.WORLD);
+const SOLID = interactionGroups(0xffff, Group.WORLD | Group.PROP | Group.VEHICLE);
+/** Off their path people look where they go: a ball at the height of the chest, and the gap they keep (m). */
+const FEEL = { height: 0.85, radius: 0.25, gap: 0.05 } as const;
+/** So near the end of a link the furniture of the next one is in the way too (m). */
+const AT_NODE = 2.5;
+/** Something in the way there: they try to get past it at these angles (rad). */
+const PAST = [0.6, 1.1, 1.5] as const;
 const MAX_SIDE = 0.9;
 /** A startled stop (cowering, turning back). */
 const STARTLE_DECEL = 6;
@@ -63,6 +71,8 @@ export interface CrowdPlayer {
 
 export interface SteeringDeps {
   nav: SidewalkNav;
+  /** Where the furniture on the sidewalks lets people walk. */
+  walkingLine: WalkingLine;
   vehicles: VehicleManager;
   nearby: Nearby;
   physics: PhysicsWorld;
@@ -82,6 +92,9 @@ export class Steering {
   private readonly people: NpcCharacter[] = [];
   private readonly hit = createRayHit();
   private readonly local = { x: 0, y: 0, z: 0 };
+  /** The place on a link that `leadPoint` found. */
+  private readonly ahead = { a: 0, b: 0, s: 0 };
+  private readonly way = { x: 0, z: 0 };
   private readonly cars = new WeakMap<VehicleInstance, StandingCar>();
 
   constructor(private readonly deps: SteeringDeps) {}
@@ -168,8 +181,9 @@ export class Steering {
     const way = POINT.dx * dx + POINT.dz * dz >= 0 ? 1 : -1;
     p.curSpeed = approach(p.curSpeed, pace, APPROACH_ACCEL * dt);
     p.along = clamp(p.along + way * p.curSpeed * dt, 0, len);
-    nav.linkPoint(a, b, clamp(p.along + way * LEAD_MIN, 0, len), POINT);
-    const side = p.side * p.sideScale;
+    const s = clamp(p.along + way * LEAD_MIN, 0, len);
+    nav.linkPoint(a, b, s, POINT);
+    const side = (p.line = this.deps.walkingLine.sideAt(a, b, s, p.side * p.sideScale, pace, p.line));
     const rx = POINT.x - p.offZ * side - p.pos.x;
     const rz = POINT.z + p.offX * side - p.pos.z;
     const d = Math.hypot(rx, rz);
@@ -220,6 +234,7 @@ export class Steering {
         tz = p.pos.z + (rz / rl) * stride;
       }
       const t = len > 0 ? p.along / len : 0;
+      p.atNode = p.along < AT_NODE || p.along > len - AT_NODE;
       const dip = crossing ? KERB * smoothstep(0.1, 0.3, t) * (1 - smoothstep(0.7, 0.9, t)) : 0;
       this.setNavY(p, POINT.y - dip);
     }
@@ -240,9 +255,11 @@ export class Steering {
       return 0;
     }
     this.deps.nav.linkPoint(p.path[p.index], p.path[p.index + 1], p.along, POINT);
-    const side = p.side * p.sideScale;
     const lead = this.leadPoint(p, clamp(speed * LEAD_TIME, LEAD_MIN, LEAD_MAX));
     const at = lead > 0.02 ? LEAD : POINT;
+    const { a, b, s } = this.ahead;
+    const wants = p.side * p.sideScale;
+    const side = (p.line = this.deps.walkingLine.sideAt(a, b, s, wants, speed, p.line, lead));
     p.goal.x = at.x - p.offZ * side;
     p.goal.z = at.z + p.offX * side;
     if (p.car) p.detour = this.roundCar(p, p.car, side, lead);
@@ -310,11 +327,58 @@ export class Steering {
       if (s <= len || i + 2 >= p.path.length || i >= p.index + 2) {
         const at = Math.min(s, len);
         nav.linkPoint(a, b, at, LEAD);
+        this.ahead.a = a;
+        this.ahead.b = b;
+        this.ahead.s = at;
         return lead - (s - at);
       }
       s -= len;
     }
     return 0;
+  }
+
+  /**
+   * Nobody walks into anything solid: the step to (tx, tz) goes past what is in the way, or as far as there is room
+   * (into `way`). Whoever is inside something already may leave it.
+   */
+  private lookOut(p: Pedestrian, tx: number, tz: number): void {
+    const { way } = this;
+    way.x = tx;
+    way.z = tz;
+    const dx = tx - p.pos.x;
+    const dz = tz - p.pos.z;
+    const step = Math.hypot(dx, dz);
+    if (step < 1e-4) return;
+    const free = this.freeTo(p, dx / step, dz / step, step);
+    if (free >= step) return;
+    if (
+      free <= 0 &&
+      this.deps.physics.overlapsSphere(p.pos.x, p.pos.y + FEEL.height, p.pos.z, FEEL.radius, SOLID)
+    )
+      return;
+    p.blocked = true;
+    for (const angle of PAST)
+      for (const turn of [p.turnsTo, -p.turnsTo]) {
+        const c = Math.cos(angle * turn);
+        const s = Math.sin(angle * turn);
+        const ux = (dx * c - dz * s) / step;
+        const uz = (dx * s + dz * c) / step;
+        if (this.freeTo(p, ux, uz, step) < step) continue;
+        p.turnsTo = turn;
+        way.x = p.pos.x + ux * step;
+        way.z = p.pos.z + uz * step;
+        return;
+      }
+    way.x = p.pos.x + (dx / step) * free;
+    way.z = p.pos.z + (dz / step) * free;
+  }
+
+  /** How far somebody can go along the unit vector (ux, uz), at most `distance` (m). */
+  freeTo(p: Pedestrian, ux: number, uz: number, distance: number): number {
+    const { height, radius, gap } = FEEL;
+    const { x, y, z } = p.pos;
+    const free = this.deps.physics.castSphere(x, y + height, z, ux, 0, uz, radius, distance + gap, SOLID);
+    return Math.max(0, free - gap);
   }
 
   /** Sets the sidewalk height under the pedestrian; a jump (new route, adopted) keeps the body height. */
@@ -342,6 +406,16 @@ export class Steering {
   ): void {
     let x = tx;
     let z = tz;
+    // Their line keeps clear of things; off it, and beside furniture at a corner, they look where they go.
+    p.blocked = false;
+    const off = p.rejoining || p.detour || p.state === 'evade' || p.state === 'react';
+    const careful = off || (p.atNode && this.deps.walkingLine.closeTo(tx, p.pos.y, tz));
+    if (careful) {
+      this.lookOut(p, tx, tz);
+      ({ x, z } = this.way);
+      tx = x;
+      tz = z;
+    }
     if (dt > 0) {
       const dvx = (tx - p.pos.x) / dt - p.vx;
       const dvz = (tz - p.pos.z) / dt - p.vz;
@@ -350,6 +424,11 @@ export class Steering {
       if (dv > max) {
         x = p.pos.x + (p.vx + (dvx * max) / dv) * dt;
         z = p.pos.z + (p.vz + (dvz * max) / dv) * dt;
+      }
+      if (careful) {
+        // Whoever cannot stop in time is stopped by it.
+        this.lookOut(p, x, z);
+        ({ x, z } = this.way);
       }
     }
     if (

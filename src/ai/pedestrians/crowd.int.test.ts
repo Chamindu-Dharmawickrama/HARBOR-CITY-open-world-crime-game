@@ -23,6 +23,7 @@ import { StimulusBoard } from '../senses/stimulus';
 import { Crowd } from './crowd';
 import type { ArchetypeId, Pedestrian } from './pedestrian';
 import { SidewalkNav } from './sidewalk-nav';
+import { WalkingLine } from './walking-line';
 
 let rapier: Rapier;
 let model: CityModel;
@@ -55,6 +56,7 @@ function setup(seed: number) {
   const crowd = new Crowd(
     {
       nav,
+      walkingLine: new WalkingLine(model.layout.props, nav, { widthAt: () => 3 }),
       npcs,
       vehicles,
       nearby: new Nearby(npcs, vehicles),
