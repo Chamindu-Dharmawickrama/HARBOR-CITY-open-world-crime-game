@@ -18,6 +18,7 @@ import { Thing } from '../../physics/contacts';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import {
   Animator,
+  courseOf,
   emptyAnimatorInput,
   type AimStyle,
   type CarryStyle,
@@ -695,6 +696,7 @@ export class NpcCharacter {
     const motor = this.motor;
     input.mode = seat || this.state === 'getUp' ? 'ground' : motor.mode;
     input.speed = seat || this.state === 'getUp' ? 0 : motor.speed;
+    input.course = courseOf(motor.velocity.x, motor.velocity.z, this.view.heading);
     input.crouched = this.state === 'combat' && motor.crouched;
     input.verticalSpeed = motor.velocity.y;
     const aim = this.aim;

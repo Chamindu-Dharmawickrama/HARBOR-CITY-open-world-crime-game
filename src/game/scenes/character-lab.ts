@@ -22,13 +22,14 @@ import { buildCharacter } from '../../characters/rig/character-mesh';
 import { CharacterView } from '../../characters/rig/character-view';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { STORY_CHARACTERS } from '../../content/missions/characters';
+import { wrapAngle } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { CommandError, numberArg } from '../../debug/command-registry';
 import { createCharacterMaterial, linkCharacterMaterial } from '../../rendering/materials/character-material';
 import { showControlHint, type Engine } from '../engine';
 import { setupEnvironment } from './environment-setup';
 
-type LabMode = 'idle' | 'walk' | 'tread' | 'circle' | 'aim';
+type LabMode = 'idle' | 'walk' | 'tread' | 'circle' | 'compass' | 'aim';
 type LabCamera = 'lineup' | 'close' | 'face' | 'profile' | 'torso' | 'side' | 'back' | 'feet' | 'free';
 const CAMERAS: readonly LabCamera[] = [
   'lineup',
@@ -57,6 +58,8 @@ interface Actor {
 
 const SPACING = 1.05;
 const WALK_SPAN = 24;
+/** Compass: eight people face the camera and each moves another way, over this distance (m). */
+const COMPASS_SPAN = 3;
 
 /** A 1 m tile texture so foot sliding is easy to see. */
 function tileTexture(): THREE.DataTexture {
@@ -114,6 +117,8 @@ export function setupCharacterLab(engine: Engine): void {
     focus: 0,
     detail: 'near' as 'near' | 'far',
     aim: 'pistol' as AimStyle,
+    /** Everybody in a crouch. */
+    low: false,
     camDistance: 0,
     /** Time scale (0 = paused) and seconds still to advance while paused. */
     rate: 1,
@@ -181,6 +186,10 @@ export function setupCharacterLab(engine: Engine): void {
         case 'circle':
           a.lane = (i / n) * Math.PI * 2;
           break;
+        case 'compass':
+          a.lane = 0;
+          a.yaw = 0;
+          break;
         case 'idle':
         case 'aim':
         case 'tread':
@@ -204,7 +213,9 @@ export function setupCharacterLab(engine: Engine): void {
         const input = a.input;
         input.mode = 'ground';
         input.speed = state.mode === 'idle' || state.mode === 'aim' ? 0 : state.speed;
-        input.aiming = state.mode === 'aim';
+        input.aiming = state.mode === 'aim' || state.mode === 'compass';
+        input.crouched = state.low;
+        input.course = 0;
         input.aimStyle = state.aim;
         input.carry = 'none';
         input.aimPitch = 0;
@@ -218,6 +229,13 @@ export function setupCharacterLab(engine: Engine): void {
           a.x = Math.cos(a.lane) * radius;
           a.z = Math.sin(a.lane) * radius;
           a.yaw = Math.atan2(-Math.sin(a.lane), Math.cos(a.lane));
+        } else if (state.mode === 'compass') {
+          const i = actors.indexOf(a);
+          const way = (i / 8) * Math.PI * 2;
+          a.lane = (a.lane + state.speed * dt) % COMPASS_SPAN;
+          a.x = (i - (actors.length - 1) / 2) * SPACING * 2 + Math.sin(way) * (a.lane - COMPASS_SPAN / 2);
+          a.z = Math.cos(way) * (a.lane - COMPASS_SPAN / 2);
+          input.course = wrapAngle(way);
         }
         a.animator.update(input, dt, a.pose);
         a.view.setTransform(a.x, 0, a.z, a.yaw);
@@ -313,16 +331,17 @@ export function setupCharacterLab(engine: Engine): void {
   commands.register({
     name: 'lab',
     usage:
-      'lab mode <idle|walk|tread|circle|aim> [speed] | lab cast <random [seed] [n]|story|player> | lab cam <lineup|close|face|profile|torso|side|back|feet|free> [index] [extra distance] | lab detail <near|far> | lab aim <pistol|rifle|unarmed|melee|throw> | lab rate <k> (0 = pause) | lab step <s> | lab style <on|off> | lab arms <auto|hang|pockets|behind|folded>',
+      'lab mode <idle|walk|tread|circle|compass|aim> [speed] [low] | lab cast <random [seed] [n]|story|player> | lab cam <lineup|close|face|profile|torso|side|back|feet|free> [index] [extra distance] | lab detail <near|far> | lab aim <pistol|rifle|unarmed|melee|throw> | lab rate <k> (0 = pause) | lab step <s> | lab style <on|off> | lab arms <auto|hang|pockets|behind|folded>',
     help: 'Character lab: animation mode, cast, camera, mesh detail',
     run: (args) => {
       switch (args[0]) {
         case 'mode': {
           const mode = args[1] as LabMode;
-          if (!['idle', 'walk', 'tread', 'circle', 'aim'].includes(mode))
+          if (!['idle', 'walk', 'tread', 'circle', 'compass', 'aim'].includes(mode))
             throw new CommandError('unknown mode');
           state.mode = mode;
           if (args[2] !== undefined) state.speed = numberArg(args, 2, 'speed');
+          state.low = args[3] === 'low';
           placeForMode();
           return `mode ${state.mode} at ${state.speed} m/s`;
         }

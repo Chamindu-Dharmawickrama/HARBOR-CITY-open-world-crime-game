@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { GAITS } from '../../content/animations';
-import { Blend1D } from './blend-1d';
+import { CROUCHED_GAITS, GAITS, SIDEWAYS_GAITS } from '../../content/gaits';
+import { Clip } from './clip';
 import { buildClipLibrary } from './clip-library';
 import { synthesizeGait } from './gait';
+import { GaitWheel } from './gait-wheel';
 import { Pose } from './pose';
 import { poseJoints } from './pose-fk';
 
@@ -17,7 +18,7 @@ function leftBall(pose: Pose, rootZ: number): THREE.Vector3 {
 
 describe('gait synthesis', () => {
   it('builds every gait reachable, with planted stance feet and clear swing toes', () => {
-    for (const spec of GAITS) {
+    for (const spec of [...GAITS, ...SIDEWAYS_GAITS, ...CROUCHED_GAITS]) {
       const r = synthesizeGait(spec);
       expect(r.maxSlip, spec.name).toBeLessThan(1e-4);
       expect(r.minClearance, spec.name).toBeGreaterThan(0.003);
@@ -51,25 +52,24 @@ describe('gait synthesis', () => {
 
   it('matches cadence to speed between gaits, so feet do not slide while blending', () => {
     const lib = buildClipLibrary([], { gaits: GAITS, stances: [], armPoses: [] });
-    const points = GAITS.map((g) => ({ clip: lib[g.name], at: g.speed }));
+    const still = new Clip({ name: 'still', duration: 1, loop: true, tracks: {} });
     for (const speed of [1.1, 1.7, 2.4, 3.8, 5.9]) {
-      const blend = new Blend1D(points);
+      const blend = new GaitWheel(lib, still);
       const pose = new Pose();
       const dt = 1 / 240;
       let z = 0;
       // Run into steady state, then track the ball of the left foot over the stance both
       // neighbouring gaits share (foot flat → toe-off).
-      const { index, weight } = blend.bracket(speed);
-      const lo = GAITS[index];
-      const hi = GAITS[Math.min(index + 1, GAITS.length - 1)];
+      const above = GAITS.findIndex((g) => g.speed > speed);
+      const lo = GAITS[above - 1];
+      const hi = GAITS[above];
       const from = Math.max(lo.stance * (lo.foot.flat + 0.02), hi.stance * (hi.foot.flat + 0.02));
       const to = Math.min(lo.stance, hi.stance) * 0.95;
       expect(to - from, `speed ${speed} window`).toBeGreaterThan(0.03);
-      expect(weight).toBeGreaterThan(0);
       let planted: THREE.Vector3 | null = null;
       let drift = 0;
       for (let i = 0; i < 2400; i++) {
-        blend.update(speed, dt, pose);
+        blend.update(speed, 0, dt, pose);
         z += speed * dt;
         if (i < 1200) continue;
         const foot = leftBall(pose, z);

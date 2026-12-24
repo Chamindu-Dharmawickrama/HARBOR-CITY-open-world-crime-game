@@ -30,6 +30,9 @@ import {
  * pelvis motion never drags the planted foot. The thorax counter-rotates, the head stays level
  * and the arms swing opposite to the legs with a small lag.
  *
+ * A gait may travel in any `direction` as seen from the pelvis. The two feet then keep to tracks beside each other along
+ * that direction: going sideways, the foot that follows passes in front of the other one.
+ *
  * Built once at load for the reference 1.8 m skeleton (a taller or shorter body plays the same
  * angles; the animator scales the cadence by height so the stride still matches the speed).
  */
@@ -41,6 +44,10 @@ export interface GaitSpec {
   stride: number;
   /** Fraction of the cycle each foot is on the ground (walk ≈ 0.6, run < 0.5). */
   stance: number;
+  /** Way of travel as seen from the pelvis (deg, + = to the left, 180 = backward); straight ahead if left out. */
+  direction?: number;
+  /** One of the gaits for moving in a crouch. */
+  crouched?: boolean;
   pelvis: {
     /** Height offset from standing at the top of the bob (m, ≤ 0) and bob amplitude (m). */
     drop: number;
@@ -59,7 +66,7 @@ export interface GaitSpec {
     /** Stance fraction where the foot is flat, and where the heel starts to rise. */
     flat: number;
     heelRise: number;
-    /** Pitch at toe-off (deg, toes down). */
+    /** Pitch at toe-off (deg, toes down); below 0 the heel leaves last, with the toes up (walking backward). */
     toeOff: number;
     /** Heel (or ball, for a forefoot landing) ahead of the pelvis at contact (m). */
     reach: number;
@@ -69,6 +76,8 @@ export interface GaitSpec {
     /** Distance between the two ankle tracks (m) and toe-out (deg). */
     width: number;
     toeOut: number;
+    /** The swinging foot is carried level over the ground (sideways, backward, in a crouch); else it hangs from the shin. */
+    level?: boolean;
   };
   trunk: {
     /** Forward lean of the spine + chest (deg). */
@@ -108,6 +117,11 @@ const HEEL: V3 = [0, -0.08, -0.05];
 const BALL: V3 = [0, -0.08, 0.128];
 /** Keep the stance knee from locking straight (m of reach kept in reserve: ≈ 5° of knee bend). */
 const REACH_MARGIN = 0.0012;
+/** From the heel to the ball. */
+const SOLE_LENGTH = BALL[2] - HEEL[2];
+/** Going sideways the feet are centred under the hips: heels this far back, each foot this far out on its own side (m). */
+const HEELS_BACK = 0.07;
+const APART = 0.07;
 /** Tip of the toes in the toes-bone frame (for swing clearance). */
 const TOE_TIP: V3 = [0, -0.015, 0.065];
 
@@ -121,9 +135,29 @@ interface FootState {
   swing?: number;
 }
 
-/** Ankle and foot pose of one foot at local phase τ (0 = its contact), toe-out ψ. */
-function footAt(spec: GaitSpec, tau: number, lateral: number, yaw: Q): FootState {
+interface Course {
+  /** The way of travel and the way from the right foot's track to the left one's (x, z). */
+  along: readonly [number, number];
+  across: readonly [number, number];
+}
+
+/** The directions of a gait. Turning from forward to backward, the feet change which of them passes in front at 90°. */
+function courseOf(spec: GaitSpec): Course {
+  const a = ((spec.direction ?? 0) * Math.PI) / 180;
+  const sin = Math.sin(a);
+  const cos = Math.cos(a);
+  const backward = Math.abs(spec.direction ?? 0) > 90;
+  return { along: [sin, cos], across: backward ? [-cos, sin] : [cos, -sin] };
+}
+
+/** Ankle and foot pose of one foot (side 1 = left) at local phase τ (0 = its contact), toe-out ψ. */
+function footAt(spec: GaitSpec, course: Course, tau: number, side: 1 | -1, yaw: Q): FootState {
   const f = spec.foot;
+  const { along, across } = course;
+  const sideways = Math.abs(along[0]);
+  const lateral = (side * f.width) / 2;
+  const trackX = lateral * across[0] + side * APART * sideways;
+  const trackZ = lateral * across[1] - HEELS_BACK * sideways;
   const beta = spec.stance;
   const stanceAt = (u: number): FootState => {
     const travel = spec.stride * u * beta;
@@ -140,12 +174,14 @@ function footAt(spec: GaitSpec, tau: number, lateral: number, yaw: Q): FootState
       // The heel rises faster and faster up to toe-off (the push-off), so the knee keeps bending.
       const x = (u - f.heelRise) / (1 - f.heelRise);
       pitch = f.toeOff * x * x;
-      pivot = BALL;
+      pivot = f.toeOff < 0 ? HEEL : BALL;
     }
     // Ground point of the pivot: the heel (or ball) track slides back with the ground.
-    const heelZ = (contactPitch < 0 ? f.reach : f.reach - (BALL[2] - HEEL[2])) - travel;
-    const ground = qRotate(yaw, [0, 0, pivot === HEEL ? 0 : BALL[2] - HEEL[2]]);
-    const pivotWorld: V3 = [lateral + ground[0], 0, heelZ + ground[2]];
+    const gone = f.reach - travel;
+    const heelX = trackX + along[0] * gone;
+    const heelZ = trackZ + along[1] * gone - (contactPitch < 0 ? 0 : SOLE_LENGTH);
+    const ground = qRotate(yaw, [0, 0, pivot === HEEL ? 0 : SOLE_LENGTH]);
+    const pivotWorld: V3 = [heelX + ground[0], 0, heelZ + ground[2]];
     const local = qRotate(qMul(yaw, qEuler(pitch, 0, 0)), pivot);
     return {
       ankle: sub(pivotWorld, local),
@@ -183,7 +219,9 @@ function footAt(spec: GaitSpec, tau: number, lateral: number, yaw: Q): FootState
 function pelvisRotation(spec: GaitSpec, t: number): V3 {
   const p = spec.pelvis;
   const rollPeak = spec.stance * 0.25;
-  return [p.tilt, -p.yaw * Math.cos(2 * Math.PI * t), p.roll * Math.cos(2 * Math.PI * (t - rollPeak))];
+  // The hip of the foot that lands turns along the way of travel.
+  const yaw = p.yaw * Math.cos(((spec.direction ?? 0) * Math.PI) / 180);
+  return [p.tilt, -yaw * Math.cos(2 * Math.PI * t), p.roll * Math.cos(2 * Math.PI * (t - rollPeak))];
 }
 
 export function synthesizeGait(spec: GaitSpec): GaitResult {
@@ -193,6 +231,7 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
   const L2 = -rest.footL[1];
   const reach = L1 + L2 - REACH_MARGIN;
   const p = spec.pelvis;
+  const course = courseOf(spec);
   const legs = [
     { side: 1, offset: 0, joint: rest.upperLegL },
     { side: -1, offset: 0.5, joint: rest.upperLegR },
@@ -212,11 +251,11 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
     for (const leg of legs) {
       const tau = wrap(t - leg.offset);
       const yaw = qEuler(0, leg.side * spec.foot.toeOut, 0);
-      const foot = footAt(spec, tau, (leg.side * spec.foot.width) / 2, yaw);
+      const foot = footAt(spec, course, tau, leg.side, yaw);
       const off = qRotate(rot, leg.joint);
       // Hip joint = hips + off; find the highest pelvis y that keeps |ankle − hip| ≤ reach.
-      const dx = foot.ankle[0] - (shift + off[0]);
-      const dz = foot.ankle[2] - off[2];
+      const dx = foot.ankle[0] - (shift * course.across[0] + off[0]);
+      const dz = foot.ankle[2] - (shift * course.across[1] + off[2]);
       const horizontal2 = dx * dx + dz * dz;
       if (horizontal2 >= reach * reach) continue;
       const maxHipY = foot.ankle[1] + Math.sqrt(reach * reach - horizontal2);
@@ -258,10 +297,15 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
   const solveLeg = (t: number, leg: (typeof legs)[number]) => {
     const pr = pelvisRotation(spec, t);
     const rot = qEuler(...pr);
-    const hips: V3 = [hipsRest[0] + shiftAt(t), hipsRest[1] + heightAt(t), hipsRest[2]];
+    const shift = shiftAt(t);
+    const hips: V3 = [
+      hipsRest[0] + shift * course.across[0],
+      hipsRest[1] + heightAt(t),
+      hipsRest[2] + shift * course.across[1],
+    ];
     const tau = wrap(t - leg.offset);
     const yaw = qEuler(0, leg.side * spec.foot.toeOut, 0);
-    const foot = footAt(spec, tau, (leg.side * spec.foot.width) / 2, yaw);
+    const foot = footAt(spec, course, tau, leg.side, yaw);
     const J = add(hips, qRotate(rot, leg.joint));
     // Knee toward the toes: pole = the foot's forward direction.
     const solved = solveLegWorld(
@@ -289,7 +333,7 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
   for (let i = 0; i < SAMPLES; i++) {
     const t = i / SAMPLES;
     const shift = shiftAt(t);
-    hipsKeys.push([t, shift, heights[i], 0]);
+    hipsKeys.push([t, shift * course.across[0], heights[i], shift * course.across[1]]);
     const pr = pelvisRotation(spec, t);
     push('hips', t, pr);
     for (const leg of legs) {
@@ -310,6 +354,11 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
           off[1] * kOff + on[1] * kOn,
           off[2] * kOff + on[2] * kOn,
         ];
+        if (spec.foot.level) {
+          const pitch = spec.foot.toeOff * kOff - spec.foot.contact * kOn + mid;
+          const yaw = qEuler(0, leg.side * spec.foot.toeOut, 0);
+          footLocal = eulerDeg(qMul(qInv(r.shinW), qMul(yaw, qEuler(pitch, 0, 0))));
+        }
         const footW = qMul(r.shinW, qEuler(...footLocal));
         const toesW = qMul(footW, qEuler(r.foot.toes, 0, 0));
         const tip = add(add(r.A, qRotate(footW, rest.toesL)), qRotate(toesW, TOE_TIP));
@@ -336,7 +385,7 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
     const arms = spec.arms;
     for (const side of [1, -1] as const) {
       const phase = 2 * Math.PI * (t - (side > 0 ? 0.5 : 0) - arms.lag);
-      const swing = arms.mean + arms.swing * Math.cos(phase);
+      const swing = arms.mean + arms.swing * course.along[1] * Math.cos(phase);
       const forward = 0.5 + 0.5 * Math.cos(phase - 0.3);
       const L = side > 0;
       push(L ? 'upperArmL' : 'upperArmR', t, [-swing, 0, side * arms.out]);
@@ -354,6 +403,8 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
     hips: hipsKeys,
     stride: spec.stride,
     speed: spec.speed,
+    direction: spec.direction ?? 0,
+    crouched: spec.crouched ?? false,
   };
   return { clip, maxLowering, maxSlip, minClearance };
 }

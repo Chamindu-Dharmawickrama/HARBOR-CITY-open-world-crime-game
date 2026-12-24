@@ -16,6 +16,9 @@ export interface ClipDef {
   /** Locomotion cycles: distance covered per cycle (m) at `speed` (m/s), reference body. */
   stride?: number;
   speed?: number;
+  /** Way of travel as seen from the pelvis (deg, + = to the left), and whether this is a gait for a crouch. */
+  direction?: number;
+  crouched?: boolean;
 }
 
 interface Track {
@@ -34,6 +37,8 @@ export class Clip {
   /** Stride (m per cycle) and design speed (m/s) of a locomotion cycle, else 0. */
   readonly stride: number;
   readonly speed: number;
+  readonly direction: number;
+  readonly crouched: boolean;
   private readonly tracks: Track[];
   private readonly hipsKeys: readonly Key[] | null;
   private readonly tmp = new Float64Array(3);
@@ -44,6 +49,8 @@ export class Clip {
     this.loop = def.loop;
     this.stride = def.stride ?? 0;
     this.speed = def.speed ?? 0;
+    this.direction = def.direction ?? 0;
+    this.crouched = def.crouched ?? false;
     this.tracks = [];
     for (const bone of BONES) {
       const keys = def.tracks[bone];

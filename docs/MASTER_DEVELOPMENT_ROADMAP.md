@@ -479,6 +479,21 @@ order; this is what the code adds to it.
 - *Cost:* 0.27 ms per step for 47 people, in a calm street and during 16 s of shooting (Node). The highest single step while
   shooting was 2 ms.
 
+**P2-05 · Movement in all directions** · **done**
+
+- *Gaits:* `synthesizeGait` builds a gait for any way of travel. Seven more directions at four paces (slow walk to run) and
+  eight for a crouch come from one table in `src/content/gaits.ts`. Going sideways, the foot that follows passes in front of
+  the other one; backward, people land on the ball of the foot.
+- *Blend:* `GaitWheel` blends by direction and speed. The strides of two neighbouring directions add up to the way of travel,
+  and the phase follows the ground covered, so a standing foot stays where it is at any speed and direction.
+- *Pelvis:* it turns up to 34° along the way; the turn is taken out again above the waist after all other layers, so whoever
+  aims goes on aiming at the same point.
+- *Who:* `AnimatorInput.course`, filled from the velocity of the motor for the player and everybody else.
+- *Result (REG-C03):* eight directions at 1.4, 3 and 4.6 m/s, and in-between speeds and directions, upright and crouched: the
+  standing foot moves less than 5 cm per step (before: 41 cm to 1.2 m in every direction but straight ahead).
+- *Cost:* 0.004 ms per person and picture walking straight ahead (as before), 0.0085 ms sideways; 35 ms more while loading.
+- *To look at:* `?scene=lab`, then `lab cast random 4 8` and `lab mode compass 1.4` (also `4.6` and `1.8 low`).
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.
