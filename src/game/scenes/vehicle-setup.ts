@@ -149,6 +149,8 @@ function warmUpShaders(
   glow: ParticleSystem,
 ): () => void {
   const { gfx } = engine;
+  // Every model now: built when the first one of its kind drives up, it made that frame late.
+  for (const d of ALL_VEHICLES) buildVehicleModel(d);
   const def = ALL_VEHICLES.find((d) => d.kind === 'car');
   if (!def) return () => undefined;
   const model = buildVehicleModel(def);
@@ -669,6 +671,7 @@ export function setupDriving(
       .slice(0, 30);
     return {
       count: vw.manager.vehicles.length,
+      models: vehicleModelCacheSize(),
       parked: vw.parked.parkedCount,
       npcs: vw.npcs.npcs.length,
       fleeing: vw.npcs.npcs.filter((n) => n.state === 'flee' || n.state === 'stumble').length,

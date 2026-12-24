@@ -78,7 +78,7 @@ together. The plan gives no dates, because the audit offers no basis for them.
 | Affected systems | Physics, vehicles, characters, crowd, props, traffic, combat, main loop, rendering, streaming |
 | Relevant files | `src/physics/physics-world.ts`, `src/physics/collision-groups.ts`, `src/vehicles/damage/vehicle-damage.ts`, `src/vehicles/sim/raycast-vehicle.ts`, `src/combat/vehicle-impacts.ts`, `src/ai/pedestrians/crowd.ts`, `src/characters/npc/npc-character.ts`, `src/characters/player/player-character.ts`, `src/characters/ragdoll/ragdoll.ts`, `src/world/props/prop-manager.ts`, `src/world/mesh/building-mesh.ts`, `src/core/loop.ts`, `src/ecs/scheduler.ts`, `src/world/streaming/worker-pool.ts`, `src/rendering/game-renderer.ts` |
 | Dependencies | None |
-| Implementation tasks | P1-01 to P1-16, below |
+| Implementation tasks | P1-01 to P1-17, below |
 | Complexity | **High** |
 | Priority | **Critical** |
 | Risks | Changed damage affects every chase and mission; changed collision groups can let people fall into vehicles; saved time can be lost through flickering shadows |
@@ -300,7 +300,8 @@ P1-02 · **done**
 - *Found by the browser tests:* a driver who waits in a parked car stayed at the wheel when it lay on its roof or burned.
   They now climb out like traffic drivers.
 - *Result, passed on:* 4 of 129 parked cars appeared in plain view, at 96 to 138 m. P2-10 covers them together with the
-  pedestrians. Single long frames at street level (S-05) come from outside the script; P7-08 looks at them on a quiet machine.
+  pedestrians. Most of the time in single long frames at street level (S-05) is not spent in the systems of the
+  game; the cause is not proven, and P7-08 looks at them on a quiet machine.
 
 **P1-16 · Roads without walls** · W-07, W-08 · Complexity Medium · Priority High · added while the phase was tested · **done**
 
@@ -315,6 +316,18 @@ P1-02 · **done**
   road (W-08), and the pale teeth along the pavements of Linden Heights are gone.
 - *Left for later:* roads still lie level across a slope, which makes high kerbs on some hillsides (W-09, P4-07).
 
+**P1-17 · Nothing built late** · R-11, R-12 · Complexity Low · Priority Medium · added while the phase was measured · **done**
+
+- *Found by the benchmarks at the end of the phase:* the flythrough compiled a shader while it was recorded, the first car of
+  each model was built in the frame in which it appeared, and up to four people were built in one step. All three are older than this phase.
+- *Done when* no benchmark compiles a shader while recording, every car model is ready when play begins, and one person at most is
+  built per step.
+- *Result:* shaders that loading has prepared stay (two flythroughs without a late one; before, every flythrough had one). People arrive
+  one per step, as many per second as before.
+- *Did not help:* the long frames after a cut in the crash benchmark. Three runs each, in turn, with vsync: 1, 4 and 5 frames above
+  50 ms with the change, 0, 2 and 5 without it.
+- *Car models:* all 15 are built while the city loads, 0.3 s together, instead of 24 to 33 ms each during play.
+
 ### Acceptance criteria
 
 - All REG tests for the findings of this phase pass; none is marked as expected to fail any more.
@@ -322,6 +335,44 @@ P1-02 · **done**
 - All missions and jobs pass headless, and a scripted run through the real build passes them as well.
 - Street scenario at or below 9.5 ms on the main thread at comparable load.
 - The owner has driven, walked and crashed for a while and agrees with the feel of the new damage.
+
+### Measured at the end of the phase
+
+Radeon 780M, Medium, 1080p, no vsync, the build before this phase and the one after P1-16 in turns. Other programs kept the processor
+busy all the time, so only the comparison counts. Main thread per frame in ms, average of the runs:
+
+| Scenario | Runs each | Before | After | Draws before | Draws after |
+|---|---|---|---|---|---|
+| PT-1 `street` | 3 | 14.2 | 11.4 | 190 | 161 |
+| PT-2 `traffic` | 2 | 12.6 | 12.3 | 225 | 176 |
+| PT-3 `combat` | 2 | 6.8 | 6.3 | 62 | 57 |
+| PT-4 `police` | 2 | 25.1 | 21.6 | 294 | 258 |
+| PT-5 `flythrough` | 2 | 11.8 | 9.8 | 162 | 146 |
+| PT-6 `crash` | 2 | 19.1 | 18.3 | 278 | 264 |
+| PT-7 `panic` | 2 | 17.8 | 15.4 | 202 | 172 |
+
+- *Street:* 20 % less than before the phase. The audit measured 10.7 to 11.6 ms with less load, which would make 8.6 to 9.3 ms today. The
+  limit of 9.5 ms itself was reached in one of three runs (9.4 ms); a quiet machine has to confirm it.
+- *Traffic and crash:* the difference is smaller than the scatter between runs.
+- *Long frames with vsync,* as people play, above 50 ms in 70 s: street 1, 5 and 5 before and 2, 1 and 0 after; flythrough none in any run;
+  crash 0 and 2 before and 4 and 5 after. The crash scenario misses its target of none: after a cut the new street fills at
+  once, and every person and car has to be built (P7-03).
+
+### Missions in the real build
+
+A script played all ten missions in the production build after P1-16 through the virtual pad: preset Low, no traffic, no
+pedestrians, a player who cannot be shot dead, time at 1.5 times the normal speed. P1-17 came later and touches no mission. An objective that the script
+could only skip counts as not passed. There was no console error and no contained fault in any of these runs.
+
+| Missions | Result |
+|---|---|
+| 1, 4, 5, 7, 8 and 10 | Passed without a retry |
+| 6, Riptide | Passed without a retry once the script could steer a boat. Until then it lost the boat it chased, run after run: it slowed down to turn, and a slow boat hardly turns |
+| 2, Tailgate | Passed three times in a row. In one earlier run the script drove much faster than the car it chased, hit parked cars until its own car exploded, and did not finish |
+| 3, Precious Cargo | Passed with one retry: the script lost the van it escorts |
+| 9, Double Cross | Passed when the police were switched off. With the police after it the script did not escape: four runs in this build and two in the build before this phase, with arrests and wrecked cars in both. It drives too simply for a chase, and so few runs do not show whether the new crash damage made the escape harder |
+
+Left to the owner's hand test: whether the escape in mission 9 is fair with the new damage.
 
 ## 4 Phase 2: People
 

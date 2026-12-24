@@ -2,7 +2,7 @@
 
 State of the code: commit `68aca9c`, audited on 2026-12-23. Nothing in the game was changed for this audit.
 
-This document lists 79 findings: 76 from the audit and three that turned up while Phase 1 was tested (W-07 to W-09).
+This document lists 81 findings: 76 from the audit and five that turned up while Phase 1 was tested (W-07 to W-09, R-11, R-12).
 Each one has an ID that the other audit documents use as well. A finding says what happens, why, which component is
 responsible, what else it affects, how to fix it, and what could go wrong with the fix. Suspicions and what became of them
 are kept apart, and so are suspicions that turned out to be wrong.
@@ -105,6 +105,8 @@ finding is fixed; its text below still describes the state at the audit.
 | R-08 | Every person has a unique mesh | Medium | code | P7-03 |
 | R-09 | Small avoidable costs | Low | code | P7-04 |
 | R-10 | A lost graphics context leaves a white screen while the game runs on | Medium | play | P1-10, done |
+| R-11 | The first car of each model is built in the frame in which it appears | Medium | measured | P1-17, done |
+| R-12 | Prepared shaders are thrown away again and compiled during play | Medium | measured | P1-17, done |
 | M-01 | The ram threshold in missions never matters | Low | code | P1-10, done; P5-08 |
 | M-02 | An unknown place ID throws inside the loop | Low | code | P1-10, done |
 | M-03 | Seven files between 1,000 and 1,800 lines carry most of the wiring | Medium | measured | P7-05 |
@@ -113,7 +115,7 @@ finding is fixed; its text below still describes the state at the audit.
 | Q-02 | No benchmark for crashes, panic or cutscenes | Medium | code | P1-13, done |
 | Q-03 | Browser tests run only on a software renderer at Low | Low | code | P7-08, P7-09 |
 
-3 Critical, 23 High, 34 Medium, 19 Low.
+3 Critical, 23 High, 36 Medium, 19 Low.
 
 ## Symptoms and where they come from
 
@@ -1093,6 +1095,25 @@ triangles) mesh. That limits how many people the city can show and how fast it c
 per frame; with other programs busy that one took 12 to 33 ms in P1-14). **Fix.** A pool of shared body shapes with colours and proportions as attributes or bone scales.
 **Risk.** Less variety if the pool is too small.
 
+### R-11 · The first car of each model is built while it appears
+
+Confirmed (measured) · Found and fixed in P1-17, not part of the audit · Test: REG-R11
+
+**What happened.** Single steps in which a car appeared took 24 to 33 ms in the traffic system alone, in the build before Phase 1 as
+well. **Why.** `buildVehicleModel()` in `src/vehicles/body/vehicle-mesh.ts` keeps the mesh of every model, but made it only when the first
+vehicle of that model was needed, in the middle of play. **Fix.** `warmUpShaders()` in `src/game/scenes/vehicle-setup.ts` builds all 15
+while the city loads. **Risk.** Loading takes up to 0.3 s longer.
+
+### R-12 · Prepared shaders are thrown away again
+
+Confirmed (measured) · Found and fixed in P1-17, not part of the audit · Test: REG-R12
+
+**What happened.** In the flythrough the picture stood still for a moment when the first car came near: the profiler showed a frame of
+95 ms, 78 of them for compiling the paint of near cars. The build before Phase 1 did the same. **Why.** Loading prepares every
+shader on sample objects and removes them. Three.js deletes a program with the last material that uses it, so it was
+gone if no car stood near the camera at that moment. **Fix.** `keepPrograms()` in `src/rendering/kept-programs.ts` counts as one more user
+of everything that loading has compiled. **Risk.** None; the programs stay in memory, as intended.
+
 ### R-10 · A lost graphics context leaves a white screen while the game runs on
 
 Confirmed (play) · Fix: P1-10 · Test: REG-R10
@@ -1164,7 +1185,7 @@ run per phase. **Risk.** The reference laptop often has background load; compare
 | S-02 | A player in cover behind a car stays in cover when the car drives away | `PlayerCharacter.cover` keeps the spot; no test was run | **Confirmed and fixed in P1-15:** the player stayed crouched behind nothing. Cover now ends 0.3 s after whatever stood there is gone |
 | S-03 | Bodies on a moving vehicle get up in its path or inside it | Follows from K-04, only standing cars were tested | **Closed in P1-15:** after the repairs of P1-05 nobody got up on or inside a moving vehicle in 18 runs (bus, van and sedan at 3, 8 and 15 m/s). Whoever lies on a vehicle that drives on stays limp and rides along |
 | S-04 | Long sessions grow in memory | Benchmarks last about a minute; maps such as the crash-sound map only grow | A 60-minute automatic drive with memory samples (P7-08) |
-| S-05 | Single frames of 60 to 200 ms at street level | Seen in the benchmark of 23 December with only 17 to 21 ms of main-thread work, so the cause is outside the script: GPU, driver or the machine | **Passed on to P7-08.** In 29 street runs of 70 s there were 0 to 4 frames above 50 ms each, in old and new builds alike. The longest took 121 ms, of which the game's script needed 17 ms. With vsync they came in one of two runs of the old build and in none of the new one. Other programs were busy during all of them, so the machine itself cannot be ruled out |
+| S-05 | Single frames of 60 to 200 ms at street level | Seen in the benchmark of 23 December with only 17 to 21 ms of main-thread work, so the cause is outside the script: GPU, driver or the machine | **Passed on to P7-08.** In 29 street runs of 70 s there were 0 to 4 frames above 50 ms each, in old and new builds alike. The longest took 121 ms, of which the game's script needed 17 ms. With vsync they came in one of two runs of the old build and in none of the new one. Other programs were busy during all of them, so the machine itself cannot be ruled out. At the end of Phase 1, three runs each in turn: with vsync 1, 5 and 5 such frames before the phase and 2, 1 and 0 after it; without vsync 0, 1 and 3 before and 5, 0 and 8 after. In the longest of them the systems of the game needed 26 of 209 ms. What fills the rest is not proven |
 | S-06 | The player lies limp longer in the real game than in the test (7.6 and 8.8 s against a median of 3.3 s) | Two samples on a slope beside a rolling car | **Closed in P1-15:** 144 falls on 0, 5 and 10 % slopes at 4 to 18 m/s. The median is 2.7 to 4.2 s, the longest 6.9 s, and the slope makes no difference to the median. That is long because the body is limp, which is C-02 (P2-07) |
 | S-07 | Parked cars visibly appear on long straight streets | The code has no view test (N-09); the moment was not filmed | **Confirmed, small:** in 160 s of driving at 50 km/h, 4 of 129 parked cars appeared in view with no building in between, at 96 to 138 m. It belongs to N-09 (P2-10) |
 | S-08 | Physical traffic cars sometimes run a red light | The counter showed 1 to 3 violations in four play sessions, the headless run with kinematic cars has none. `TrafficSim.track()` takes the position from the body, which can brake later than planned; the single case was not traced | **Confirmed and fixed in P1-12:** cars appeared at full speed a few metres before a red light |

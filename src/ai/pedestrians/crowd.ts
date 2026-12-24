@@ -155,6 +155,8 @@ export interface CrowdStats {
 const GROUND = interactionGroups(0xffff, Group.WORLD);
 const MAX_SIDE = 0.9;
 const PATHS_PER_TICK = 3;
+/** Seconds between two new people out of view. One at a time: a body takes milliseconds to build. */
+const SPAWN_EVERY = 0.125;
 const PANIC_RADIUS = 55;
 /** Vehicles faster than this (m/s) are jumped away from. */
 const DODGE_SPEED = 6;
@@ -250,6 +252,8 @@ export class Crowd {
   private readonly hit = createRayHit();
   private readonly transforms: TransformStore;
   private spawnTimer = 0;
+  /** Somebody who came with a companion, who follows in the next step. */
+  private awaited: { leader: Pedestrian; node: number } | null = null;
   private pathBudget = 0;
   private readonly arrival = new Arrival(6);
   private tick = 0;
@@ -356,8 +360,12 @@ export class Crowd {
     }
     this.dodgeVehicles();
     this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0) {
-      this.spawnTimer = this.arrival.active ? ARRIVAL_PACE : 0.25;
+    if (this.awaited) {
+      const { leader, node } = this.awaited;
+      this.awaited = null;
+      if (this.bySlot[leader.slot] === leader) this.spawnAt(node, leader);
+    } else if (this.spawnTimer <= 0) {
+      this.spawnTimer = this.arrival.active ? ARRIVAL_PACE : SPAWN_EVERY;
       this.despawnFar(view);
       this.spawnNear(view);
       this.animationLod(view);
@@ -1134,9 +1142,7 @@ export class Crowd {
     const initial = this.arrival.active;
     nav.nodesNear(view.x, view.z, o.spawnMax, this.nodes);
     if (this.nodes.length === 0) return;
-    let spawned = 0;
-    for (let attempt = 0; attempt < 10 && spawned < (initial ? 1 : 2); attempt++) {
-      if (this.peds.length >= target) break;
+    for (let attempt = 0; attempt < 10; attempt++) {
       const node = this.nodes[this.rng.int(0, this.nodes.length)];
       const dx = nav.x[node] - view.x;
       const dz = nav.z[node] - view.z;
@@ -1148,14 +1154,14 @@ export class Crowd {
       this.hash.queryRadius(nav.x[node], nav.z[node], 2, this.found);
       if (this.found.length > 0) continue;
       const leader = this.spawnAt(node, null);
-      spawned++;
       if (
         leader &&
         leader.archetype.group > 0 &&
         this.rng.chance(leader.archetype.group) &&
         this.peds.length < target
       )
-        this.spawnAt(node, leader);
+        this.awaited = { leader, node };
+      return;
     }
   }
 

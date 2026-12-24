@@ -66,6 +66,13 @@ test.describe('M12 polish', () => {
     expect(errors).toEqual([]);
   });
 
+  test('REG-R11: every vehicle model is ready when play begins', async ({ page }) => {
+    const errors = await bootGame(page, BOOT);
+    // Built when the first car of its kind drove up, each made that frame late.
+    expect((await probe<{ models: number }>(page, 'vehicles')).models).toBe(15);
+    expect(errors).toEqual([]);
+  });
+
   test('bones stay out of the scene and casters share depth materials', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
     await settle(page);

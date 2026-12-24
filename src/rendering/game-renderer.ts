@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DrawPacer, isSoftwareRenderer } from './draw-pacer';
 import { installHeightFog } from './environment/height-fog';
+import { keepPrograms, type CountedProgram } from './kept-programs';
 import { PostPipeline } from './post/post-pipeline';
 import { assignShadowDepthMaterials } from './shadow-depth';
 import { effectivePixelRatio, type QualitySettings } from './quality';
@@ -70,6 +71,8 @@ export class GameRenderer {
   /** Seconds until new shadow casters get their per-variant depth material (see shadow-depth). */
   private depthSweep = 0;
   private readonly warmUps: ShaderWarmUp[] = [];
+  /** Programs that stay although nothing draws with them at the moment. */
+  private readonly kept = new WeakSet<CountedProgram>();
   private probeTarget: THREE.WebGLRenderTarget | null = null;
   /** Set by `paceDraws`: only some frames are drawn. */
   private pacer: DrawPacer | null = null;
@@ -223,6 +226,7 @@ export class GameRenderer {
     });
     this.draw(0);
     for (const o of culled) o.frustumCulled = true;
+    keepPrograms(this.renderer.info.programs ?? [], this.kept);
     for (const u of undo) u();
   }
 

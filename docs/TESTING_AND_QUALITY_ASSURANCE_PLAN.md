@@ -391,6 +391,8 @@ section 4.
 | **REG-R08** | 200 people are created | At most 16 body shapes, below 0.5 ms per person | One mesh each, 6 ms | Unit | P7-03 |
 | **REG-R09** | Ten minutes without change in stashes; 500 vehicles come and go | No uploads without a change; the maps are empty again | Uploads every frame, map grows | Unit | P7-04 |
 | **REG-R10** | Take away and return the graphics context (`WEBGL_lose_context`) | Pause with a message; same brightness within 3 % afterwards | White, then darker | Browser | P1-10 |
+| **REG-R11** | The vehicle models that are ready when play begins | All 15 | Only those that stood near the start; each other one cost 24 to 33 ms later | Browser | P1-17 |
+| **REG-R12** | A program whose last material is disposed after loading; flythrough | The program stays; no shader compiled while recording | One compiled in every flythrough, 78 ms with the profiler on | Unit (`kept-programs.test.ts`), Bench | P1-17 |
 
 ### Missions, structure, quality assurance
 
