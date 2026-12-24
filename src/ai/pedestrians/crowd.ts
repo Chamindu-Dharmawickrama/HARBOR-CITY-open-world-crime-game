@@ -4,13 +4,16 @@ import { Arrival, ARRIVAL_PACE } from '../../core/arrival';
 import type { EventBus, GameEvents } from '../../core/events';
 import { approach, clamp, smoothstep, wrapAngle } from '../../core/math';
 import { Rng } from '../../core/rng';
-import { SpatialHash2D } from '../../core/spatial-hash';
 import type { FixedContext, FixedSystem } from '../../ecs/scheduler';
 import type { TransformStore } from '../../ecs/transform';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import type { VehicleInstance, VehicleManager } from '../../vehicles/vehicle-manager';
 import type { Crosswalk, DistrictId } from '../../world/gen/types';
+import type { Nearby } from '../nearby';
+import { Memory, type Impression } from '../senses/memory';
+import { Senses, type Observer } from '../senses/senses';
+import type { StimulusBoard } from '../senses/stimulus';
 import { Walk, type WalkState } from '../traffic/signals';
 import type { TrafficView } from '../traffic/traffic-manager';
 import { emptyLinkPoint, type PoiKind, type SidewalkNav } from './sidewalk-nav';
@@ -51,6 +54,11 @@ export interface CrowdDeps {
   nav: SidewalkNav;
   npcs: NpcManager;
   vehicles: VehicleManager;
+  /** Who is near (shared with everybody else who asks). */
+  nearby: Nearby;
+  /** What there is to see and hear, and the daylight to see it by (0..1). */
+  stimuli: StimulusBoard;
+  light: () => number;
   physics: PhysicsWorld;
   bus: EventBus<GameEvents>;
   seed: number;
@@ -68,7 +76,10 @@ export interface CrowdDeps {
 type PedState = 'walk' | 'wait' | 'dwell' | 'flee' | 'cower' | 'evade' | 'down' | 'route';
 
 /** One pedestrian of the crowd. */
-export class Pedestrian {
+export class Pedestrian implements Observer {
+  /** What they have seen and heard. */
+  readonly memory = new Memory();
+  readonly alertness: number;
   path: number[] = [];
   /** Current link: path[index] → path[index + 1], metres along it. */
   index = 0;
@@ -130,6 +141,19 @@ export class Pedestrian {
     this.side = rng.range(-0.6, 0.6);
     this.sideTarget = this.side;
     this.rayPhase = slot & 1;
+    this.alertness = rng.next();
+  }
+
+  get self(): number {
+    return this.npc.entity;
+  }
+
+  get gaze(): number {
+    return this.npc.gaze;
+  }
+
+  get awake(): boolean {
+    return this.npc.driven && !this.npc.knockedDown;
   }
 
   /** Every other tick (alternating between pedestrians) the ground is probed. */
@@ -153,11 +177,12 @@ export interface CrowdStats {
 }
 
 const GROUND = interactionGroups(0xffff, Group.WORLD);
+/** A look at something that is no danger lasts this long (s). */
+const LOOK = [1.5, 4] as const;
 const MAX_SIDE = 0.9;
 const PATHS_PER_TICK = 3;
 /** Seconds between two new people out of view. One at a time: a body takes milliseconds to build. */
 const SPAWN_EVERY = 0.125;
-const PANIC_RADIUS = 55;
 /** Vehicles faster than this (m/s) are jumped away from. */
 const DODGE_SPEED = 6;
 /** Walking accelerations (m/s²): setting off, slowing for someone ahead, braking to a stop. */
@@ -168,7 +193,8 @@ const BRAKE = 1.5;
 const FLEE_ACCEL = 5;
 /** A startled stop (cowering, turning back). */
 const STARTLE_DECEL = 6;
-/** The body's velocity never changes faster than this (m/s²); a jump out of a car's way, EVADE_ACCEL. */
+/** The body's velocity never changes faster than this (m/s²), calm and in fear; a jump out of a car's way, EVADE_ACCEL. */
+const CALM_ACCEL = 11.5;
 const BODY_ACCEL = 15;
 const EVADE_ACCEL = 25;
 /** Within this of a link's end people look ahead for a stop (end of the route, a kerb to wait at). */
@@ -242,12 +268,13 @@ export class Crowd {
     gotUp: 0,
   };
   enabled = true;
-  private readonly hash: SpatialHash2D;
+  readonly senses: Senses;
   private readonly byNpc = new Map<NpcCharacter, Pedestrian>();
   private readonly bySlot: (Pedestrian | undefined)[] = [];
   private readonly freeSlots: number[] = [];
   private readonly rng: Rng;
-  private readonly found: number[] = [];
+  private readonly people: NpcCharacter[] = [];
+  private readonly vehicles: VehicleInstance[] = [];
   private readonly nodes: number[] = [];
   private readonly hit = createRayHit();
   private readonly transforms: TransformStore;
@@ -266,18 +293,15 @@ export class Crowd {
   ) {
     this.rng = new Rng(`${deps.seed}:crowd`);
     const capacity = Math.max(8, options.maxPeds * 2 + 16);
-    this.hash = new SpatialHash2D(4, capacity);
     for (let i = capacity - 1; i >= 0; i--) this.freeSlots.push(i);
     this.transforms = deps.npcs.transformStore;
-    deps.npcs.listeners.removed.push((npc) => {
-      const ped = this.byNpc.get(npc);
-      if (ped) this.forget(ped);
+    this.senses = new Senses({
+      board: deps.stimuli,
+      people: this.peds,
+      clear: (ax, ay, az, bx, by, bz) => this.free(ax, ay, az, bx, by, bz),
+      light: deps.light,
+      notice: (who, what) => this.notice(who as Pedestrian, what),
     });
-    deps.bus.on('combat:shot', ({ x, z, loudness }) =>
-      this.panic(x, z, PANIC_RADIUS * Math.min(1.5, Math.max(0.4, loudness / 80))),
-    );
-    deps.bus.on('combat:explosion', ({ x, z }) => this.panic(x, z, PANIC_RADIUS * 1.4));
-    deps.bus.on('vehicle:exploded', ({ x, z }) => this.panic(x, z, PANIC_RADIUS));
     deps.bus.on('person:struck', (e) => this.struck(e));
   }
 
@@ -287,6 +311,35 @@ export class Crowd {
 
   createSystem(): FixedSystem {
     return { name: 'crowd', phase: 'ai', fixedUpdate: (ctx) => this.fixedUpdate(ctx) };
+  }
+
+  /** What people see and hear (runs before the crowd). */
+  createSensesSystem(): FixedSystem {
+    return {
+      name: 'senses',
+      phase: 'ai',
+      fixedUpdate: (ctx) => {
+        if (this.enabled) this.senses.update(ctx.time, ctx.dt);
+      },
+    };
+  }
+
+  /** Somebody has become aware of something: they flee or cower from a danger, and look at anything else. */
+  private notice(p: Pedestrian, { def, strength, x, z }: Impression): void {
+    if (p.npc.knockedDown || !p.npc.driven || p.state === 'down') return;
+    const d = Math.hypot(x - p.pos.x, z - p.pos.z);
+    if (def.threat >= 1 && d < def.reach * strength) this.alarm(p, x, z);
+    else p.npc.lookAt(x, z, p.rng.range(LOOK[0], LOOK[1]));
+  }
+
+  /** No building, ground or bridge between two points. */
+  private free(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 0.5) return true;
+    return !this.deps.physics.castRay(ax, ay, az, dx / d, dy / d, dz / d, d - 0.3, this.hit, GROUND);
   }
 
   /** Removes everyone (debug / tests). */
@@ -301,20 +354,27 @@ export class Crowd {
       if (p.npc.knockedDown || p.state === 'down') continue;
       const d2 = (p.pos.x - x) ** 2 + (p.pos.z - z) ** 2;
       if (d2 > radius * radius) continue;
-      p.threat.x = x;
-      p.threat.z = z;
-      if (d2 < 100 && p.rng.chance(0.35)) {
-        p.state = 'cower';
-        p.timer = p.rng.range(1.5, 3.5);
-        p.npc.animator.flinch(1);
-      } else this.startFleeing(p);
+      this.alarm(p, x, z);
       n++;
     }
-    if (n > 0) {
-      this.stats.panics += n;
-      this.deps.bus.emit('ped:panicked', { count: n, x, z });
-    }
     return n;
+  }
+
+  private alarm(p: Pedestrian, x: number, z: number): void {
+    p.threat.x = x;
+    p.threat.z = z;
+    // On the run already, or crouching: they go on.
+    if (p.state === 'flee' || p.state === 'cower') {
+      p.timer = Math.max(p.timer, p.state === 'flee' ? 6 : 1);
+      return;
+    }
+    if (Math.hypot(p.pos.x - x, p.pos.z - z) < 10 && p.rng.chance(0.35)) {
+      p.state = 'cower';
+      p.timer = p.rng.range(1.5, 3.5);
+      p.npc.animator.flinch(1);
+    } else this.startFleeing(p);
+    this.stats.panics++;
+    this.deps.bus.emit('ped:panicked', { count: 1, x, z });
   }
 
   /** One pedestrian was attacked from (x, z): it runs away (if it is one of the crowd and still up). */
@@ -336,7 +396,7 @@ export class Crowd {
   release(npc: NpcCharacter): boolean {
     const p = this.byNpc.get(npc);
     if (!p) return false;
-    this.forget(p);
+    npc.handTo('nobody');
     npc.driven = false;
     return true;
   }
@@ -351,7 +411,7 @@ export class Crowd {
     this.pathBudget = PATHS_PER_TICK;
     const view = this.deps.view();
     if (this.arrival.update(view.x, view.z, dt)) this.spawnTimer = 0;
-    for (const p of this.peds) this.hash.insertPoint(p.slot, p.pos.x, p.pos.z);
+    this.deps.nearby.refresh(this.deps.physics.stepCount);
     if (this.tick % CAR_LOOK_TICKS === 0) this.noticeCars();
     const player = this.deps.player();
     for (let i = this.peds.length - 1; i >= 0; i--) {
@@ -747,13 +807,11 @@ export class Crowd {
     const nav = this.deps.nav;
     const mx = (nav.x[a] + nav.x[b]) / 2;
     const mz = (nav.z[a] + nav.z[b]) / 2;
-    for (const v of this.deps.vehicles.vehicles) {
-      const t = v.sim.body.translation();
+    for (const v of this.deps.nearby.vehiclesWithin(mx, mz, 40, this.vehicles)) {
+      const t = v.sim.body.translation(this.local);
       const dx = mx - t.x;
       const dz = mz - t.z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > 40 * 40) continue;
-      const d = Math.sqrt(d2);
+      const d = Math.hypot(dx, dz);
       if (d < v.def.length / 2 + 2.5 && v.sim.speed > 0.5) return true;
       const lv = v.sim.body.linvel();
       const closing = (lv.x * dx + lv.z * dz) / Math.max(0.01, d);
@@ -797,13 +855,13 @@ export class Crowd {
       push += oncoming ? -0.6 : lateral > 0 ? -0.5 : 0.5;
       if (ahead > 0 && Math.abs(lateral) < 0.65) factor = Math.min(factor, ahead < 0.9 ? 0.25 : 0.6);
     };
-    this.hash.queryRadius(p.pos.x, p.pos.z, 2.4, this.found);
-    for (const slot of this.found) {
-      if (slot === p.slot) continue;
-      const o = this.bySlot[slot];
+    for (const npc of this.deps.nearby.peopleWithin(p.pos.x, p.pos.z, 2.4, this.people)) {
+      if (npc === p.npc) continue;
+      const o = this.byNpc.get(npc);
       // Companions walk beside each other.
-      if (!o || o === p.leader || o.leader === p) continue;
-      consider(o.pos.x, o.pos.z, o.vx, o.vz);
+      if (o && (o === p.leader || o.leader === p)) continue;
+      const { position, velocity } = npc.motor;
+      consider(position.x, position.z, velocity.x, velocity.z);
     }
     if (player?.onFoot) {
       consider(player.x, player.z, player.vx, player.vz);
@@ -922,16 +980,16 @@ export class Crowd {
     for (const v of this.deps.vehicles.vehicles) {
       if (v.sim.speed > CAR_STANDS || v.def.kind === 'boat') continue;
       const { x, z } = v.sim.body.translation(this.local);
-      this.hash.queryRadius(x, z, v.def.length / 2 + CAR_NOTICE, this.found);
-      if (this.found.length === 0) continue;
+      this.deps.nearby.peopleWithin(x, z, v.def.length / 2 + CAR_NOTICE, this.people);
+      if (this.people.length === 0) continue;
       let car = this.cars.get(v);
       if (!car) {
         car = new StandingCar(v, this.deps.physics);
         this.cars.set(v, car);
       }
       car.look();
-      for (const slot of this.found) {
-        const p = this.bySlot[slot];
+      for (const npc of this.people) {
+        const p = this.byNpc.get(npc);
         if (p && (!p.car || car.distance2(p.pos.x, p.pos.z) < p.car.distance2(p.pos.x, p.pos.z))) p.car = car;
       }
     }
@@ -986,7 +1044,7 @@ export class Crowd {
     dt: number,
     faceX?: number,
     faceZ?: number,
-    accel = BODY_ACCEL,
+    accel = p.state === 'walk' ? CALM_ACCEL : BODY_ACCEL,
   ): void {
     let x = tx;
     let z = tz;
@@ -1073,10 +1131,10 @@ export class Crowd {
     for (const v of this.deps.vehicles.vehicles) {
       const speed = v.sim.speed;
       if (speed <= DODGE_SPEED) continue;
-      const t = v.sim.body.translation();
+      const t = v.sim.body.translation(this.local);
       const reach = v.def.length / 2 + 2.5 + speed * 0.9;
-      this.hash.queryRadius(t.x, t.z, reach, this.found);
-      if (this.found.length === 0) continue;
+      this.deps.nearby.peopleWithin(t.x, t.z, reach, this.people);
+      if (this.people.length === 0) continue;
       const q = v.sim.body.rotation();
       // Body axes: forward (+Z), left (+X).
       const fx = 2 * (q.x * q.z + q.w * q.y);
@@ -1085,9 +1143,9 @@ export class Crowd {
       const lz = 2 * (q.x * q.z - q.w * q.y);
       const front = v.def.length - v.def.rearOverhang - v.def.wheelbase / 2;
       const half = v.def.width / 2;
-      for (const slot of this.found) {
-        const p = this.bySlot[slot];
-        if (!p || p.npc.knockedDown || !p.npc.driven || p.state === 'evade') continue;
+      for (const npc of this.people) {
+        const p = this.byNpc.get(npc);
+        if (!p || npc.knockedDown || !p.npc.driven || p.state === 'evade') continue;
         const rx = p.pos.x - t.x;
         const rz = p.pos.z - t.z;
         const along = rx * fx + rz * fz;
@@ -1151,8 +1209,7 @@ export class Crowd {
       const visible = d > 1 && (dx * view.fx + dz * view.fz) / d > view.cosHalfFov;
       if (!initial && visible && d < o.spawnMax * 0.8) continue;
       // Not on top of someone.
-      this.hash.queryRadius(nav.x[node], nav.z[node], 2, this.found);
-      if (this.found.length > 0) continue;
+      if (this.deps.nearby.peopleWithin(nav.x[node], nav.z[node], 2, this.people).length > 0) continue;
       const leader = this.spawnAt(node, null);
       if (
         leader &&
@@ -1175,6 +1232,7 @@ export class Crowd {
     const npc = this.deps.npcs.spawn(this.deps.appearance(rng, id), nav.x[node], nav.y[node], nav.z[node]);
     npc.driven = true;
     npc.state = 'walk';
+    npc.handTo('crowd', () => this.letGo(npc));
     const p = new Pedestrian(npc, archetype, rng, slot);
     p.pos.x = nav.x[node] + (leader ? 0.6 : 0);
     p.pos.y = nav.y[node];
@@ -1186,7 +1244,6 @@ export class Crowd {
     this.peds.push(p);
     this.bySlot[slot] = p;
     this.byNpc.set(npc, p);
-    this.hash.insertPoint(slot, p.pos.x, p.pos.z);
     this.stats.spawned++;
     npc.moveTo(p.pos.x, p.pos.y, p.pos.z, p.yaw, 0, 1 / 60, this.transforms);
     return p;
@@ -1224,12 +1281,18 @@ export class Crowd {
     this.stats.despawned++;
   }
 
+  /** Somebody else decides about them from now on. */
+  private letGo(npc: NpcCharacter): void {
+    const p = this.byNpc.get(npc);
+    if (p) this.forget(p);
+  }
+
   private forget(p: Pedestrian): void {
     const i = this.peds.indexOf(p);
     if (i < 0) return;
     this.peds.splice(i, 1);
     this.byNpc.delete(p.npc);
-    this.hash.remove(p.slot);
+    this.senses.forget(p);
     this.bySlot[p.slot] = undefined;
     this.freeSlots.push(p.slot);
     for (const o of this.peds) if (o.leader === p) o.leader = null;
@@ -1258,10 +1321,10 @@ export class Crowd {
     p.state = 'route';
     npc.driven = true;
     npc.state = 'walk';
+    npc.handTo('crowd', () => this.letGo(npc));
     this.peds.push(p);
     this.bySlot[slot] = p;
     this.byNpc.set(npc, p);
-    this.hash.insertPoint(slot, p.pos.x, p.pos.z);
     return true;
   }
 

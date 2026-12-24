@@ -7,6 +7,7 @@ import { createCharacterMaterial } from '../../characters/rig/character-mesh';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { CITY } from '../../content/city';
 import { ARCHETYPES } from '../../content/population';
+import { STIMULI } from '../../content/senses';
 import { EventBus, type GameEvents } from '../../core/events';
 import { wrapAngle } from '../../core/math';
 import { World } from '../../ecs/world';
@@ -16,6 +17,8 @@ import type { VehicleManager } from '../../vehicles/vehicle-manager';
 import { generateCity, type CityModel } from '../../world/gen/city-layout';
 import { LaneNetwork } from '../traffic/lane-network';
 import { Walk } from '../traffic/signals';
+import { Nearby } from '../nearby';
+import { StimulusBoard } from '../senses/stimulus';
 import { Crowd, type ArchetypeId, type Pedestrian } from './crowd';
 import { SidewalkNav } from './sidewalk-nav';
 
@@ -45,11 +48,16 @@ function setup(seed: number) {
     createCharacterMaterial(),
   );
   let time = 0;
+  const vehicles = { vehicles: [] } as unknown as VehicleManager;
+  const stimuli = new StimulusBoard(STIMULI);
   const crowd = new Crowd(
     {
       nav,
       npcs,
-      vehicles: { vehicles: [] } as unknown as VehicleManager,
+      vehicles,
+      nearby: new Nearby(npcs, vehicles),
+      stimuli,
+      light: () => 1,
       physics,
       bus,
       seed,
@@ -68,10 +76,12 @@ function setup(seed: number) {
     },
     { maxPeds: 40, spawnMin: 25, spawnMax: 90, despawn: 120 },
   );
+  const senses = crowd.createSensesSystem();
   const crowdSystem = crowd.createSystem();
   const npcSystem = npcs.createFixedSystem();
   const step = (): void => {
     time += DT;
+    senses.fixedUpdate?.({ dt: DT, tick: 0, time });
     crowdSystem.fixedUpdate?.({ dt: DT, tick: 0, time });
     npcSystem.fixedUpdate?.({ dt: DT, tick: 0, time });
     physics.step();

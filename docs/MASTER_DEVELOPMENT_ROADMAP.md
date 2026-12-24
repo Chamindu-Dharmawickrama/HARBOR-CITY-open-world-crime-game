@@ -404,6 +404,27 @@ Left to the owner's hand test: whether the escape in mission 9 is fair with the 
 | **P2-10 Appearing and disappearing** | New people behind corners, in doors or far away with a fade; removal only when hidden or tiny; parked cars with the same rule | N-09, F-01 | Medium | Medium | Below 1 % appear in view in the driving test |
 | **P2-11 Player melee** (optional) | Block, dodge, grab | C-08 | Medium | Low | Owner's decision |
 
+### The tasks, matched to the code
+
+Started on 2026-12-25 on the branch `phase-2-people`, after reading the code each task touches. The table above stays the
+order; this is what the code adds to it.
+
+**P2-01 · Stimuli and senses** · **done**
+
+- What happens reaches the crowd through the event bus (`combat:shot`, `vehicle:impact`, `person:struck`, `combat:hit`,
+  `vehicle:horn`). Fires, bodies and drawn weapons have no event, because they go on. So there are two ways in: raised once,
+  or asked for four times per second.
+- *Shared index:* people on foot and vehicles. Street furniture never moves and gets its own fixed lists in P2-03. Traffic
+  keeps its obstacle field, which holds shapes and not places.
+- *Controlled by:* a field with a hand-over for people (`NpcCharacter.handTo`). Vehicles have `owner` and `handOver()`
+  already; what is missing there belongs to P5-03.
+- *Result:* ten kinds of stimuli, each a row of numbers in `src/content/senses.ts`. At least 80 % of 20 people in plain
+  view at 20 m notice a crash, a fire, a body, a fight, a horn and a drawn weapon within 1.5 s. Behind a house they hear the
+  crash and nobody sees it. A shot moves 40 people one by one, 0.2 to 1.6 s later, never more than five in one step.
+- *Cost:* 0.02 ms per step in a quiet street and 0.06 ms with a fire and a shooter for 46 people (city rig in Node), at
+  most 20 lines of sight per step.
+- *Until P2-02* people flee or cower from shots and explosions as before and only look at everything else.
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.

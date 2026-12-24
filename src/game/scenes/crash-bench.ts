@@ -112,6 +112,7 @@ export function createCrashBench(engine: Engine, vw: VehicleWorld, net: LaneNetw
     const at = groundAt(site, (i - (CRASH_BENCH.people - 1) / 2) * 3.5, 4.6);
     const npc = vw.npcs.spawn(randomAppearance(rng), at.x, at.y + 0.05, at.z);
     npc.pinned = true;
+    npc.handTo('script');
     people.push(npc);
   }
 

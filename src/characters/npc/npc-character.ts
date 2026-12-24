@@ -59,6 +59,12 @@ export type NpcState =
   | 'dead'
   | 'getUp';
 
+/**
+ * Who decides what a person does next. One at a time: whoever takes somebody over with `handTo` ends the control of
+ * the one before.
+ */
+export type PersonOwner = 'nobody' | 'crowd' | 'traffic' | 'fight' | 'police' | 'mission' | 'script';
+
 /** Drives an NPC's own motor while it is in the 'combat' state (the combat AI). */
 export interface NpcController {
   /** Fills the motor command for this step. */
@@ -197,6 +203,8 @@ export class NpcCharacter {
   readonly aim: NpcAim = { aiming: false, style: 'unarmed', carry: 'none', pitch: 0, handsUp: false };
   /** What they lay on drove off: they fall with this speed as soon as the manager has a ragdoll for them. */
   pendingKnock: { vx: number; vy: number; vz: number } | null = null;
+  private owner: PersonOwner = 'nobody';
+  private letGo: (() => void) | null = null;
   private staggerTime = 0;
   private readonly staggerDir = { x: 0, z: 0 };
   /** Owned by the crowd AI (moved with `moveTo`). */
@@ -217,6 +225,8 @@ export class NpcCharacter {
   private animCounter = 0;
   // Glances at someone nearby (the player): head yaw, seconds left looking, until the next chance.
   private headYaw = 0;
+  /** What they look at, until when (simulated s). */
+  private readonly sight = { x: 0, z: 0, until: -1 };
   private gazeHold = 0;
   private gazeWait = 0;
   private readonly curiosity: number;
@@ -268,6 +278,38 @@ export class NpcCharacter {
   /** Head turned toward someone (a glance), rad; 0 = looking ahead. */
   get gazeYaw(): number {
     return this.headYaw;
+  }
+
+  get controlledBy(): PersonOwner {
+    return this.owner;
+  }
+
+  /** `owner` decides from now on. Whoever did before is told (`letGo`) and must leave the person alone. */
+  handTo(owner: PersonOwner, letGo: (() => void) | null = null): void {
+    const before = this.letGo;
+    this.letGo = null;
+    this.owner = owner;
+    before?.();
+    this.letGo = letGo;
+  }
+
+  /** Turns the head toward (x, z) for a while, as far as it goes. */
+  lookAt(x: number, z: number, seconds: number): void {
+    this.sight.x = x;
+    this.sight.z = z;
+    this.sight.until = this.simulated + seconds;
+  }
+
+  /** The way they look (rad, world): where the head is turned, else ahead. */
+  get gaze(): number {
+    const { yaw } = this.motor;
+    return this.sight.until > this.simulated ? yaw + this.headTurn(this.motor.position, yaw) : yaw;
+  }
+
+  /** Turn of the head toward what they look at (rad). */
+  private headTurn(from: { x: number; z: number }, yaw: number): number {
+    const rel = wrapAngle(Math.atan2(this.sight.x - from.x, this.sight.z - from.z) - yaw);
+    return Math.max(-HEAD_TURN, Math.min(HEAD_TURN, rel));
   }
 
   get alive(): boolean {
@@ -412,6 +454,7 @@ export class NpcCharacter {
     this.seat = null;
     this.driven = false;
     this.vehicleId = -1;
+    this.handTo('nobody');
     if (!this.alive) {
       this.motor.teleport(x, y, z);
       this.motor.yaw = yaw;
@@ -674,6 +717,12 @@ export class NpcCharacter {
    */
   updateGaze(dt: number, target: { x: number; z: number } | null): void {
     let want = 0;
+    if (this.sight.until > this.simulated && !this.knockedDown) {
+      this.gazeHold = 0;
+      want = this.headTurn(this.view.root.position, this.view.heading);
+      this.headYaw += (want - this.headYaw) * Math.min(1, dt * 7);
+      return;
+    }
     const calm = (this.state === 'idle' || this.state === 'walk') && !this.seat && !this.aim.aiming;
     if (target && calm) {
       const p = this.view.root.position;
@@ -719,6 +768,8 @@ const local = new THREE.Vector3();
 const quat = new THREE.Quaternion();
 const toBody = new THREE.Vector3();
 const looking = new THREE.Vector3();
+/** So far the head turns to either side (rad). */
+const HEAD_TURN = 1.1;
 /** NPCs glance at the player within this distance (m). */
 const GAZE_RANGE = 8;
 
@@ -797,6 +848,7 @@ export class NpcManager {
     if (r >= 0) this.ragdolls.splice(r, 1);
     npc.ragdoll?.dispose();
     npc.ragdoll = null;
+    npc.handTo('nobody');
     for (const listener of this.listeners.removed) listener(npc);
     npc.view.root.removeFromParent();
     disposeCharacter(npc.view.rig);

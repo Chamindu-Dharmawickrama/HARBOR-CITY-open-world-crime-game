@@ -11,6 +11,8 @@ import { headingOf, standingOn, supportOf } from '../../core/attitude';
 import { describeBinding } from '../../core/input/bindings';
 import { clamp } from '../../core/math';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
+import { Nearby } from '../../ai/nearby';
+import type { StimulusBoard } from '../../ai/senses/stimulus';
 import type { RenderSystem } from '../../ecs/scheduler';
 import { PARTICLES, ParticleSystem } from '../../rendering/particles/particle-system';
 import type { QualitySettings } from '../../rendering/quality';
@@ -30,6 +32,7 @@ import { VehicleManager, type VehicleInstance } from '../../vehicles/vehicle-man
 import type { ParkingSpot } from '../../world/gen/parking';
 import type { Engine } from '../engine';
 import type { PlayerHandle } from './player-setup';
+import { setupStimuli } from './stimuli-setup';
 import { createVehicleWaterSystems } from './vehicle-water';
 
 /** The `flip` command: local axis (x, z) and angle that lay a vehicle down. */
@@ -49,6 +52,10 @@ export interface VehicleWorld {
   /** Shared vehicle materials (link them to the scene's weather and lamp uniforms). */
   readonly materials: VehicleMaterials;
   readonly npcs: NpcManager;
+  /** What there is to see and hear on the street. */
+  readonly stimuli: StimulusBoard;
+  /** Who is near: people on foot and vehicles. */
+  readonly nearby: Nearby;
   readonly damage: VehicleDamage;
   readonly parked: ParkedVehicles;
   /** Safe places to get out of a vehicle, however it lies. */
@@ -134,7 +141,9 @@ export function setupVehicles(
     () =>
       `vehicles ${manager.vehicles.length} (parked ${parked.parkedCount})  npcs ${npcs.npcs.length}  models ${vehicleModelCacheSize()}  particles ${smoke.alive + glow.alive}  explosions ${damage.explosions}`,
   );
-  return { manager, materials, npcs, damage, parked, exits, recovery, smoke, glow };
+  const stimuli = setupStimuli(engine, npcs, manager);
+  const nearby = new Nearby(npcs, manager);
+  return { manager, materials, npcs, stimuli, nearby, damage, parked, exits, recovery, smoke, glow };
 }
 
 /**

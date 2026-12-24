@@ -201,6 +201,7 @@ export class EnemyManager {
     enemy.target.threat = 0;
     if (npc.alive) {
       npc.controller = null;
+      npc.handTo('nobody');
       if (!npc.knockedDown) npc.state = 'idle';
       npc.pinned = false;
       npc.aim.aiming = false;
@@ -216,6 +217,7 @@ export class EnemyManager {
     if (!target || !wdef) throw new Error(`EnemyManager: cannot arm ${def.id}`);
     target.faction = this.deps.faction ?? 'enemy';
     const enemy = new Enemy(def, npc, target, new WeaponState(wdef), this.world, rng, this.deps.foe);
+    npc.handTo(this.deps.faction === 'police' ? 'police' : 'fight');
     enemy.grenadeDef = this.deps.weapon('grenade') ?? null;
     enemy.squad = squad;
     squad.members.push(enemy);

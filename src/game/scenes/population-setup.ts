@@ -11,7 +11,7 @@ import { randomAppearance, type CharacterAppearance } from '../../characters/rig
 import { ARCHETYPE_MIX, ARCHETYPES, DENSITY, TRAFFIC_RULES } from '../../content/population';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import type { Rng } from '../../core/rng';
-import { formatHours, parseHours } from '../../core/time-of-day';
+import { daylightAt, formatHours, parseHours } from '../../core/time-of-day';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import { TrafficDebugDraw } from '../../debug/traffic-debug-draw';
 import type { QualitySettings } from '../../rendering/quality';
@@ -142,6 +142,9 @@ export function setupPopulation(
       nav,
       npcs: vw.npcs,
       vehicles: vw.manager,
+      nearby: vw.nearby,
+      stimuli: vw.stimuli,
+      light: () => daylightAt(timeOfDay.hours),
       physics,
       bus,
       seed: params.seed,
@@ -231,6 +234,7 @@ export function setupPopulation(
   vw.npcs.maxRagdolls = quality.name === 'low' ? 5 : 8;
 
   scheduler.addFixed(traffic.createSystem());
+  scheduler.addFixed(crowd.createSensesSystem());
   scheduler.addFixed(crowd.createSystem());
   // Drivers who ran from their cars rejoin the crowd once they calm down.
   let adoptTimer = 0;
@@ -242,7 +246,8 @@ export function setupPopulation(
       if (adoptTimer > 0) return;
       adoptTimer = 1;
       for (const npc of vw.npcs.npcs)
-        if (npc.state === 'idle' && !npc.driven && !npc.seat && !npc.pinned) crowd.adopt(npc, 'commuter');
+        if (npc.state === 'idle' && npc.controlledBy === 'nobody' && !npc.seat && !npc.pinned)
+          crowd.adopt(npc, 'commuter');
     },
   });
 
@@ -284,6 +289,11 @@ export function setupPopulation(
       enabled: crowd.enabled,
       stats: { ...crowd.stats },
       states,
+      senses: {
+        stimuli: vw.stimuli.active.length,
+        raised: { ...vw.stimuli.counts },
+        mostRays: crowd.senses.mostRays,
+      },
       fleeing: (states['flee'] ?? 0) + (states['cower'] ?? 0) + (states['evade'] ?? 0),
       ragdolls: vw.npcs.activeRagdolls,
       knockedDown: vw.npcs.npcs.filter((n) => n.knockdowns > 0).length,

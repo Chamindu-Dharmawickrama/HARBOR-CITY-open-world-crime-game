@@ -575,6 +575,7 @@ export class TrafficManager {
     const t = v.sim.body.translation();
     const rng = new Rng(`${this.deps.seed}:traffic-driver:${v.id}`);
     const npc = this.deps.npcs.spawn(this.deps.appearance(rng, v.def), t.x, t.y + 1, t.z);
+    npc.handTo('traffic');
     npc.sit(
       {
         anchor: v.view.mesh,

@@ -8,7 +8,7 @@ import { ARENA_SQUAD, ENEMIES, enemyById, FIGHT_BACK, SCRAPPER } from '../../con
 import type { Crowd } from '../../ai/pedestrians/crowd';
 import type { NpcTarget } from '../../combat/target-adapters';
 import { weaponById } from '../../content/weapons';
-import { smoothstep } from '../../core/math';
+import { daylightAt } from '../../core/time-of-day';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import type { TerrainModel } from '../../world/gen/islands';
 import type { CityLayout } from '../../world/gen/types';
@@ -79,10 +79,7 @@ export function setupEnemies(
     }
   };
   // Daylight for sight range and time to notice.
-  const light = (): number => {
-    const h = timeOfDay.hours;
-    return 0.15 + 0.85 * smoothstep(5.5, 7.5, h) * (1 - smoothstep(18.5, 20.5, h));
-  };
+  const light = (): number => daylightAt(timeOfDay.hours);
 
   const manager = new EnemyManager({
     npcs: vw.npcs,

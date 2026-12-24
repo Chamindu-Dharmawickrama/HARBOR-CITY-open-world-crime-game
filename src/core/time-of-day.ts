@@ -1,3 +1,5 @@
+import { smoothstep } from './math';
+
 /** Game hours advanced per simulated second by default: one game minute per real second. */
 export const DEFAULT_GAME_HOURS_PER_SECOND = 1 / 60;
 
@@ -36,6 +38,11 @@ export class TimeOfDay {
 export function wrapHours(hours: number): number {
   const h = hours % 24;
   return h < 0 ? h + 24 : h;
+}
+
+/** Daylight at an hour: 0.15 in the night (street lamps) … 1 (how far people see). */
+export function daylightAt(hours: number): number {
+  return 0.15 + 0.85 * smoothstep(5.5, 7.5, hours) * (1 - smoothstep(18.5, 20.5, hours));
 }
 
 export function formatHours(hours: number): string {

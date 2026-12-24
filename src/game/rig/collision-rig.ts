@@ -12,6 +12,7 @@ import { ARCHETYPES } from '../../content/population';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import type { EventBus, GameEvents } from '../../core/events';
 import { Rng } from '../../core/rng';
+import { daylightAt } from '../../core/time-of-day';
 import { GROUPS_SEABED, GROUPS_STATIC_WORLD } from '../../physics/collision-groups';
 import { GROUND } from '../../physics/contacts';
 import type { Rapier } from '../../physics/rapier';
@@ -242,6 +243,7 @@ export class CollisionRig {
     const npc = npcs.spawn(randomAppearance(this.rng), at.x, at.y ?? 0, at.z);
     npc.placeAt(at.x, at.y ?? 0, at.z, at.yaw ?? 0, npcs.transformStore);
     npc.pinned = true;
+    npc.handTo('script');
     return npc;
   }
 
@@ -287,6 +289,9 @@ export class CollisionRig {
         nav: new SidewalkNav(straightSidewalk(line), () => 'meridian'),
         npcs,
         vehicles: manager,
+        nearby: this.vehicles.nearby,
+        stimuli: this.vehicles.stimuli,
+        light: () => daylightAt(engine.timeOfDay.hours),
         physics: engine.physics,
         bus: engine.bus,
         seed: engine.params.seed,
@@ -295,11 +300,13 @@ export class CollisionRig {
         appearance: randomAppearance,
         walkSignal: () => null,
         view: () => ({ x: line.x, y: 4, z: middle, fx: 0, fz: -1, cosHalfFov: 0.5 }),
-        target: () => line.people,
+        // Whoever a test puts there stays.
+        target: () => Math.max(line.people, this.crowd?.count ?? 0),
         player: () => null,
       },
-      { maxPeds: Math.max(1, line.people), spawnMin: 0, spawnMax: 400, despawn: 500 },
+      { maxPeds: Math.max(48, line.people), spawnMin: 0, spawnMax: 400, despawn: 500 },
     );
+    engine.scheduler.addFixed(crowd.createSensesSystem());
     engine.scheduler.addFixed(crowd.createSystem());
     return crowd;
   }

@@ -120,6 +120,10 @@ export function setupCombatCore(engine: Engine, vw: VehicleWorld, water: WaterQu
     npcTargets.delete(npc);
   });
 
+  vw.stimuli.watch((board) => {
+    for (const { x, y, z } of world.fire.field.patches) board.raise('fire', x, y, z);
+  });
+
   let playerTarget: PlayerTarget | null = null;
   scheduler.addFixed(world.createFixedSystem());
   const onOwnFeet = (t: CombatTarget): boolean => {
@@ -189,6 +193,19 @@ export function setupCombat(
     name: 'playerCombat',
     phase: 'gameplay',
     fixedUpdate: (ctx) => playerCombat.fixedUpdate(ctx),
+  });
+
+  // A firearm in the hand is seen, and more so when it is pointed at somebody.
+  vw.stimuli.watch((board) => {
+    if (
+      playerCombat.weapon.def.kind !== 'firearm' ||
+      playerCombat.holstered ||
+      player.seated ||
+      !player.alive
+    )
+      return;
+    const { x, y, z } = player.motor.position;
+    board.raise('gun', x, y, z, { source: handle.entity, strength: player.aiming ? 1 : 0.4 });
   });
 
   // Aim assist for the test commands: hold the view on a body part for a moment. It follows the
@@ -325,6 +342,7 @@ export function setupCombat(
     const z = p.z + fz * distance - Math.sin(yaw) * sideways;
     const npc = vw.npcs.spawn(randomAppearance(engine.rngs.get('dummies')), x, p.y + 0.1, z);
     npc.pinned = true;
+    npc.handTo('script');
     npc.motor.yaw = yaw + Math.PI;
     const t = core.targetOf(npc);
     if (!t) throw new CommandError('dummy has no combat target');

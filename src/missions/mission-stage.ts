@@ -867,6 +867,7 @@ export class MissionStage implements MissionWorld {
       const npc = a.npc;
       if (a.def.kind === 'person' && npc) {
         npc.pinned = false;
+        npc.handTo('nobody');
         npc.healthFloor = 0;
         if (npc.state === 'walk') npc.state = 'idle';
         npc.driven = false;
@@ -995,6 +996,7 @@ export class MissionStage implements MissionWorld {
         const npc = host.npcs.spawn(host.appearance(def.character, def.id), at.x, y + 0.1, at.z);
         npc.motor.yaw = a.yaw;
         npc.pinned = true;
+        npc.handTo('mission');
         if (def.safe === true) npc.healthFloor = 1;
         a.npc = npc;
         break;
@@ -1567,6 +1569,7 @@ export class MissionStage implements MissionWorld {
     const at = this.host.exits.fromSeat(v, this.seatVector(v, s), this.doorFor(v, s), this.exit);
     npc.standUp(at.x, at.y + 0.03, at.z, at.yaw);
     npc.pinned = true;
+    npc.handTo('mission');
   }
 
   private spawnHeli(a: Actor, colour: number | undefined): void {
