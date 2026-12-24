@@ -1,5 +1,5 @@
 import type { DensityCurves } from '../ai/density';
-import type { Archetype, ArchetypeId } from '../ai/pedestrians/crowd';
+import type { Archetype, ArchetypeId } from '../ai/pedestrians/pedestrian';
 import type { TrafficRules } from '../ai/traffic/traffic-manager';
 import type { DistrictId } from '../world/gen/types';
 

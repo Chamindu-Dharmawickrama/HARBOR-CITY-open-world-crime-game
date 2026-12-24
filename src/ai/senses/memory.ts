@@ -21,6 +21,10 @@ export interface Impression {
   last: number;
   /** They have become aware of it. */
   noticed: boolean;
+  /** They have done about it what they were going to do. */
+  dealt: boolean;
+  /** They have stepped back from it. */
+  backedOff: boolean;
 }
 
 /** So many things are kept in mind at once; the least important one makes room. */
@@ -76,6 +80,8 @@ export class Memory {
     m.sensed = now;
     m.aware = aware;
     m.noticed = false;
+    m.dealt = false;
+    m.backedOff = false;
     m.seen = seen;
     this.refresh(m, s, now);
     return m;
@@ -117,5 +123,7 @@ function blank(): Impression {
     aware: 0,
     last: 0,
     noticed: false,
+    dealt: false,
+    backedOff: false,
   };
 }

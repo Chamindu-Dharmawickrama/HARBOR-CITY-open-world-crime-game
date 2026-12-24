@@ -425,6 +425,28 @@ order; this is what the code adds to it.
   most 20 lines of sight per step.
 - *Until P2-02* people flee or cower from shots and explosions as before and only look at everything else.
 
+**P2-02 · Traits, memory, choice** · **done**
+
+- `crowd.ts` had 1,367 lines. The part that adds and removes people (`population`), the one that moves bodies
+  along the sidewalk (`steering`) and the one that carries out a decision (`responses`) are now files of their own, and
+  `mind/` holds what is new: character, situation, choice.
+- *Character:* nervous, curious, helpful, bold and alert, plus a small habit per reaction, all from the seed of the
+  appearance. The same person is always the same.
+- *Choice:* eleven reactions get a score from danger, interest, need, blame, cover and traits. The best one wins and holds for
+  at least 2 s. Durations and the room for each reaction at one place are data (`src/content/reactions.ts`).
+- *Witnesses:* whoever phones the police about a crime now stands there with the phone, so the player can see and stop them.
+  A person whose companion is hurt stays with them, helps or calls.
+- *Removed:* the old panic rule, under which everybody within a fixed radius of a shot or a blast ran. `Crowd.panic` is left for tests and the console.
+- *Found on the way:* people chose destinations on another island, searched the whole graph in vain and stood still for
+  up to 3 s, after a dodge also in the road. `SidewalkNav.connected` rules those out.
+- *Result (1,000 characters):* a crash at 20 m, a body, a fight and a fire each lead to at least four different reactions, none
+  chosen by more than 60 %. After a light bump fewer than 10 % leave. Same seed, same choices.
+- *Cost:* the crowd step for 46 people takes 0.08 ms in a quiet street, 0.12 ms after a crash and 0.17 ms with a fire and
+  a shooter (Node).
+- *Overlay:* a line `minds` with the last decisions; console `mind [n]`; probe `peds.choices`, `peds.decisions`.
+- *Test changed:* the scene of REG-N06 picked its car in the first step, while the streets were still filling, and a lorry
+  appeared on the spot. It now waits 3 s and takes a car within 60 m. Its limit is the same.
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.

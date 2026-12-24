@@ -232,6 +232,9 @@ function carOnFreeRoad(): {
   const { traffic } = rig.population;
   rig.engine.gfx.camera.position.set(at.x, at.y + 1.7, at.z);
   let entry: TrafficManager['entries'][number] | undefined;
+  const nose = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+  // The streets fill first: until then cars appear anywhere, also where somebody stands.
+  rig.run(3);
   rig.runUntil(20, () => {
     entry = traffic.entries.find(({ car, mode }) => {
       const { lane, front } = car;
@@ -240,7 +243,8 @@ function carOnFreeRoad(): {
       const free = traffic.entries.every(
         (e) => e.car.lane !== lane || e.car.s <= car.s || e.car.s > front + 45,
       );
-      return end - front > 50 && free;
+      net.sample(lane, front, nose);
+      return end - front > 50 && free && Math.hypot(nose.x - at.x, nose.z - at.z) < 60;
     });
     return entry !== undefined;
   });

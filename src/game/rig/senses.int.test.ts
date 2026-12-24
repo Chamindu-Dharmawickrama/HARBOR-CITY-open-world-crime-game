@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Pedestrian } from '../../ai/pedestrians/crowd';
+import type { Pedestrian } from '../../ai/pedestrians/pedestrian';
 import type { StimulusKind } from '../../ai/senses/stimulus';
 import { given } from '../../core/testing/known-bug';
 import { loadRapier, type Rapier } from '../../physics/rapier';
@@ -141,6 +141,112 @@ describe('REG-N01: people react to what they notice', () => {
     expect(Math.max(...together.values())).toBeLessThanOrEqual(5);
     // Who cannot see it only hears it.
     expect(hidden.every((p) => !p.memory.knows('shot', true))).toBe(true);
+    rig.dispose();
+  });
+});
+
+describe('REG-N01, REG-N02: what people do about it', () => {
+  /** Everything each person decided within `seconds`. */
+  const decided = (
+    rig: CollisionRig,
+    people: readonly Pedestrian[],
+    seconds: number,
+  ): Map<Pedestrian, string> => {
+    const first = new Map<Pedestrian, string>();
+    rig.run(seconds, () => {
+      for (const p of people) if (p.mind.reaction && !first.has(p)) first.set(p, p.mind.reaction);
+    });
+    return first;
+  };
+
+  it('twenty onlookers of a crash do at least four different things, the same ones every time', () => {
+    const once = (): string[] => {
+      const { rig, open } = street();
+      EVENTS.crash(rig);
+      const did = decided(rig, open, 4);
+      expect(rig.crowd?.stats.panics).toBe(0);
+      rig.dispose();
+      return open.map((p) => did.get(p) ?? 'on their way');
+    };
+    const did = once();
+    expect(new Set(did).size, did.join(' ')).toBeGreaterThanOrEqual(4);
+    expect(once()).toEqual(did);
+  });
+
+  it('after a light bump fewer than 10 % leave', () => {
+    const { rig, open } = street(20);
+    rig.park('meridian', { x: 0, z: 4 });
+    rig.roll('meridian', { x: 0, z: -3 }, 8 * KMH);
+    given(
+      rig.runUntil(4, () => (rig.vehicles.stimuli.counts.bump ?? 0) > 0),
+      'the cars touch',
+    );
+    const at = open.map((p) => ({ ...p.pos }));
+    rig.run(4);
+    expect(rig.vehicles.stimuli.counts.crash ?? 0).toBe(0);
+    expect(
+      share(open, (p) => Math.hypot(p.pos.x - at[open.indexOf(p)].x, p.pos.z - at[open.indexOf(p)].z) > 2),
+    ).toBeLessThan(0.1);
+    rig.dispose();
+  });
+
+  it('somebody hurt is helped, and nobody stands there for ever', () => {
+    const { rig, open } = street();
+    EVENTS.body(rig);
+    const lying = rig.vehicles.npcs.npcs.find((n) => n.state === 'dead');
+    given(lying !== undefined, 'somebody lies there');
+    let nearest = Infinity;
+    const reactions = new Set<string>();
+    rig.run(12, () => {
+      for (const p of open) {
+        if (p.mind.reaction) reactions.add(p.mind.reaction);
+        nearest = Math.min(nearest, Math.hypot(p.pos.x - lying.feet.x, p.pos.z - lying.feet.z));
+      }
+    });
+    expect([...reactions]).toContain('call');
+    expect([...reactions]).toContain('help');
+    expect(nearest).toBeLessThan(1.5);
+    rig.run(35);
+    expect(share(open, (p) => p.state === 'react')).toBeLessThan(0.1);
+    rig.dispose();
+  });
+});
+
+describe('PB-10: two people out together', () => {
+  it('when one of them is hurt, the other one stays, helps or calls for help', () => {
+    let stayed = 0;
+    for (let i = 0; i < 6; i++) {
+      const { rig, open } = street(12);
+      const hurt = open[i];
+      const other = open[i + 6];
+      hurt.companion = other;
+      other.companion = hurt;
+      rig.vehicles.npcs.knockDown(hurt.npc, 1.5, 0, 0);
+      const did = new Set<string>();
+      rig.run(8, () => {
+        if (other.mind.reaction) did.add(other.mind.reaction);
+      });
+      if (did.has('help') || did.has('call')) stayed++;
+      expect(Math.hypot(other.pos.x - hurt.pos.x, other.pos.z - hurt.pos.z)).toBeLessThan(12);
+      rig.dispose();
+    }
+    expect(stayed).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe('PB-11: a witness who calls the police', () => {
+  it('stands there with the phone until the call is over', () => {
+    const { rig, open } = street();
+    const [p] = open;
+    rig.engine.bus.emit('crime:calling', { crime: 'theft', witness: p.npc.entity, delay: 5, x: 0, z: 0 });
+    rig.run(1.5);
+    const at = { ...p.pos };
+    rig.run(3);
+    expect(Math.hypot(p.pos.x - at.x, p.pos.z - at.z)).toBeLessThan(0.1);
+    // They look at what they report.
+    expect(Math.sin(p.yaw) * -p.pos.x + Math.cos(p.yaw) * -p.pos.z).toBeGreaterThan(
+      0.9 * Math.hypot(p.pos.x, p.pos.z),
+    );
     rig.dispose();
   });
 });

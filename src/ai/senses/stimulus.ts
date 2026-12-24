@@ -13,6 +13,8 @@ export interface StimulusDef {
   /** How dangerous it is where it happens (0..1), and up to where people feel in danger (m). */
   readonly threat: number;
   readonly reach: number;
+  /** It holds people in check rather than chasing them away (0..1). */
+  readonly cows?: number;
   /** How much there is to see (0..1). */
   readonly interest: number;
   /** It can be noticed for this long after it was last raised (s). */

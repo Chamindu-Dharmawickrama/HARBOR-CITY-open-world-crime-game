@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { densityAt, targetCount } from '../../ai/density';
-import { Crowd, type ArchetypeId, type CrowdPlayer } from '../../ai/pedestrians/crowd';
+import { Crowd } from '../../ai/pedestrians/crowd';
+import type { ArchetypeId } from '../../ai/pedestrians/pedestrian';
+import type { CrowdPlayer } from '../../ai/pedestrians/steering';
 import { SidewalkNav } from '../../ai/pedestrians/sidewalk-nav';
 import { LaneNetwork } from '../../ai/traffic/lane-network';
 import { SignalLights } from '../../ai/traffic/signal-lights';
@@ -9,6 +11,7 @@ import { LaneSpots } from '../../ai/traffic/lane-spots';
 import { TrafficManager, type TrafficView } from '../../ai/traffic/traffic-manager';
 import { randomAppearance, type CharacterAppearance } from '../../characters/rig/appearance';
 import { ARCHETYPE_MIX, ARCHETYPES, DENSITY, TRAFFIC_RULES } from '../../content/population';
+import { REACTION_TABLE } from '../../content/reactions';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import type { Rng } from '../../core/rng';
 import { daylightAt, formatHours, parseHours } from '../../core/time-of-day';
@@ -145,6 +148,7 @@ export function setupPopulation(
       nearby: vw.nearby,
       stimuli: vw.stimuli,
       light: () => daylightAt(timeOfDay.hours),
+      reactions: REACTION_TABLE,
       physics,
       bus,
       seed: params.seed,
@@ -268,6 +272,17 @@ export function setupPopulation(
     const t = traffic.sim.stats;
     return `traffic ${traffic.count}/${carTarget()} (physics ${traffic.physicsCount})  red-runs ${t.redLightViolations}  stalled max ${t.maxStalled.toFixed(0)} s  peds ${crowd.count}/${pedTarget()}  ragdolls ${vw.npcs.activeRagdolls}  ${timeOfDay.format()}`;
   });
+  // What people have just decided, and what they are busy with.
+  engine.overlayLines.push(() => {
+    const doing: Record<string, number> = {};
+    for (const { mind } of crowd.peds)
+      if (mind.reaction) doing[mind.reaction] = (doing[mind.reaction] ?? 0) + 1;
+    const busy = Object.entries(doing).map(([what, n]) => `${what} ${n}`);
+    const last = crowd.notes.map(
+      (n) => `#${n.slot} ${n.about} ${n.distance.toFixed(0)} m → ${n.reaction} ${n.score.toFixed(2)}`,
+    );
+    return `minds ${busy.join('  ') || 'at ease'}${last.length > 0 ? `  |  ${last.join('  ')}` : ''}`;
+  });
   probes.register('traffic', () => ({
     count: traffic.count,
     physics: traffic.physicsCount,
@@ -294,6 +309,8 @@ export function setupPopulation(
         raised: { ...vw.stimuli.counts },
         mostRays: crowd.senses.mostRays,
       },
+      choices: { ...crowd.choices },
+      decisions: crowd.notes.map((n) => ({ ...n })),
       fleeing: (states['flee'] ?? 0) + (states['cower'] ?? 0) + (states['evade'] ?? 0),
       ragdolls: vw.npcs.activeRagdolls,
       knockedDown: vw.npcs.npcs.filter((n) => n.knockdowns > 0).length,
@@ -359,6 +376,24 @@ export function setupPopulation(
       else if (args[0] !== undefined) crowd.enabled = toggleArg(args, 0, crowd.enabled);
       return JSON.stringify({ enabled: crowd.enabled, count: crowd.count, ...crowd.stats });
     },
+  });
+  commands.register({
+    name: 'mind',
+    usage: 'mind [n]',
+    help: 'What the nearest people are like, know and do about it',
+    run: (args) =>
+      crowd.peds
+        .map((p) => ({ p, d: Math.hypot(p.pos.x - camera.position.x, p.pos.z - camera.position.z) }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, Math.max(1, Number(args[0] ?? 5)))
+        .map(({ p, d }) => {
+          const traits = Object.entries(p.mind.character.traits).map(
+            ([k, v]) => `${k} ${(v as number).toFixed(1)}`,
+          );
+          const knows = p.memory.impressions.filter((m) => m.id !== 0 && m.noticed).map((m) => m.kind);
+          return `#${p.slot} ${d.toFixed(0)} m ${p.state}/${p.mind.reaction ?? 'at ease'} (${traits.join(', ')}) knows: ${knows.join(', ') || 'nothing'}`;
+        })
+        .join('\n') || 'Nobody here.',
   });
   commands.register({
     name: 'gunshot',

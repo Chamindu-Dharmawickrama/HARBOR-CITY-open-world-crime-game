@@ -57,6 +57,8 @@ export class SidewalkNav {
   private readonly bendLength: number[] = [];
   private readonly bendX: number[] = [];
   private readonly bendZ: number[] = [];
+  /** Which island of connected sidewalks each node is on (nobody walks across the water). */
+  private readonly island: Int32Array;
   // A* scratch.
   private readonly g: Float64Array;
   private readonly from: Int32Array;
@@ -97,6 +99,7 @@ export class SidewalkNav {
       this.crossingByLink.set(c.b * n + c.a, c.id);
     }
     this.links = nodes.map((node) => node.links.filter((m) => !blocked.has(node.id * n + m)));
+    this.island = this.findIslands();
     this.g = new Float64Array(n);
     this.from = new Int32Array(n);
     this.stamp = new Uint32Array(n);
@@ -105,6 +108,28 @@ export class SidewalkNav {
     this.pois = pois;
     this.poisByKind = byKind;
     this.buildCorners(layout);
+  }
+
+  /** There is a way on foot between two nodes. */
+  connected(a: number, b: number): boolean {
+    return this.island[a] === this.island[b];
+  }
+
+  private findIslands(): Int32Array {
+    const island = new Int32Array(this.count).fill(-1);
+    const open: number[] = [];
+    for (let id = 0; id < this.count; id++) {
+      if (island[id] >= 0) continue;
+      island[id] = id;
+      open.push(id);
+      for (let node = open.pop(); node !== undefined; node = open.pop())
+        for (const m of this.links[node]) {
+          if (island[m] >= 0) continue;
+          island[m] = id;
+          open.push(m);
+        }
+    }
+    return island;
   }
 
   /** Crosswalk id of the link a → b, or −1. */

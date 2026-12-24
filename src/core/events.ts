@@ -128,7 +128,7 @@ export interface GameEvents {
   /** Someone saw it: police and cameras at once, civilians after their phone call. */
   'crime:witnessed': { crime: string; by: string; x: number; z: number };
   /** A civilian witness started calling it in (`delay` seconds until the report). */
-  'crime:calling': { crime: string; witness: number; delay: number };
+  'crime:calling': { crime: string; witness: number; delay: number; x: number; z: number };
   'crime:reported': { crime: string; by: string; x: number; z: number };
   /** A witness was stopped before the call went through. */
   'crime:callStopped': { crime: string; witness: number };

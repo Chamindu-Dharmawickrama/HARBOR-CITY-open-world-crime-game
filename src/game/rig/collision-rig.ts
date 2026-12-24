@@ -9,6 +9,7 @@ import { PLAYER_APPEARANCE, randomAppearance } from '../../characters/rig/appear
 import { PlayerTarget } from '../../combat/target-adapters';
 import { CITY } from '../../content/city';
 import { ARCHETYPES } from '../../content/population';
+import { REACTION_TABLE } from '../../content/reactions';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import type { EventBus, GameEvents } from '../../core/events';
 import { Rng } from '../../core/rng';
@@ -292,6 +293,7 @@ export class CollisionRig {
         nearby: this.vehicles.nearby,
         stimuli: this.vehicles.stimuli,
         light: () => daylightAt(engine.timeOfDay.hours),
+        reactions: REACTION_TABLE,
         physics: engine.physics,
         bus: engine.bus,
         seed: engine.params.seed,

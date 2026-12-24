@@ -21,11 +21,20 @@ export const STIMULI: StimulusTable = {
   /** Two cars that touched: a sound that turns heads. */
   bump: { loudness: 22, visible: 25, threat: 0.05, reach: 4, interest: 0.2, lasts: 2, height: 0.4 },
   /** Somebody is run over. */
-  struck: { loudness: 25, visible: 50, threat: 0.5, reach: 12, interest: 0.8, lasts: 3, height: 0.8 },
-  fight: { loudness: 14, visible: 35, threat: 0.45, reach: 10, interest: 0.7, lasts: 3, height: 1.2 },
+  struck: { loudness: 25, visible: 50, threat: 0.3, reach: 12, interest: 0.8, lasts: 3, height: 0.8 },
+  fight: { loudness: 14, visible: 35, threat: 0.35, reach: 10, interest: 0.7, lasts: 3, height: 1.2 },
   horn: { loudness: 45, visible: 25, threat: 0.1, reach: 6, interest: 0.12, lasts: 1, height: 1 },
   /** A firearm in the hand; `strength` tells whether it is pointed at somebody. */
-  gun: { loudness: 0, visible: 40, threat: 0.85, reach: 30, interest: 0.3, lasts: 0.6, height: 1.3 },
+  gun: {
+    loudness: 0,
+    visible: 40,
+    threat: 0.85,
+    reach: 30,
+    cows: 0.9,
+    interest: 0.3,
+    lasts: 0.6,
+    height: 1.3,
+  },
   fire: {
     loudness: 14,
     visible: 80,

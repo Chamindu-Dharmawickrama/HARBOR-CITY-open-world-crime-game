@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Pedestrian } from '../../ai/pedestrians/crowd';
+import type { Pedestrian } from '../../ai/pedestrians/pedestrian';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
 import { BONE_INDEX } from '../../characters/rig/skeleton-def';
 import { upOf } from '../../core/attitude';

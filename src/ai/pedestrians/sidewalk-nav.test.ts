@@ -125,6 +125,17 @@ describe('sidewalk navigation', () => {
     expect(checked).toBeGreaterThan(50);
   });
 
+  it('knows which places can be reached on foot: every island for itself', () => {
+    const path: number[] = [];
+    const islands = new Set<number>();
+    for (let a = 0; a < nav.count; a += 97) {
+      const b = (a * 31 + 1201) % nav.count;
+      expect(nav.connected(a, b)).toBe(nav.findPath(a, b, path, Infinity));
+      islands.add([...islands].find((i) => nav.connected(i, a)) ?? a);
+    }
+    expect(islands.size).toBeGreaterThan(1);
+  });
+
   it('gives up on impossible routes within the expansion budget', () => {
     const island = nav.nearest(-900, 700, 400);
     const far = nav.nearest(900, -600, 400);
