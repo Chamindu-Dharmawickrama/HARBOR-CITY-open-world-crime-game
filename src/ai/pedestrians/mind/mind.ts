@@ -76,6 +76,8 @@ export class Mind {
   /** Changes of mind so far: from one reaction to another before the first was over. */
   changes = 0;
   readonly situation = emptySituation();
+  /** Until then nothing makes them think again (simulated s). */
+  private set = -Infinity;
 
   constructor(
     readonly character: Character,
@@ -90,6 +92,7 @@ export class Mind {
 
   /** Thinks it over at (x, z). Returns a decision when there is a new one. */
   think(x: number, z: number, now: number, deps: MindDeps): Decision | null {
+    if (now < this.set) return null;
     const { situation: s, reaction, memory } = this;
     let calm = 1;
     let focus: Impression | null = null;
@@ -118,7 +121,7 @@ export class Mind {
     s.need = 0;
     s.blame = 0;
     s.shelter = 0;
-    s.watchers = s.filming = s.callers = s.helpers = 0;
+    s.watchers = s.filming = s.callers = s.helpers = s.confronting = 0;
     deps.judge(s, focus);
 
     let best: Reaction = 'ignore';
@@ -150,9 +153,17 @@ export class Mind {
     this.focus = null;
   }
 
-  /** Something else decided for them (a car came, somebody hit them). */
+  /** Something else decided for them (a car came). */
   interrupt(): void {
     this.reaction = null;
     this.focus = null;
+  }
+
+  /** Somebody attacks them: until then they do nothing but run. */
+  mustRun(until: number): void {
+    this.reaction = 'flee';
+    this.focus = null;
+    this.set = until;
+    this.until = until;
   }
 }

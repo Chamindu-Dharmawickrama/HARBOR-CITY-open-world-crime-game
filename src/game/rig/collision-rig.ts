@@ -31,7 +31,7 @@ import { Breakaway } from '../../vehicles/damage/breakaway';
 import type { ParkingSpot } from '../../world/gen/parking';
 import { PropManager } from '../../world/props/prop-manager';
 import type { Engine } from '../engine';
-import { setupCombatCore, type CombatCore } from '../scenes/combat-setup';
+import { frightenVictims, setupCombatCore, type CombatCore } from '../scenes/combat-setup';
 import { createPlayerBody, createWaterTest } from '../scenes/player-setup';
 import { setupPopulation, type Population } from '../scenes/population-setup';
 import { setupVehicles, type VehicleWorld } from '../scenes/vehicle-setup';
@@ -162,6 +162,8 @@ export class CollisionRig {
         ? setupPopulation(engine, site.model, this.vehicles, this.props, null)
         : null;
     this.combat = setupCombatCore(engine, this.vehicles, water);
+    const crowd = this.crowd ?? this.population?.crowd;
+    if (crowd) frightenVictims(engine.bus, this.combat.world, crowd);
     if (body) {
       const { player, presentation, entity } = body;
       this.combat.addPlayer(new PlayerTarget(player, presentation, entity, PLAYER_APPEARANCE.body, () => -1));
@@ -296,6 +298,7 @@ export class CollisionRig {
         }),
         npcs,
         vehicles: manager,
+        doors: [],
         nearby: this.vehicles.nearby,
         stimuli: this.vehicles.stimuli,
         light: () => daylightAt(engine.timeOfDay.hours),

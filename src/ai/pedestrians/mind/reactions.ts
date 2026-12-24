@@ -43,6 +43,7 @@ export interface Situation {
   filming: number;
   callers: number;
   helpers: number;
+  confronting: number;
 }
 
 export function emptySituation(): Situation {
@@ -59,6 +60,7 @@ export function emptySituation(): Situation {
     filming: 0,
     callers: 0,
     helpers: 0,
+    confronting: 0,
   };
 }
 
@@ -104,7 +106,7 @@ export function appealOf(r: Reaction, s: Situation, t: Traits, table: ReactionTa
     case 'help':
       return s.need * (0.12 + 0.95 * t.helpful) * calm * room(s.helpers);
     case 'confront':
-      return s.blame * (1.35 * t.bold - 0.25) * calm;
+      return s.blame * (1.35 * t.bold - 0.25) * calm * room(s.confronting);
     case 'stepBack':
       return (
         around(s.danger, 0.33, 0.28) * (0.4 + 0.35 * t.nervous) * (s.backedOff ? 0.5 : 1) * (s.seen ? 1 : 0.3)

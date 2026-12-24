@@ -6,6 +6,7 @@ import type { Observer } from '../senses/senses';
 import { Mind } from './mind/mind';
 import { characterFor } from './mind/character';
 import type { PoiKind } from './sidewalk-nav';
+import type { Shelter } from './shelter';
 import type { StandingCar } from './standing-cars';
 
 export type ArchetypeId = 'commuter' | 'shopper' | 'jogger' | 'dockWorker' | 'nightCrowd';
@@ -63,6 +64,11 @@ export class Pedestrian implements Observer {
   /** Whoever they came with, also when they no longer walk side by side. */
   companion: Pedestrian | null = null;
   readonly threat = { x: 0, z: 0 };
+  /** Where they could hide from it, and when they looked for that. */
+  shelter: Shelter | null = null;
+  shelterSince = -Infinity;
+  /** They run to a corner to hide behind it. */
+  hides = false;
   /** On the phone to the police about a crime at this place, until then (simulated s). */
   readonly reporting = { x: 0, z: 0, until: -Infinity };
   readonly evadeDir = { x: 0, z: 0 };

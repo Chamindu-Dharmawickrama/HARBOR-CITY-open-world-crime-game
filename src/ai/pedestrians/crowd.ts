@@ -12,15 +12,20 @@ import type { StimulusBoard } from '../senses/stimulus';
 import { Walk, type WalkState } from '../traffic/signals';
 import type { MindDeps } from './mind/mind';
 import { FEARFUL, type Reaction, type ReactionTable } from './mind/reactions';
+import { Flight } from './flight';
 import type { ArchetypeId, Pedestrian, PedState } from './pedestrian';
 import { CrowdPopulation, type CrowdOptions, type PopulationDeps } from './population';
 import { Responses } from './responses';
+import { takeRoute } from './route';
+import type { Door, Shelter } from './shelter';
 import { emptyLinkPoint } from './sidewalk-nav';
 import { CAR_LOOK_TICKS, EVADE_ACCEL, Steering, type CrowdPlayer } from './steering';
 
 export interface CrowdDeps extends Omit<PopulationDeps, 'left' | 'counts'> {
   npcs: NpcManager;
   vehicles: VehicleManager;
+  /** Entrances of buildings. */
+  doors: readonly Door[];
   /** What there is to see and hear, and the daylight to see it by (0..1). */
   stimuli: StimulusBoard;
   light: () => number;
@@ -68,6 +73,8 @@ const FLIGHT = [10, 15] as const;
 const CALLS_FROM: ReadonlySet<PedState> = new Set<PedState>(['walk', 'route', 'dwell', 'react']);
 /** A jump out of a car's way goes about this far (m). */
 const JUMP = 2.2;
+/** Whoever has run this far and is out of sight is safe (m). */
+const SAFE = 25;
 /** What carries at least this far makes people start (m). */
 const STARTLING = 60;
 const PATHS_PER_TICK = 3;
@@ -127,6 +134,7 @@ export class Crowd {
   private readonly population: CrowdPopulation;
   private readonly steering: Steering;
   private readonly responses: Responses;
+  private readonly flight: Flight;
   private readonly minds: MindDeps;
   /** Who is thinking right now. */
   private thinking: Pedestrian | null = null;
@@ -157,11 +165,19 @@ export class Crowd {
       transforms: npcs.transformStore,
       pedestrianOf: (npc) => this.pedestrianOf(npc),
     });
-    this.responses = new Responses({ peds: this.peds, nav, nearby, physics, steering: this.steering });
+    this.flight = new Flight(nav, nearby, physics, deps.doors);
+    this.responses = new Responses({
+      peds: this.peds,
+      nav,
+      nearby,
+      physics,
+      steering: this.steering,
+      flight: this.flight,
+    });
     this.minds = {
       table: deps.reactions,
       judge: (situation, focus) => {
-        if (this.thinking) this.responses.judge(this.thinking, situation, focus);
+        if (this.thinking) this.responses.judge(this.thinking, situation, focus, this.now);
       },
     };
     this.senses = new Senses({
@@ -227,8 +243,7 @@ export class Crowd {
         this.startFleeing(p, seconds);
         return;
       }
-      p.state = 'cower';
-      p.timer = seconds;
+      this.hide(p, reaction, seconds);
       return;
     }
     const passing = reaction === 'ignore' || reaction === 'look';
@@ -241,6 +256,20 @@ export class Crowd {
       return;
     }
     p.state = 'react';
+  }
+
+  /** Freezing on the spot, or out of sight: round the corner, behind a car, into a door. */
+  private hide(p: Pedestrian, reaction: Reaction, seconds: number): void {
+    const at = reaction === 'hide' ? p.shelter : null;
+    if (at && at.node >= 0) this.startFleeing(p, seconds, at.node);
+    else if (at && at.kind !== 'here') p.state = 'react';
+    else this.cower(p, seconds);
+  }
+
+  private cower(p: Pedestrian, seconds: number): void {
+    p.state = 'cower';
+    p.timer = seconds;
+    p.hides = false;
   }
 
   /** Back to what they were doing. */
@@ -292,9 +321,20 @@ export class Crowd {
     if (!p?.awake || p.state === 'down') return false;
     p.threat.x = x;
     p.threat.z = z;
-    p.mind.interrupt();
-    this.startFleeing(p, p.rng.range(FLIGHT[0], FLIGHT[1]));
+    const seconds = p.rng.range(FLIGHT[0], FLIGHT[1]);
+    p.mind.mustRun(this.now + seconds);
+    this.startFleeing(p, seconds);
     return true;
+  }
+
+  /** Where somebody could hide from (x, z). */
+  shelterFor(p: Pedestrian, x: number, z: number): Shelter | null {
+    return this.flight.shelterFrom(p, x, z, this.now);
+  }
+
+  /** No wall between a place and somebody. */
+  sees(from: { x: number; y: number; z: number }, { pos }: Pedestrian): boolean {
+    return this.free(from.x, from.y, from.z, pos.x, pos.y + 1.4, pos.z);
   }
 
   /** The pedestrian record of an NPC (if it belongs to the crowd). */
@@ -361,14 +401,17 @@ export class Crowd {
         this.steering.place(p, 0, dt);
         return;
       case 'cower':
-        // A startled stop on the spot, turned toward the danger. When it is over they run, or go on.
+        // A startled stop on the spot, or out of sight, turned toward the danger. After it they run, or go on.
         if (p.timer <= 0) this.comeRound(p);
         else this.steering.coast(p, dt, p.threat.x - p.pos.x, p.threat.z - p.pos.z);
         return;
       case 'react':
         if (this.responses.perform(p, this.now, dt)) return;
-        p.mind.finish();
-        this.goOn(p);
+        if (p.mind.afraid) this.comeRound(p);
+        else {
+          p.mind.finish();
+          this.goOn(p);
+        }
         this.steering.brake(p, dt, 0, 0);
         return;
       case 'wait':
@@ -481,88 +524,29 @@ export class Crowd {
     else this.goOn(p);
   }
 
-  private startFleeing(p: Pedestrian, seconds: number): void {
-    const nav = this.deps.nav;
+  /** Off along the sidewalks, away from their threat (or to a corner to hide behind). */
+  private startFleeing(p: Pedestrian, seconds: number, corner = -1): void {
     p.state = 'flee';
     p.timer = seconds;
-    // Partway along a link: start from whichever end is away from the danger (turning round if so).
-    let start: number;
-    if (p.path.length >= 2 && p.index < p.path.length - 1) {
-      const a = p.path[p.index];
-      const b = p.path[p.index + 1];
-      const da = (nav.x[a] - p.threat.x) ** 2 + (nav.z[a] - p.threat.z) ** 2;
-      const db = (nav.x[b] - p.threat.x) ** 2 + (nav.z[b] - p.threat.z) ** 2;
-      start = da > db ? a : b;
-    } else start = nav.nearest(p.pos.x, p.pos.z, 30);
-    if (start < 0) {
-      p.crossing = -1;
-      return;
-    }
-    // Run to the reachable spot farthest from the threat among a handful of candidates.
-    nav.nodesNear(nav.x[start], nav.z[start], 90, this.nodes);
-    let best = -1;
-    let bestD = -1;
-    for (let k = 0; k < 14 && this.nodes.length > 0; k++) {
-      const c = this.nodes[p.rng.int(0, this.nodes.length)];
-      const d = (nav.x[c] - p.threat.x) ** 2 + (nav.z[c] - p.threat.z) ** 2;
-      if (d > bestD) {
-        bestD = d;
-        best = c;
-      }
-    }
-    if (best < 0 || !this.newRoute(p, start, best, 3000)) {
-      // Nowhere to go along the sidewalks: dodge straight away from the threat.
-      const dx = p.pos.x - p.threat.x;
-      const dz = p.pos.z - p.threat.z;
-      const len = Math.hypot(dx, dz) || 1;
-      p.evadeDir.x = dx / len;
-      p.evadeDir.z = dz / len;
-      p.path.length = 0;
-      p.state = 'evade';
-      p.fleesOn = true;
-      p.timer = 1.2;
-    }
+    p.hides = corner >= 0;
+    if (this.flight.run(p, corner)) return;
+    // Nowhere to go along the sidewalks: dodge straight away from the threat.
+    const dx = p.pos.x - p.threat.x;
+    const dz = p.pos.z - p.threat.z;
+    const len = Math.hypot(dx, dz) || 1;
+    p.evadeDir.x = dx / len;
+    p.evadeDir.z = dz / len;
+    p.path.length = 0;
+    p.hides = false;
+    p.state = 'evade';
+    p.fleesOn = true;
+    p.timer = 1.2;
   }
 
-  /**
-   * Replaces the route with one from `start` to `goal`. Someone partway along a link that ends at
-   * `start` stays where they are on it — heading on to `start`, or turning round when the route goes
-   * back the other way — instead of jumping to the node.
-   */
+  /** Replaces the route with one from `start` to `goal`. */
   private newRoute(p: Pedestrian, start: number, goal: number, maxExpand: number): boolean {
-    const nav = this.deps.nav;
-    const onLink = p.path.length >= 2 && p.index < p.path.length - 1 && p.along > 0;
-    const a = onLink ? p.path[p.index] : -1;
-    const b = onLink ? p.path[p.index + 1] : -1;
-    const len = onLink ? nav.linkLength(a, b) : 0;
-    const along = p.along;
-    const crossing = p.crossing;
-    p.index = 0;
-    p.along = 0;
-    p.crossing = -1;
-    p.entered = false;
-    p.routeId++;
-    if (!nav.findPath(start, goal, p.path, maxExpand) || p.path.length < 2) {
-      p.path.length = 0;
-      return false;
-    }
-    if (onLink && (start === a || start === b)) {
-      const other = start === a ? b : a;
-      if (p.path[1] !== other) p.path.unshift(other);
-      p.along = p.path[0] === a ? along : len - along;
-      p.crossing = crossing;
-      p.entered = true;
-      // Going back the way they came: stop and turn round (not walk backwards), on the same side of the sidewalk.
-      if (p.path[0] !== a) {
-        p.curSpeed = 0;
-        p.side = -p.side;
-        p.sideTarget = -p.sideTarget;
-        p.line = -p.line;
-        p.offX = -p.offX;
-        p.offZ = -p.offZ;
-      }
-    }
-    return true;
+    const { nav } = this.deps;
+    return takeRoute(nav, p, (out) => nav.findPath(start, goal, out, maxExpand) && out.length >= 2);
   }
 
   private currentNode(p: Pedestrian): number {
@@ -714,7 +698,11 @@ export class Crowd {
     p.index = 0;
     p.along = 0;
     if (p.state === 'flee' && p.timer > 0) {
-      this.startFleeing(p, p.timer);
+      const away = Math.hypot(p.pos.x - p.threat.x, p.pos.z - p.threat.z);
+      // Out of sight they stop and get their breath back, before they go on.
+      if (p.hides || (away > SAFE && this.flight.safe(p)))
+        this.cower(p, p.hides ? Math.max(p.timer, 4) : p.rng.range(2, 5));
+      else this.startFleeing(p, p.timer);
       return;
     }
     p.state = 'dwell';

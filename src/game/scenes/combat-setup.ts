@@ -13,6 +13,7 @@ import type { WeaponDef } from '../../combat/weapons/weapon-def';
 import { PLAYER_APPEARANCE } from '../../characters/rig/appearance';
 import { BONE_INDEX } from '../../characters/rig/skeleton-def';
 import { weaponById, WEAPONS } from '../../content/weapons';
+import type { EventBus, GameEvents } from '../../core/events';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import { CombatHud, type CombatHudState } from '../../ui/hud/combat-hud';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
@@ -70,6 +71,17 @@ function weapon(id: string): WeaponDef {
   const def = weaponById(id);
   if (!def) throw new CommandError(`Unknown weapon "${id}". Options: ${WEAPONS.map((w) => w.id).join(', ')}`);
   return def;
+}
+
+/** Whoever of the crowd is attacked runs away from the attacker (or from the blow, if nobody knows where it came from). */
+export function frightenVictims(bus: EventBus<GameEvents>, world: CombatWorld, crowd: Crowd): void {
+  bus.on('combat:hit', ({ target, attacker, killed, x, z }) => {
+    if (killed) return;
+    const npc = (world.targets.get(target) as Partial<NpcTarget> | undefined)?.npc;
+    if (!npc) return;
+    const from = world.targets.get(attacker)?.feet;
+    crowd.scare(npc, from?.x ?? x, from?.z ?? z);
+  });
 }
 
 /** The part of combat that needs no page: who can be hurt, shots, blasts, fire, cars hitting people. */
@@ -318,7 +330,7 @@ export function setupCombat(
     blast.effects = false;
     world.explosions.detonate(blast);
   });
-  bus.on('combat:hit', ({ target, x, z, killed }) => {
+  bus.on('combat:hit', ({ target, killed }) => {
     const t = world.targets.get(target);
     if (!t || t === playerTarget) return;
     const npc = (t as NpcTarget).npc;
@@ -326,10 +338,9 @@ export function setupCombat(
       // Killed at the wheel: the car leaves traffic and rolls to a stop.
       const v = vw.manager.vehicles.find((c) => c.occupant === npc);
       if (v) traffic?.driverKilled(v);
-      return;
     }
-    if (!killed) crowd?.scare(npc, x, z);
   });
+  if (crowd) frightenVictims(bus, world, crowd);
 
   // ---- debug commands -----------------------------------------------------------------------------
   const spawnDummy = (distance: number, sideways: number): NpcTarget => {

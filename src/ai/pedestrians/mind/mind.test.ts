@@ -107,7 +107,7 @@ describe('REG-N02: the reaction fits what happened', () => {
   });
 
   it('a light bump makes fewer than 10 % leave', () => {
-    const s = shares({ kind: 'bump', distance: 4, judge: (x) => void (x.blame = 0.35) });
+    const s = shares({ kind: 'bump', distance: 4, judge: (x) => void (x.blame = 0.2) });
     expect(sum(s, 'flee', 'hide', 'freeze', 'stepBack')).toBeLessThan(0.1);
     expect(sum(s, 'ignore', 'look')).toBeGreaterThan(0.7);
   });

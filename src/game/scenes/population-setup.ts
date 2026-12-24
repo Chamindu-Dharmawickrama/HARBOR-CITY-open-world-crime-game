@@ -4,6 +4,7 @@ import { Crowd } from '../../ai/pedestrians/crowd';
 import type { ArchetypeId } from '../../ai/pedestrians/pedestrian';
 import type { CrowdPlayer } from '../../ai/pedestrians/steering';
 import { WalkingLine } from '../../ai/pedestrians/walking-line';
+import { shopDoors } from '../../ai/pedestrians/shelter';
 import { SidewalkNav } from '../../ai/pedestrians/sidewalk-nav';
 import { LaneNetwork } from '../../ai/traffic/lane-network';
 import { SignalLights } from '../../ai/traffic/signal-lights';
@@ -153,6 +154,7 @@ export function setupPopulation(
       walkingLine,
       npcs: vw.npcs,
       vehicles: vw.manager,
+      doors: shopDoors(layout),
       nearby: vw.nearby,
       stimuli: vw.stimuli,
       light: () => daylightAt(timeOfDay.hours),

@@ -3,7 +3,9 @@ import type { NpcCharacter } from '../../characters/npc/npc-character';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import type { Nearby } from '../nearby';
+import type { Flight } from './flight';
 import type { Impression } from '../senses/memory';
+import type { StimulusKind } from '../senses/stimulus';
 import type { Situation } from './mind/reactions';
 import type { Pedestrian } from './pedestrian';
 import type { SidewalkNav } from './sidewalk-nav';
@@ -20,13 +22,20 @@ const RESPOND = {
   /** So near they go (m). */
   helpAt: 0.9,
   confrontAt: 1.9,
+  there: 0.25,
   /** Paces (m/s): hurrying over, going up to somebody, backing off. */
   hurry: 2.6,
   approach: 1.5,
+  run: 5,
   back: 1.1,
+  /** From this danger on they look for cover. */
+  afraid: 0.3,
   /** Things this dangerous are not watched from inside their reach. */
   danger: 0.2,
 } as const;
+
+/** How much somebody deserves to be told off for it. */
+const BLAME: Partial<Record<StimulusKind, number>> = { struck: 0.75, fight: 0.75, crash: 0.35, bump: 0.2 };
 
 export interface ResponsesDeps {
   peds: readonly Pedestrian[];
@@ -34,6 +43,7 @@ export interface ResponsesDeps {
   nearby: Nearby;
   physics: PhysicsWorld;
   steering: Steering;
+  flight: Flight;
 }
 
 /** Carries out what somebody has decided to do about a thing they noticed, and tells them what is possible. */
@@ -44,7 +54,7 @@ export class Responses {
   constructor(private readonly deps: ResponsesDeps) {}
 
   /** What can be done about `focus` by `p`: somebody to help or to blame, cover, others who are at it already. */
-  judge(p: Pedestrian, s: Situation, focus: Impression): void {
+  judge(p: Pedestrian, s: Situation, focus: Impression, now: number): void {
     const d = Math.hypot(focus.x - p.pos.x, focus.z - p.pos.z);
     const { kind } = focus;
     if (focus.seen && d < RESPOND.helpFrom && (kind === 'body' || kind === 'struck' || kind === 'crash')) {
@@ -55,10 +65,9 @@ export class Responses {
       const need = own ? 2.5 : lying ? near : kind === 'crash' && focus.strength >= 1 ? 0.35 * near : 0;
       if (need > 0 && this.freeWay(p, focus.x, focus.z)) s.need = need;
     }
-    if (focus.seen && d < RESPOND.blameFrom && this.freeWay(p, focus.x, focus.z))
-      s.blame = kind === 'struck' || kind === 'fight' ? 0.75 : kind === 'crash' || kind === 'bump' ? 0.35 : 0;
-    // Out of sight of it they are in cover where they are.
-    if (!focus.seen) s.shelter = 0.9;
+    if (focus.seen && d < RESPOND.blameFrom && this.freeWay(p, focus.x, focus.z)) s.blame = BLAME[kind] ?? 0;
+    if (s.danger > RESPOND.afraid)
+      s.shelter = this.deps.flight.shelterFrom(p, focus.x, focus.z, now)?.quality ?? 0;
     for (const o of this.deps.peds) {
       if (o === p || o.mind.focus?.id !== focus.id) continue;
       const { reaction } = o.mind;
@@ -66,6 +75,7 @@ export class Responses {
       else if (reaction === 'film') s.filming++;
       else if (reaction === 'call') s.callers++;
       else if (reaction === 'help') s.helpers++;
+      else if (reaction === 'confront') s.confronting++;
     }
   }
 
@@ -99,10 +109,18 @@ export class Responses {
           this.retreat(p, focus, dt);
         else steering.coast(p, dt, dx, dz);
         return true;
+      case 'hide': {
+        // Behind a car or into a door, and down.
+        const to = p.shelter;
+        if (!to) return false;
+        const way = Math.hypot(to.x - p.pos.x, to.z - p.pos.z);
+        if (way > RESPOND.there) steering.approach(p, to.x, to.z, RESPOND.run, dt);
+        else steering.stand(p, dt, dx, dz);
+        return true;
+      }
       case 'ignore':
       case 'look':
       case 'freeze':
-      case 'hide':
       case 'flee':
       case null:
         return false;

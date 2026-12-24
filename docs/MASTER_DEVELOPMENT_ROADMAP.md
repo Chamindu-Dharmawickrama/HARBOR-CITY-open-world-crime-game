@@ -465,6 +465,20 @@ order; this is what the code adds to it.
 - *Left for P4-07:* on slopes some sidewalks have a step of up to 0.9 m beside or in them (W-09). People walk over it. The
   test does not count such steps as walls.
 
+**P2-04 · Fleeing and shelter** · **done**
+
+- *Who from:* `combat:hit` names the attacker, so victims run from where the attacker stands. If nobody knows who it was, they
+  run from the blow. Whoever is attacked runs for 10 to 15 s and does not stop to watch.
+- *Which way:* `Escape` searches the sidewalks within 90 m once. A stretch that leads closer to the danger than somebody is
+  now counts as up to 60 m longer, so the first steps matter as much as the goal.
+- *Shelter:* behind the next corner (a line of sight per corner, at most five), behind a parked car, or in the entrance of a
+  shop (its place is known from the sign). Whoever is out of sight already stays there. After 25 m out of sight people get
+  their breath back before they go on.
+- *Result (REG-N04):* in three districts 105 of 106 people take their first steps away from the attacker (before: 51 %). Ten
+  seconds after a shot at least 90 % of those who ran are farther away or out of sight.
+- *Cost:* 0.27 ms per step for 47 people, in a calm street and during 16 s of shooting (Node). The highest single step while
+  shooting was 2 ms.
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.

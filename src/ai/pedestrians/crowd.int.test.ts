@@ -59,6 +59,7 @@ function setup(seed: number) {
       walkingLine: new WalkingLine(model.layout.props, nav, { widthAt: () => 3 }),
       npcs,
       vehicles,
+      doors: [],
       nearby: new Nearby(npcs, vehicles),
       stimuli,
       light: () => 1,
