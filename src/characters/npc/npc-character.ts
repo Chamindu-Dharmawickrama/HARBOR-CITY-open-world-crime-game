@@ -186,6 +186,8 @@ export class NpcCharacter {
   vehicleId = -1;
   /** Kept in the world regardless of distance (combat AI owns it). */
   pinned = false;
+  /** Stays on its feet however badly hurt, until it dies: a target to practise on. */
+  sturdy = false;
   /** Motor driver in the 'combat' state. */
   controller: NpcController | null = null;
   readonly aim: NpcAim = { aiming: false, style: 'unarmed', carry: 'none', pitch: 0, handsUp: false };
@@ -372,8 +374,8 @@ export class NpcCharacter {
       this.awayFrom.x = dx;
       this.awayFrom.z = dz;
     }
-    const fights = owner === 'fight' || owner === 'police';
-    if (fights || !this.alive || this.healthFloor > 0) return false;
+    const stands = owner === 'fight' || owner === 'police' || this.sturdy;
+    if (stands || !this.alive || this.healthFloor > 0) return false;
     if (dealt > 0 && (share >= INJURY.severe || this.health < INJURY.weak * maxHealth)) injury.severe = true;
     return injury.severe;
   }

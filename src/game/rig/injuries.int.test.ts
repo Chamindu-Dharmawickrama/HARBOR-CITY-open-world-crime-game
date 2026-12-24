@@ -118,6 +118,28 @@ describe('REG-C05: people get hurt', () => {
     expect(gaitOf(rig, hurt).speed).toBeLessThan(3.5);
   });
 
+  it('a target to practise on takes the same shot standing, until it dies', () => {
+    /** Two shots in the head: standing after the first, standing after the second? */
+    const shoot = (sturdy: boolean): boolean[] => {
+      const rig = new CollisionRig(rapier);
+      const npc = rig.person({ x: 0, z: 0 });
+      npc.handTo('nobody');
+      npc.sturdy = sturdy;
+      const hit = emptyHit();
+      Object.assign(hit, { weapon: 'pistol', damage: 60, zone: 'head', hitbox: 0, dz: 1, push: 1.5 });
+      const standing = [0, 1].map(() => {
+        rig.combat.targetOf(npc)?.applyHit(hit, { dealt: 0, killed: false, knockedDown: false });
+        rig.run(1);
+        return npc.alive && !npc.knockedDown;
+      });
+      given(npc.health < 100, 'the bullets hit');
+      rig.dispose();
+      return standing;
+    };
+    expect(shoot(true)).toEqual([true, false]);
+    expect(shoot(false)).toEqual([false, false]);
+  });
+
   it('with help they are back on their feet sooner', () => {
     expect(runOver(3).downFor()).toBeLessThan(runOver(0).downFor() * 0.8);
   });

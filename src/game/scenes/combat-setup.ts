@@ -355,6 +355,7 @@ export function setupCombat(
     const z = p.z + fz * distance - Math.sin(yaw) * sideways;
     const npc = vw.npcs.spawn(randomAppearance(engine.rngs.get('dummies')), x, p.y + 0.1, z);
     npc.pinned = true;
+    npc.sturdy = true;
     npc.motor.yaw = yaw + Math.PI;
     const t = core.targetOf(npc);
     if (!t) throw new CommandError('dummy has no combat target');
