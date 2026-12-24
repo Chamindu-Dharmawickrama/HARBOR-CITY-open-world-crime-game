@@ -96,6 +96,8 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Generated from a seed: islands, road network (warped grids, ring road, bridges, tunnel), blocks, lots, buildings,
   shop signs, street furniture and parking spots.
 - Deterministic: the same seed produces a byte-identical city in Node and in Chrome, and a test checks this.
+- Roads meet their junctions without a step that stops a car, on hillsides too. A test follows both wheel tracks of every lane
+  and turn, 411 km, over the real ground.
 - Generated in Web Workers and streamed in 128 m chunks, with near/mid/far detail rings and occlusion culling. A
   whole frame on the Medium preset takes about 160–290 draw calls: the city, traffic, people, shadows and
   post-processing all included.
@@ -164,8 +166,11 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   wheels (it does so by itself after 8 seconds), or climb out and push it over from outside with **F**. People always get out onto
   clear ground beside the wreck. Where there is no room to stand it up, or it is jammed and going nowhere, it goes back to
   the nearest clear road.
-- Damage: dents, cracked and shattered glass, wheels torn off, engine fire, and explosions that can set off nearby
-  cars.
+- Crash damage goes by how suddenly the car was stopped or thrown. At 8 km/h into a wall nothing breaks, at 20 the
+  windows crack, at 50 they are gone, and faster crashes ruin the engine. Dents sit where the car was hit, wheels tear off
+  in hard corner hits, engines catch fire, and explosions can set off nearby cars.
+- Street furniture gives way: bins, benches, hydrants, lamps and traffic lights break off and fly, and a car at city speed
+  loses 4 to 11 % of its speed on one. A slow car is stopped by a lamp.
 - Camera views: chase near, chase far, hood and driver's seat.
 
 ### Traffic and pedestrians
@@ -173,8 +178,9 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   changes, and stop-or-go decisions on amber.
 - Drivers react to the world. They pull over for sirens, flee gunfire, put the hazards on or abandon the car after a
   knock, and you can carjack them.
-- Pedestrians follow daily routines on the sidewalk network. They cross on the walk signal, dodge cars, panic and
-  flee, and ragdoll when hit.
+- Pedestrians follow daily routines on the sidewalk network. They cross on the walk signal, walk round parked cars, dodge
+  moving ones, panic and flee. A car that rolls into someone pushes them aside, a faster one makes them stumble, and a fast
+  one throws them. This works the same for passers-by, officers, fighters and you.
 - Density follows the time of day and the district, capped by the quality preset.
 - The test suite runs a 10-minute headless simulation of 160 cars: no red-light runs and no junction conflicts.
 
@@ -188,7 +194,7 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   people down, push and damage cars, and set off chain reactions.
 - Effects: muzzle flashes, tracers, bullet holes, ejected casings, sparks and dust by surface, blood, glass, splashes.
 - Ragdolls for everyone, the player included: shots push the body part that was hit, a car that hits you knocks you
-  down, and people get back up after a knockdown.
+  down, and people get back up after a knockdown, on real ground with room to stand, not under the road or inside a car.
 - Enemy AI: fighters notice you by distance, light, stance and movement, hear gunshots and footsteps, remember where
   you were and tell their squad. They take cover, peek and shoot, flank a hiding player, throw grenades at you behind
   cover, rush when they have the upper hand, fall back when morale breaks, and some surrender. A test arena
@@ -527,6 +533,7 @@ edge, **F** takes the stairs or the lift.
 | Missions | `mission list`, `mission start <id>`, `mission skip` (complete the current objective), `mission pass\|fail\|retry\|quit`, `mission unlock [id\|all]`, `mission tp [place]`, `mission places` |
 | Mission ids | `fresh-off-the-ferry` `tailgate` `precious-cargo` `night-shift` `wheelman` `riptide` `clean-shot` `high-rise` `double-cross` `harbor-lights` |
 | Side activities | `job taxi\|courier\|vigilante` (in a fitting vehicle), `job race <id>`, `job mayhem <id>`, `job stop\|status`, `activity tp <race\|mayhem id\|crane>`, `stash list\|tp <n>\|find <n>` |
+| Shadows and faults | `farshadows on\|off` (distant shadows every second frame, or off: every frame), `fault once\|always\|event\|fatal` (lets a system fail, to test the recovery) |
 | Time and weather | `time HH:MM [game min/s]` (0 stops the clock), `weather clear\|overcast\|rain\|storm\|fog [seconds]` (0 = at once, wet roads included), `weather auto` (resume the cycle), `weather strike` (lightning) |
 | Audio | `audio` (status), `audio start\|mute\|unmute\|reset`, `audio volume <channel> <0..1>`, `audio test <sound>`, `audio burst [n]` (many gunshots at once: voice limiter test), `radio <neon\|driftwood\|deepharbor\|next\|prev\|off\|on\|auto>`, `passby [m/s]` (a police car drives past with its siren on) |
 | Places and money | `place list`, `place tp <shop or safehouse id>`, `place bay <safehouse>`, `place open <id>`, `pickup <health\|armor\|cash\|weapon:<id>> [amount] [metres ahead]`, `garage [safehouse] [vehicle ids…]`, `outfit <id>`, `waypoint [x z\|clear]` |
@@ -609,7 +616,7 @@ criteria for each milestone and the Definition of Done the finished game was che
 | `npm run test` | Vitest unit tests and physics integration tests (Rapier in Node) |
 | `npm run test:e2e` | Production build, then Playwright smoke tests (screenshots in `test-results/screenshots/`) |
 | `npm run ci` | All of the above: the gate every milestone had to pass |
-| `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|street\|traffic\|combat\|police\|playground --vsync --time=HH:MM --weather=<kind>`; benchmarks run in clear weather unless `--weather` is given). It reports frame times, main-thread time per system, draw calls, triangles, heap growth, the tab's memory, the most awake physics bodies, hitches with their costliest systems, and any shader compiled while recording. `--profile[=seconds]` also samples the main thread with the DevTools profiler (unminified build; `.cpuprofile` saved); `--dist=<dir>` benchmarks an already built copy (for comparing two builds back to back) |
+| `npm run bench` | Headed GPU benchmark → `bench-results/*.json` (`-- --presets=low,medium,high --scenario=flythrough\|street\|traffic\|combat\|police\|crash\|panic\|playground --vsync --time=HH:MM --weather=<kind>`; benchmarks run in clear weather unless `--weather` is given). It reports frame times, main-thread time per system, draw calls, triangles, heap growth, the tab's memory, the most awake physics bodies, hitches with their costliest systems, and any shader compiled while recording. `--profile[=seconds]` also samples the main thread with the DevTools profiler (unminified build; `.cpuprofile` saved); `--dist=<dir>` benchmarks an already built copy (for comparing two builds back to back) |
 
 The end-to-end tests play the game through a virtual input device, the same input path a player uses, with no
 shortcuts. GitHub Actions runs the same gate on every push to `main` and on every pull request: typecheck, lint and unit
@@ -667,8 +674,22 @@ of about 11k triangles; beyond that they use a model of about 2k triangles, whic
 the rooms behind the windows, the road cracks, the patches and the manholes are left out. Under this background load the
 street walk now averages 17.2 ms per frame on Medium, just over the 16.6 ms budget (16.0–16.2 ms before).
 
+**Stabilise update (roadmap Phase 1):** new collisions, damage and falls, and a leaner frame. Measured against the build
+before it on the Radeon 780M at Medium, the two builds taking turns while other programs kept the laptop busy:
+
+- Street walk, three rounds: 11.4 ms CPU per frame on average against 14.2 ms, and about 160 draw calls against 190. With vsync,
+  three rounds: 58.6–63.3 fps against 46.9–58.7, and 3 frames above 50 ms in all against 11.
+- Police chase at night 21.6 ms against 25.1, shots in a full street 15.4 against 17.8, flythrough 9.8 against 11.8. Rush-hour
+  traffic (12.3 against 12.6) and a pile-up of ten cars every ten seconds (18.3 against 19.1) are about the same.
+- In the second after a cut to another street the pile-up has more long frames than before (with vsync 4 and 5 above 50 ms in
+  70 s against 0 and 2), because streets now fill with people at once instead of staying empty.
+
+The gain comes from skeletons that are computed only when somebody moves, distant shadows and hidden buildings worked out
+every second frame, and work inside the physics and drawing libraries that the game never needed. Car models and the paint of near
+cars are now ready before play begins; until then each could hold up a frame the first time it was needed.
+
 **Loading and memory:** the city loads in about 5 s on the test laptop, 1.4 s of it compiling shaders. Every shader and
-HUD style is compiled during loading, and no benchmark compiled a shader while recording. The tab uses 550–640 MB;
+HUD style is compiled during loading and kept, and no benchmark compiles a shader while recording. The tab uses 550–640 MB;
 the browser's GPU process adds about 700–940 MB on the Radeon (shared system memory) and about 330 MB on the RTX 3050.
 
 **The optimisation pass (M12):** every change was chosen from a CPU profile of the street walk and kept only when the
@@ -752,9 +773,11 @@ results summarised above.
 
 ## Project status
 
-_Last updated: 15 December 2026._ **Complete.** The game was built in 13 milestones, each closed by the full quality
+_Last updated: 24 December 2026._ **Complete, and being raised to a higher standard.** The game was built in 13 milestones, each closed by the full quality
 gate (typecheck, lint, unit and integration tests, and end-to-end tests on a production build). The checklist the
 finished game was verified against is the Definition of Done in [PLAN.md §9](PLAN.md#9-definition-of-done-verified-at-m12).
+What comes next is in the [master development roadmap](docs/MASTER_DEVELOPMENT_ROADMAP.md): seven phases, based on an
+[audit of the code](docs/PROJECT_ARCHITECTURE_AUDIT.md) and a [list of known faults](docs/BUGS_AND_TECHNICAL_DEBT.md).
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -776,11 +799,12 @@ finished game was verified against is the Definition of Done in [PLAN.md §9](PL
 | + | Cars and city look (after M12) | ✅ Done | Cars modelled in detail (lofted bodies, wrap-around lamps, full cabins, steering front wheels, clear-coat paint) with a light distant model; facades with recessed windows and rooms behind them, brick, panels, siding and weathering; worn roads with cracks, patches and manholes; new trees and street furniture; bounce light and a colour grade |
 | + | Mission 1 rebuilt (after M12) | ✅ Done | Fresh Off the Ferry as a full opening: cutscenes with staged people and camera shots, a fist fight, a bridge chase, a voice in the trunk and a choice with two endings; 110 new spoken lines; the map route plans like a driver, cars climb kerbs, and beaten fighters get up again |
 | + | Overturned and stuck vehicles (after M12) | ✅ Done | Any vehicle in any position can be put back on its wheels, from inside or outside; safe exits for everyone; passengers get out and back in; missions wait for them; stuck cars go back to the road |
+| + | Roadmap Phase 1: Stabilise | 🔎 Built, waiting for the owner's hand test | One account of every contact for damage, sound and police; cars no longer stopped by a bin or pushed by people; the same rules for everybody a car hits; crash damage by change of speed; getting up on real ground; smooth motion on any screen; a fault in one system no longer ends the game; solid roofs; roads that meet their junctions without a step; tunnel walls and bridge sides that can be seen; about a fifth less main-thread time at street level |
 
-**Tests:** 1023 unit and physics integration tests and 76 Playwright end-to-end tests. Every story mission and every
-side activity is played through headless on each test run, including a retry from every checkpoint. A scripted
-playthrough in the real engine passed nine of the ten missions with no console errors; the tenth, Wheelman, needs a
-real drive with the crew aboard, which the script's skips cannot give, and its headless play-through passes.
+**Tests:** 1221 unit and physics integration tests and 82 Playwright end-to-end tests. Every story mission and every
+side activity is played through headless on each test run, including a retry from every checkpoint. A script also
+plays the story in the real build with a virtual gamepad: nine of the ten missions pass without skipping an objective and without console
+errors. In the tenth, Double Cross, it cannot shake off the police; with the police switched off it passes too.
 
 **Still to do:** the owner's own hand playtest of the whole game, and the benchmarks again on an idle machine (see
 [Performance](#performance)).
