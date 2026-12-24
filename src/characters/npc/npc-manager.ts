@@ -4,11 +4,21 @@ import { Transform, type TransformStore } from '../../ecs/transform';
 import type { World } from '../../ecs/world';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
+import { createFadingCharacterMaterial } from '../../rendering/materials/character-material';
+import type { Onlooker } from '../../world/onlooker';
 import type { ClipLibrary } from '../anim/clip';
 import type { MotorEnvironment } from '../controller/character-motor';
 import type { CharacterAppearance } from '../rig/appearance';
-import { buildNearDetail, disposeCharacter } from '../rig/character-mesh';
+import { buildCharacter, buildNearDetail, disposeCharacter } from '../rig/character-mesh';
+import { Arrivals } from './arrivals';
 import { DYING_PUSH, NpcCharacter } from './npc-character';
+
+/**
+ * Why somebody is taken out of the world: too far away, more people than the hour asks for, dead for long, gone with
+ * the vehicle they sat in, off duty, replaced by the crew that gets out, no longer needed by the story, or cleared
+ * all at once (a respawn, a reset, a console command).
+ */
+export type RemovalReason = 'far' | 'surplus' | 'dead' | 'vehicle' | 'offDuty' | 'crew' | 'story' | 'cleared';
 
 /** Pelvis this far below where it stood (m) with nothing under it: fell through unstreamed ground. */
 const RESCUE_DROP = 2.5;
@@ -53,6 +63,11 @@ export class NpcManager {
   detailDistance = 24;
   /** Someone NPCs glance at when close (the player), or null. */
   attention: { x: number; z: number } | null = null;
+  /** What the player sees (nobody looks without one: tests). */
+  onlooker: Onlooker | null = null;
+  /** How many were removed for which reason, and how many of them before the eyes of the player (probe). */
+  readonly removals: Partial<Record<RemovalReason, { total: number; seen: number }>> = {};
+  private readonly arrivals: Arrivals;
   private readonly transforms: TransformStore;
   private readonly ragdolls: NpcCharacter[] = [];
   private readonly probe = { x: 0, y: 0, z: 0 };
@@ -67,6 +82,7 @@ export class NpcManager {
     readonly material: THREE.Material,
   ) {
     this.transforms = world.soa(Transform);
+    this.arrivals = new Arrivals(() => createFadingCharacterMaterial(material));
   }
 
   get transformStore(): TransformStore {
@@ -100,9 +116,35 @@ export class NpcManager {
     return npc;
   }
 
-  remove(npc: NpcCharacter): void {
+  /** A shader warm-up for somebody who is just appearing: shows one of them, returns the clean-up. */
+  warmUp(look: CharacterAppearance, at: THREE.Vector3): () => void {
+    const rig = buildCharacter(look, createFadingCharacterMaterial(this.material), { lazyNear: true });
+    rig.far.position.set(at.x, at.y, at.z - 8);
+    this.scene.add(rig.far);
+    return () => {
+      rig.far.removeFromParent();
+      disposeCharacter(rig);
+    };
+  }
+
+  /** Lets somebody become visible little by little: they came into being far away in plain view. */
+  fadeIn(npc: NpcCharacter): void {
+    this.arrivals.add(npc);
+  }
+
+  /** The player would see it if they were gone now. */
+  inSight(npc: NpcCharacter): boolean {
+    const { x, y, z } = npc.feet;
+    return this.onlooker?.sees(x, y, z, npc.knockedDown ? 0.5 : 1.75, npc.knockedDown ? 0.9 : 0.3) ?? false;
+  }
+
+  remove(npc: NpcCharacter, why: RemovalReason): void {
     const i = this.npcs.indexOf(npc);
     if (i < 0) return;
+    const count = (this.removals[why] ??= { total: 0, seen: 0 });
+    count.total++;
+    if (this.inSight(npc)) count.seen++;
+    this.arrivals.forget(npc);
     this.npcs.splice(i, 1);
     const r = this.ragdolls.indexOf(npc);
     if (r >= 0) this.ragdolls.splice(r, 1);
@@ -185,13 +227,13 @@ export class NpcManager {
     return !this.physics.castRay(p.x, p.y + 0.5, p.z, 0, -1, 0, 60, rescueHit, WORLD_ONLY);
   }
 
-  /** Removes NPCs farther than `radius` from (x, z) that nobody else manages. */
+  /** Removes NPCs farther than `radius` from (x, z) that nobody else manages (the ground ends there). */
   cull(x: number, z: number, radius: number): void {
     for (let i = this.npcs.length - 1; i >= 0; i--) {
       const npc = this.npcs[i];
       if (npc.state === 'seated' || npc.driven || npc.pinned) continue;
       const p = npc.motor.position;
-      if ((p.x - x) ** 2 + (p.z - z) ** 2 > radius * radius) this.remove(npc);
+      if ((p.x - x) ** 2 + (p.z - z) ** 2 > radius * radius) this.remove(npc, 'far');
     }
   }
 
@@ -237,6 +279,7 @@ export class NpcManager {
       phase: 'animation',
       renderUpdate: (ctx): void => {
         for (const npc of this.npcs) npc.render(ctx);
+        this.arrivals.update(ctx.frameSeconds);
         const viewer = this.shadowViewer;
         if (!viewer) return;
         const r2 = this.shadowCastDistance * this.shadowCastDistance;

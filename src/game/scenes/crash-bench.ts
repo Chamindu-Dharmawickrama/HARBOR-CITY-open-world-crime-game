@@ -137,7 +137,7 @@ export function createCrashBench(engine: Engine, vw: VehicleWorld, net: LaneNetw
     const v = cars.pop();
     if (v) vw.manager.remove(v);
     const npc = people.pop();
-    if (npc) vw.npcs.remove(npc);
+    if (npc) vw.npcs.remove(npc, 'cleared');
     return v !== undefined || npc !== undefined;
   }
 

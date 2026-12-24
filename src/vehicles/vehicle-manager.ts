@@ -371,7 +371,7 @@ export class VehicleManager {
           v.view.setTransform(pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw);
           if (shadowViewer) {
             const d2 = (pose.x - shadowViewer.position.x) ** 2 + (pose.z - shadowViewer.position.z) ** 2;
-            v.view.shadowCaster.castShadow = d2 < shadowR2;
+            v.view.shadowCaster.castShadow = d2 < shadowR2 && !v.view.fading;
             v.view.setDetail(d2 < (v.view.near ? nearOut2 : nearIn2));
           } else v.view.setDetail(true);
           if (v.sim instanceof RaycastVehicle) {

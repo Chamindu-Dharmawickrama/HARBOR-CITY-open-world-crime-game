@@ -575,6 +575,26 @@ order; this is what the code adds to it.
 - *To look at:* `pastime rest`, `pastime lean`, `pastime chat` (the nearest person who can), `injure badly 2` and then watch the
   others; in the lab `lab gesture <name>`. Probe `peds.gestures`.
 
+**P2-10 · Appearing and disappearing** · **done**
+- One question decides everything: would the player see it? `Onlooker.sees` (`src/world/onlooker.ts`) looks at the picture of
+  the camera and sends up to nine rays past buildings and hills. What is lower than 8 lines of a full-HD picture counts as tiny
+  (a person beyond about 210 m, much farther through a scope).
+- New people come behind corners or behind the player. Only when four searches in a row find no such place, somebody comes in plain
+  view, in the outer tenth of the ring (81 to 90 m on Medium), and fades in over 1.5 s. While the camera travels, places ahead
+  of it are tried first. Without that the street ahead was a third emptier than before.
+- Parked cars follow the same rule. In plain view they come only from 112 m on (Medium) and fade in.
+- Nobody is removed in sight: pedestrians, parked cars, officers, the dead. Up to a quarter of the budget may stay
+  longer for that reason without taking the place of somebody new. Exceptions: where the solid ground ends (at least
+  160 m away), scenes of the story, a respawn, and the seated officer who makes way for the crew that gets out (F-01, P5-07).
+- Every removal of a person has a reason and is counted, with how many were in sight: probe `peds.removals`.
+- *Result (REG-N09, a camera at 50 km/h for 60 s, three seeds):* before, 73 of 761 new people and parked cars (9.6 %) appeared in
+  plain view at 45 to 90 m; now none of 639, and one parked car faded in 121 m away. Looking back while driving away, 31 of 83 were
+  removed in plain view; now none of 95. People within 70 m ahead: 7.5, 6.5 and 7.3 on average (before 6.5, 4.9 and 5.6).
+- *Not done:* people who step out of doors. Hidden places were enough, and the doors of the city do not open.
+- *Found on the way:* people who got up from a bench stopped dead for a moment before they walked on (P2-09). They now come to a stand first.
+- *Cost:* 6 to 9 µs per look, 1.3 µs per step on average in the driving test. Four more shader variants, all in the warm-up.
+- *To look at:* drive down a long street, and look back.
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.

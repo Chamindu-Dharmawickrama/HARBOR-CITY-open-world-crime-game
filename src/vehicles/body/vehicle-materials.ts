@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { asFading } from '../../rendering/fading';
 import {
   bindWeatherUniforms,
   createSharedUniforms,
@@ -284,8 +285,11 @@ export function createBurntMaterial(): THREE.MeshStandardMaterial {
  * Emissive lights driven by per-vehicle uniforms: every lamp carries its code in `aLight`, so
  * head/brake/reverse/indicator/light-bar states cost one draw call and no extra geometry.
  */
-export function createLightMaterial(): { material: THREE.MeshStandardMaterial; uniforms: LightUniforms } {
-  const uniforms: LightUniforms = {
+export function createLightMaterial(like?: LightUniforms): {
+  material: THREE.MeshStandardMaterial;
+  uniforms: LightUniforms;
+} {
+  const uniforms: LightUniforms = like ?? {
     uHead: { value: 0 },
     uBrake: { value: 0 },
     uReverse: { value: 0 },
@@ -347,6 +351,8 @@ export interface VehicleMaterials {
    * paint's uniforms for its single-sided twin on the far shell (no interior to show).
    */
   createPaint(colour: number, shareWith?: VehiclePaint): VehiclePaint;
+  /** Paint, glass and lights of the far shell for a vehicle that is just appearing (its own; dispose them). */
+  createFading(paint: VehiclePaint, lights: LightUniforms): THREE.Material[];
   /** Points every vehicle paint at the city's weather and lamp uniforms. */
   link(shared: SharedMaterialUniforms): void;
 }
@@ -368,6 +374,13 @@ export function createVehicleMaterials(): VehicleMaterials {
       live.add(m);
       m.addEventListener('dispose', () => live.delete(m));
       return m;
+    },
+    createFading(paint, lights) {
+      return [
+        asFading(this.createPaint(0, paint)),
+        asFading(createFarGlassMaterial()),
+        asFading(createLightMaterial(lights).material),
+      ];
     },
     link(shared) {
       if (holder.shared === shared) return;

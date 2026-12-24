@@ -530,13 +530,13 @@ export class MissionStage implements MissionWorld {
       this.byVehicle.delete(v.id);
       if (v.driver === 'player') driving.forceExit();
       if (v.occupant && v.occupant !== a.npc) {
-        npcs.remove(v.occupant);
+        npcs.remove(v.occupant, 'story');
         v.occupant = null;
       }
       if (vehicles.vehicles.includes(v)) vehicles.remove(v);
     }
     const npc = a.npc;
-    if (npc && npcs.npcs.includes(npc)) npcs.remove(npc);
+    if (npc && npcs.npcs.includes(npc)) npcs.remove(npc, 'story');
     a.status.present = false;
     a.status.gone = true;
   }
@@ -875,7 +875,7 @@ export class MissionStage implements MissionWorld {
       }
       // Fighters that never got close stay out of the world; the rest are the combat AI's.
       if (a.enemy && a.enemy.alive && Math.hypot(a.status.x - p.x, a.status.z - p.z) > 40 && npc)
-        this.host.npcs.remove(npc);
+        this.host.npcs.remove(npc, 'story');
       this.actors.delete(id);
     }
     this.seatIn = null;
@@ -1305,7 +1305,7 @@ export class MissionStage implements MissionWorld {
     if ((q.x - c.x) ** 2 + (q.z - c.z) ** 2 < (this.host.ring - STAGE.dormantInside) ** 2) return false;
     a.npc = null;
     a.enemy = null;
-    this.host.npcs.remove(npc);
+    this.host.npcs.remove(npc, 'story');
     // The removal listener marked it gone: it is only waiting.
     a.status.gone = false;
     a.status.present = false;

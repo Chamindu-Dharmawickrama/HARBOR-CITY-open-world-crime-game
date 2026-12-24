@@ -2,6 +2,7 @@ import { smoothstep, wrapAngle } from '../../core/math';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import type { TalkClip } from '../../characters/anim/animator';
+import type { NpcManager } from '../../characters/npc/npc-manager';
 import type { PastimePlaces, Place, PlaceKind } from './pastime-places';
 import type { ArchetypeId, PastimeKind, Pedestrian, Task } from './pedestrian';
 import type { Steering } from './steering';
@@ -38,6 +39,8 @@ const ACT = {
   settling: 0.9,
   /** Leaving a seat (m/s). */
   rise: 1.1,
+  /** It ends this gently (m/s²). */
+  riseSlows: 2.5,
   haste: 2,
   /** Two people talk at this distance, within so many metres of each other they are together (m). */
   talkAt: 1.05,
@@ -58,6 +61,7 @@ export interface PastimesDeps {
   readonly places: PastimePlaces;
   readonly steering: Steering;
   readonly physics: PhysicsWorld;
+  readonly npcs: NpcManager;
 }
 
 /** What people do of their own accord: sitting on a bench, looking at a shop window, phoning, talking to each other. */
@@ -140,8 +144,14 @@ export class Pastimes {
     }
     this.begin(p, now);
     if (!p.task) return false;
-    this.settle(p, p.task, now);
+    // Not where the player would see them turn up: then they walk there.
+    if (p.npc.view.fading || !this.seen(p, p.task.place)) this.settle(p, p.task, now);
     return true;
+  }
+
+  private seen({ pos }: Pedestrian, place: Place | null): boolean {
+    const { onlooker } = this.deps.npcs;
+    return place !== null && (onlooker?.sees(place.x, pos.y, place.z, 1.8, 0.3) ?? false);
   }
 
   private settle(p: Pedestrian, task: Task, now: number): void {
@@ -234,7 +244,8 @@ export class Pastimes {
       p.perch = null;
       return false;
     }
-    const pace = p.state === 'busy' ? ACT.rise : ACT.haste;
+    // With time they come to a stand in front of it before they walk on.
+    const pace = p.state === 'busy' ? Math.min(ACT.rise, Math.sqrt(2 * ACT.riseSlows * d)) : ACT.haste;
     const k = Math.min(1, (pace * dt) / d);
     this.deps.steering.moveBody(p, p.pos.x + dx * k, p.pos.z + dz * k, dt, perch.nx, perch.nz);
     p.curSpeed = Math.hypot(p.vx, p.vz);

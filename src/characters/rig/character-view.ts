@@ -60,6 +60,8 @@ export class CharacterView {
   private hipsDrop = 0;
   private readonly footing = [level(), level()] as const;
   private yaw = 0;
+  /** The material of the far mesh while it fades in. */
+  private solid: THREE.Material | null = null;
 
   constructor(
     readonly rig: CharacterRig,
@@ -115,7 +117,24 @@ export class CharacterView {
   }
 
   setCastShadow(cast: boolean): void {
-    this.rig.far.castShadow = cast;
+    this.rig.far.castShadow = cast && !this.fading;
+  }
+
+  /** Somebody who is just appearing far away. */
+  get fading(): boolean {
+    return this.solid !== null;
+  }
+
+  /** Draws the far mesh with a material that is only partly there; null: with its own again. */
+  fade(material: THREE.Material | null): void {
+    const { far } = this.rig;
+    if (material) {
+      this.solid ??= far.material as THREE.Material;
+      far.material = material;
+    } else if (this.solid) {
+      far.material = this.solid;
+      this.solid = null;
+    }
   }
 
   setTransform(x: number, y: number, z: number, yaw: number): void {

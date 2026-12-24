@@ -195,6 +195,7 @@ export class Crowd {
       places: new PastimePlaces(deps.places, deps.gone),
       steering: this.steering,
       physics,
+      npcs,
     });
     this.minds = {
       table: deps.reactions,

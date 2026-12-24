@@ -326,6 +326,7 @@ export function setupPopulation(
         mostRays: crowd.senses.mostRays,
       },
       choices: { ...crowd.choices },
+      removals: structuredClone(vw.npcs.removals),
       // Who is busy with something, or shows what they think of something.
       gestures: crowd.peds
         .filter((p) => p.npc.gesture ?? p.doing)

@@ -485,7 +485,7 @@ export class TrafficManager {
   private despawn(e: Entry): void {
     const v = e.vehicle;
     if (v.occupant) {
-      this.deps.npcs.remove(v.occupant);
+      this.deps.npcs.remove(v.occupant, 'vehicle');
       v.occupant = null;
     }
     this.forget(e);
@@ -566,7 +566,7 @@ export class TrafficManager {
         this.seatDriver(e);
         seated++;
       } else if (v.occupant && d2 > outer * outer && !v.held) {
-        this.deps.npcs.remove(v.occupant);
+        this.deps.npcs.remove(v.occupant, 'vehicle');
         v.occupant = null;
       }
     }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { asFading } from '../fading';
 import {
   bindWeatherUniforms,
   createSharedUniforms,
@@ -35,6 +36,8 @@ export const characterFill: { value: number } = { value: 0 };
 /** Uniform holder: lamp light and night amount (linked to the city's shared uniforms). */
 interface CharacterUniforms {
   shared: SharedMaterialUniforms;
+  /** The material and its fading copies. */
+  readonly users: THREE.Material[];
 }
 
 /**
@@ -44,10 +47,18 @@ interface CharacterUniforms {
  * sheen, occlusion on indirect light, and street-lamp light at night from the baked lamp map.
  */
 export function createCharacterMaterial(shared?: SharedMaterialUniforms): THREE.MeshStandardMaterial {
+  return characterMaterial({ shared: shared ?? createSharedUniforms(), users: [] });
+}
+
+/** The same look for somebody who is just appearing: `opacity` says how much of them is there. */
+export function createFadingCharacterMaterial(like: THREE.Material): THREE.MeshStandardMaterial {
+  return asFading(characterMaterial(like.userData['characterUniforms'] as CharacterUniforms));
+}
+
+function characterMaterial(holder: CharacterUniforms): THREE.MeshStandardMaterial {
   const physical = THREE.ShaderChunk.lights_physical_pars_fragment;
   if (!physical.includes(DIRECT_DIFFUSE_LINE))
     throw new Error('character material: three lighting chunk changed');
-  const holder: CharacterUniforms = { shared: shared ?? createSharedUniforms() };
   const material = new THREE.MeshStandardMaterial({
     name: 'character',
     vertexColors: true,
@@ -55,6 +66,7 @@ export function createCharacterMaterial(shared?: SharedMaterialUniforms): THREE.
     metalness: 0,
   });
   material.userData['characterUniforms'] = holder;
+  holder.users.push(material);
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uNight'] = holder.shared.uNight;
     shader.uniforms['uFill'] = characterFill;
@@ -124,5 +136,5 @@ export function linkCharacterMaterial(material: THREE.Material, shared: SharedMa
   const holder = material.userData['characterUniforms'] as CharacterUniforms | undefined;
   if (!holder || holder.shared === shared) return;
   holder.shared = shared;
-  material.needsUpdate = true;
+  for (const user of holder.users) user.needsUpdate = true;
 }
