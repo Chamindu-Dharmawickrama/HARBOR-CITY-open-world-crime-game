@@ -191,6 +191,8 @@ export class NpcCharacter {
   readonly aim: NpcAim = { aiming: false, style: 'unarmed', carry: 'none', pitch: 0, handsUp: false };
   /** What they lay on drove off: they fall with this speed as soon as the manager has a ragdoll for them. */
   pendingKnock: { vx: number; vy: number; vz: number } | null = null;
+  /** What they are busy with: a clip that goes on until it is null again. */
+  gesture: string | null = null;
   private owner: PersonOwner = 'nobody';
   private letGo: (() => void) | null = null;
   private staggerTime = 0;
@@ -278,6 +280,7 @@ export class NpcCharacter {
     const before = this.letGo;
     this.letGo = null;
     this.owner = owner;
+    this.gesture = null;
     before?.();
     this.letGo = letGo;
   }
@@ -743,6 +746,8 @@ export class NpcCharacter {
     input.handsUp = aim.handsUp && able;
     input.heading = this.view.heading;
     input.lookYaw = this.headYaw;
+    // Killed in the middle of it, they fall from there.
+    if (this.state !== 'dying') input.gesture = this.knockedDown ? null : this.gesture;
     input.limp = seat ? 0 : this.injury.limp;
     this.animator.update(input, due, this.pose);
     this.view.applyPose(this.pose);

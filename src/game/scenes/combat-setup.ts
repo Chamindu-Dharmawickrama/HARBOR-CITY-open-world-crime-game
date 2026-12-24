@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Crowd } from '../../ai/pedestrians/crowd';
 import type { TrafficManager } from '../../ai/traffic/traffic-manager';
+import { HandItems } from '../../characters/npc/hand-items';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
 import { randomAppearance } from '../../characters/rig/appearance';
 import { CombatWorld } from '../../combat/combat-world';
@@ -151,6 +152,7 @@ export function setupCombatCore(engine: Engine, vw: VehicleWorld, water: WaterQu
     fixedUpdate: (ctx) => people.fixedUpdate(ctx.dt),
   });
   scheduler.addRender(world.createRenderSystem(gfx.camera));
+  scheduler.addRender(new HandItems(vw.npcs, gfx.scene, world.weaponMaterial).createRenderSystem());
   return {
     world,
     targetOf: (npc) => npcTargets.get(npc),

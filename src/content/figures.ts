@@ -141,7 +141,7 @@ const other = (r: Reach | undefined): Reach | undefined =>
 const SWAP: Partial<Record<Turned, Turned>> = { clavicleL: 'clavicleR', clavicleR: 'clavicleL' };
 
 /** Left and right change places. */
-function mirrored(spec: FigureSpec, name: string): FigureSpec {
+export function mirrored(spec: FigureSpec, name: string): FigureSpec {
   const keys = spec.keys.map((k): FigureKey => {
     const turn: NonNullable<FigureKey['turn']> = {};
     for (const [bone, e] of Object.entries(k.turn ?? {}))

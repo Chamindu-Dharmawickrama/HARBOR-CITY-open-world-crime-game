@@ -11,10 +11,12 @@ import type { Impression } from '../senses/memory';
 import { Senses } from '../senses/senses';
 import type { StimulusBoard } from '../senses/stimulus';
 import { Walk, type WalkState } from '../traffic/signals';
+import { Pastimes, soreLeg, type PastimeTable } from './pastimes';
+import { PastimePlaces, type Place } from './pastime-places';
 import type { MindDeps } from './mind/mind';
 import { FEARFUL, type Reaction, type ReactionTable } from './mind/reactions';
 import { Flight } from './flight';
-import type { ArchetypeId, Pedestrian, PedState } from './pedestrian';
+import type { ArchetypeId, PastimeKind, Pedestrian, PedState } from './pedestrian';
 import { CrowdPopulation, type CrowdOptions, type PopulationDeps } from './population';
 import { Responses } from './responses';
 import { takeRoute } from './route';
@@ -27,6 +29,10 @@ export interface CrowdDeps extends Omit<PopulationDeps, 'left' | 'counts'> {
   vehicles: VehicleManager;
   /** Entrances of buildings. */
   doors: readonly Door[];
+  /** What people do of their own accord, where they can do it, and whether a piece of furniture is gone. */
+  pastimes: PastimeTable;
+  places: readonly Place[];
+  gone: (prop: number) => boolean;
   /** What there is to see and hear, and the daylight to see it by (0..1). */
   stimuli: StimulusBoard;
   light: () => number;
@@ -71,7 +77,7 @@ const NOTES = 5;
 /** Somebody attacked, or scared by name, runs for this long (s). */
 const FLIGHT = [10, 15] as const;
 /** Whoever is busy running for their life does not stop to phone the police. */
-const CALLS_FROM: ReadonlySet<PedState> = new Set<PedState>(['walk', 'route', 'dwell', 'react']);
+const CALLS_FROM: ReadonlySet<PedState> = new Set<PedState>(['walk', 'route', 'dwell', 'busy', 'react']);
 /** A jump out of a car's way goes about this far (m). */
 const JUMP = 2.2;
 /** Whoever has run this far and is out of sight is safe (m). */
@@ -135,6 +141,7 @@ export class Crowd {
   private readonly population: CrowdPopulation;
   private readonly steering: Steering;
   private readonly responses: Responses;
+  private readonly pastimes: Pastimes;
   private readonly flight: Flight;
   private readonly minds: MindDeps;
   /** Who is thinking right now. */
@@ -153,7 +160,14 @@ export class Crowd {
   ) {
     const { nav, nearby, physics, npcs, vehicles } = deps;
     this.population = new CrowdPopulation(
-      { ...deps, counts: this.stats, left: (p) => this.senses.forget(p) },
+      {
+        ...deps,
+        counts: this.stats,
+        left: (p) => {
+          this.senses.forget(p);
+          this.pastimes.drop(p);
+        },
+      },
       options,
     );
     this.peds = this.population.peds;
@@ -174,6 +188,13 @@ export class Crowd {
       physics,
       steering: this.steering,
       flight: this.flight,
+      table: deps.reactions,
+    });
+    this.pastimes = new Pastimes({
+      table: deps.pastimes,
+      places: new PastimePlaces(deps.places, deps.gone),
+      steering: this.steering,
+      physics,
     });
     this.minds = {
       table: deps.reactions,
@@ -249,13 +270,19 @@ export class Crowd {
     }
     const passing = reaction === 'ignore' || reaction === 'look';
     if (passing || p.crossing >= 0) {
-      if (reaction !== 'ignore') p.npc.lookAt(focus.x, focus.z, Math.min(4, seconds));
+      if (reaction !== 'ignore') {
+        const until = this.now + Math.min(4, seconds);
+        p.npc.lookAt(focus.x, focus.z, until - this.now);
+        // With busy hands they only turn their head.
+        if (this.now >= p.show.until) p.showing(this.deps.reactions.look.gestures[0], until);
+      }
       // Nobody stops on a crosswalk: they think again on the other side.
       if (passing) mind.finish();
       else mind.interrupt();
       if (p.state === 'react' || p.state === 'cower') this.goOn(p);
       return;
     }
+    p.show.until = -Infinity;
     p.state = 'react';
   }
 
@@ -263,11 +290,14 @@ export class Crowd {
   private hide(p: Pedestrian, reaction: Reaction, seconds: number): void {
     const at = reaction === 'hide' ? p.shelter : null;
     if (at && at.node >= 0) this.startFleeing(p, seconds, at.node);
-    else if (at && at.kind !== 'here') p.state = 'react';
-    else this.cower(p, seconds);
+    else if (at && at.kind !== 'here') {
+      p.show.until = -Infinity;
+      p.state = 'react';
+    } else this.cower(p, seconds, this.deps.reactions[reaction].gestures[0]);
   }
 
-  private cower(p: Pedestrian, seconds: number): void {
+  private cower(p: Pedestrian, seconds: number, gesture: string): void {
+    p.showing(gesture, this.now + seconds);
     p.state = 'cower';
     p.timer = seconds;
     p.hides = false;
@@ -328,6 +358,12 @@ export class Crowd {
     return true;
   }
 
+  /** Somebody who is at ease begins with something (console). Returns whether they do. */
+  ask(p: Pedestrian, kind: PastimeKind): boolean {
+    const free = p.state === 'walk' || p.state === 'dwell';
+    return free && p.crossing < 0 && this.pastimes.begin(p, this.now, kind) !== null;
+  }
+
   /** Where somebody could hide from (x, z). */
   shelterFor(p: Pedestrian, x: number, z: number): Shelter | null {
     return this.flight.shelterFrom(p, x, z, this.now);
@@ -385,14 +421,25 @@ export class Crowd {
     if (!npc.driven) return; // running on its own motor (pulled out of a car)
     p.timer -= dt;
     p.thinkIn -= dt;
+    npc.gesture = this.now < p.show.until ? p.show.gesture : soreLeg(p);
     if (p.thinkIn <= 0 && p.state !== 'evade') this.consider(p);
     if (this.now < p.reporting.until && CALLS_FROM.has(p.state) && p.crossing < 0) {
       this.report(p, dt);
       return;
     }
+    if (p.state !== 'busy' && p.task) this.pastimes.drop(p);
+    if (p.perch && p.state !== 'busy' && this.pastimes.rise(p, dt)) return;
     switch (p.state) {
       case 'route':
         p.curSpeed = 0;
+        if (p.fresh) {
+          // Their companion comes a moment later.
+          const early = this.population.awaits(p);
+          if (early || this.pastimes.already(p, this.now)) {
+            this.steering.place(p, 0, dt);
+            return;
+          }
+        }
         if (this.pathBudget > 0) this.route(p);
         this.steering.place(p, 0, dt);
         return;
@@ -400,6 +447,9 @@ export class Crowd {
         p.curSpeed = 0;
         if (p.timer <= 0) p.state = 'route';
         this.steering.place(p, 0, dt);
+        return;
+      case 'busy':
+        if (!this.pastimes.step(p, this.now, dt)) this.goOn(p);
         return;
       case 'cower':
         // A startled stop on the spot, or out of sight, turned toward the danger. After it they run, or go on.
@@ -434,10 +484,12 @@ export class Crowd {
   /** A witness of a crime stands there with the phone, for everybody to see (and to stop). */
   private report(p: Pedestrian, dt: number): void {
     const { x, z } = p.reporting;
-    if (p.state === 'react') {
+    if (p.state === 'react' || p.state === 'busy') {
       p.mind.finish();
       this.goOn(p);
     }
+    if (p.perch && this.pastimes.rise(p, dt)) return;
+    p.npc.gesture = this.deps.reactions.call.gestures[0];
     p.npc.lookAt(x, z, 0.5);
     this.steering.coast(p, dt, x - p.pos.x, z - p.pos.z);
   }
@@ -522,6 +574,7 @@ export class Crowd {
   private comeRound(p: Pedestrian): void {
     const { danger } = p.mind.situation;
     p.mind.finish();
+    p.show.until = -Infinity;
     if (danger > 0.3) this.startFleeing(p, p.rng.range(FLIGHT[0], FLIGHT[1]));
     else this.goOn(p);
   }
@@ -531,6 +584,7 @@ export class Crowd {
     p.state = 'flee';
     p.timer = seconds;
     p.hides = corner >= 0;
+    p.showing(this.deps.reactions.flee.gestures[0], this.now + seconds);
     if (this.flight.run(p, corner)) return;
     // Nowhere to go along the sidewalks: dodge straight away from the threat.
     const dx = p.pos.x - p.threat.x;
@@ -581,7 +635,10 @@ export class Crowd {
     nav.linkPoint(a, b, p.along, POINT);
     let want = fleeing ? Math.max(p.speed * 2.2, 5.6) : p.speed;
     want = p.npc.injury.slowed(want);
-    if (p.leader && !fleeing) want = this.pace(p, want);
+    if (p.leader && !fleeing) {
+      want = this.pace(p, want);
+      if (p.leader && p.curSpeed > 0) this.pastimes.talk(p.leader, p, this.now, true);
+    }
     want *= this.steering.avoidance(p, player, POINT.dx, POINT.dz);
     if (!fleeing) want = Math.min(want, this.stopSpeed(p, b, len));
     if (p.railGap > REJOIN_GAP) p.rejoining = true;
@@ -626,6 +683,10 @@ export class Crowd {
       a = p.path[p.index];
       b = p.path[p.index + 1];
       len = nav.linkLength(a, b);
+      if (!fleeing && this.pastimes.onTheWay(p, len, this.now)) {
+        this.pastimes.step(p, this.now, dt);
+        return;
+      }
     }
     this.steering.place(p, p.curSpeed, dt);
   }
@@ -704,12 +765,15 @@ export class Crowd {
       const away = Math.hypot(p.pos.x - p.threat.x, p.pos.z - p.threat.z);
       // Out of sight they stop and get their breath back, before they go on.
       if (p.hides || (away > SAFE && this.flight.safe(p)))
-        this.cower(p, p.hides ? Math.max(p.timer, 4) : p.rng.range(2, 5));
+        if (p.hides) this.cower(p, Math.max(p.timer, 4), this.deps.reactions.hide.gestures[0]);
+        else this.cower(p, p.rng.range(3, 6), this.deps.reactions.flee.gestures[1]);
       else this.startFleeing(p, p.timer);
       return;
     }
     p.state = 'dwell';
     p.timer = p.rng.range(p.archetype.dwell[0], p.archetype.dwell[1]);
+    // They have come to do something there.
+    this.pastimes.begin(p, this.now);
   }
 
   /** May this pedestrian step off the kerb now? */
@@ -792,6 +856,7 @@ export class Crowd {
   private updateDown(p: Pedestrian): void {
     const npc = p.npc;
     if (p.state !== 'down') this.goDown(p, false);
+    if (npc.state !== 'dying') npc.gesture = null;
     p.vx = 0;
     p.vz = 0;
     p.curSpeed = 0;
@@ -813,6 +878,9 @@ export class Crowd {
   private goDown(p: Pedestrian, flees: boolean): void {
     p.state = 'down';
     p.fleesOn = flees;
+    p.perch = null;
+    p.show.until = -Infinity;
+    this.pastimes.drop(p);
     p.mind.interrupt();
   }
 
@@ -887,6 +955,8 @@ export class Crowd {
     }
     p.evadeDir.x = lx * away;
     p.evadeDir.z = lz * away;
+    p.perch = null;
+    p.show.until = -Infinity;
     p.state = 'evade';
     p.fleesOn = false;
     p.mind.interrupt();

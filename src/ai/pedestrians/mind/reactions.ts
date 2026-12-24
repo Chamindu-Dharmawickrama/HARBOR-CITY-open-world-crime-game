@@ -68,6 +68,8 @@ export function emptySituation(): Situation {
 export interface ReactionDef {
   /** How long it takes (s). */
   readonly seconds: readonly [number, number];
+  /** Clips it shows by: one of them, or as `Responses` says. */
+  readonly gestures: readonly string[];
   /** So many at one place do it; for everybody after them it loses its appeal. */
   readonly room?: number;
 }

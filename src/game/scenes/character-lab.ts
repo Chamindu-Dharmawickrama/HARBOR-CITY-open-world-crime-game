@@ -149,6 +149,7 @@ export function setupCharacterLab(engine: Engine): void {
     styled: true,
     arms: null as IdleArms | null,
     limp: 0,
+    gesture: null as string | null,
     /** A clip shown on everybody, turned by so much (deg). */
     clip: null as Clip | null,
     turned: 0,
@@ -282,6 +283,7 @@ export function setupCharacterLab(engine: Engine): void {
         input.z = state.mode === 'tread' ? Number.NaN : a.z;
         input.heading = a.yaw;
         input.limp = state.limp;
+        input.gesture = state.gesture;
         a.animator.update(input, dt, a.pose);
         if (state.clip) {
           state.clip.sample(state.clipTime, clipPose);
@@ -381,7 +383,7 @@ export function setupCharacterLab(engine: Engine): void {
   commands.register({
     name: 'lab',
     usage:
-      'lab mode <idle|walk|tread|circle|compass|stops|aim> [speed] [low] | lab cast <random [seed] [n]|story|player> | lab cam <lineup|close|face|profile|torso|side|back|feet|free> [index] [extra distance] | lab detail <near|far> | lab aim <pistol|rifle|unarmed|melee|throw> | lab rate <k> (0 = pause) | lab step <s> | lab style <on|off> | lab arms <auto|hang|pockets|behind|folded> | lab limp <left|right|off> | lab clip <name|off> [degrees turned]',
+      'lab mode <idle|walk|tread|circle|compass|stops|aim> [speed] [low] | lab cast <random [seed] [n]|story|player> | lab cam <lineup|close|face|profile|torso|side|back|feet|free> [index] [extra distance] | lab detail <near|far> | lab aim <pistol|rifle|unarmed|melee|throw> | lab rate <k> (0 = pause) | lab step <s> | lab style <on|off> | lab arms <auto|hang|pockets|behind|folded> | lab limp <left|right|off> | lab clip <name|off> [degrees turned] | lab gesture <name|off>',
     help: 'Character lab: animation mode, cast, camera, mesh detail',
     run: (args) => {
       switch (args[0]) {
@@ -436,6 +438,9 @@ export function setupCharacterLab(engine: Engine): void {
           state.turned = Number(args[2] ?? 0);
           state.clipTime = 0;
           return `clip ${args[1]}`;
+        case 'gesture':
+          state.gesture = args[1] && args[1] !== 'off' ? args[1] : null;
+          return `gesture ${state.gesture ?? 'off'}`;
         case 'limp':
           state.limp = args[1] === 'left' ? 1 : args[1] === 'right' ? -1 : 0;
           return `limp ${args[1] ?? 'off'}`;

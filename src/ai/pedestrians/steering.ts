@@ -23,6 +23,7 @@ const MAX_SIDE = 0.9;
 const STARTLE_DECEL = 6;
 /** The body's velocity never changes faster than this (m/s²), calm and in fear; a jump out of a car's way, EVADE_ACCEL. */
 const CALM_ACCEL = 11.5;
+const EASY_ACCEL = 7;
 const BODY_ACCEL = 15;
 export const EVADE_ACCEL = 25;
 /** Setting off for a place off the path, and backing off (m/s²). */
@@ -161,6 +162,18 @@ export class Steering {
     p.curSpeed = approach(p.curSpeed, want, APPROACH_ACCEL * dt);
     const k = d > 1e-6 ? Math.min(1, (p.curSpeed * dt) / d) : 0;
     this.moveBody(p, p.pos.x + rx * k, p.pos.z + rz * k, dt, rx, rz);
+  }
+
+  /** They are there from now on, wherever they were (nobody sees it). */
+  putDown(p: Pedestrian, x: number, z: number, yaw: number): void {
+    if (this.deps.physics.castRay(x, p.navY + 1.2, z, 0, -1, 0, 2.6, this.hit, GROUND))
+      p.groundOffset = p.groundTarget = this.hit.y - p.navY;
+    p.pos.x = x;
+    p.pos.y = p.navY + p.groundOffset;
+    p.pos.z = z;
+    p.yaw = yaw;
+    p.vx = p.vz = p.curSpeed = 0;
+    p.npc.placeAt(x, p.pos.y, z, yaw, this.deps.transforms);
   }
 
   /** Moves along the present link, whichever way leads along (dx, dz), and faces the other way. */
@@ -403,14 +416,15 @@ export class Steering {
     dt: number,
     faceX?: number,
     faceZ?: number,
-    accel = p.state === 'walk' ? CALM_ACCEL : BODY_ACCEL,
+    accel = p.state === 'walk' ? CALM_ACCEL : p.state === 'busy' ? EASY_ACCEL : BODY_ACCEL,
   ): void {
     let x = tx;
     let z = tz;
     // Their line keeps clear of things; off it, and beside furniture at a corner, they look where they go.
     p.blocked = false;
-    const off = p.rejoining || p.detour || p.state === 'evade' || p.state === 'react';
-    const careful = off || (p.atNode && this.deps.walkingLine.closeTo(tx, p.pos.y, tz));
+    const off = p.rejoining || p.detour || p.state === 'evade' || p.state === 'react' || p.state === 'busy';
+    // Onto a seat and off it nothing is in the way.
+    const careful = !p.perch && (off || (p.atNode && this.deps.walkingLine.closeTo(tx, p.pos.y, tz)));
     if (careful) {
       this.lookOut(p, tx, tz);
       ({ x, z } = this.way);

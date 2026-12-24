@@ -553,6 +553,28 @@ order; this is what the code adds to it.
 - *To look at:* `dummy 5 5`, then `injure badly 5` or `injure left 5`; in the lab `lab limp left` with `lab mode walk 1.4`, and
   `lab clip crawlL 70`.
 
+**P2-09 · Clips and activities** · **done**
+- 25 gestures as figures (`content/gestures.ts`: where hands and feet are, key by key): phone, film, read, eat, point, argue,
+  wave, beckon, hands on the head, hand to the mouth, palms up, startle, crane the neck, look round, look over the shoulder,
+  look at a window, hands on the knees, hold a hurt leg (left, right), sit, sit and read, lean on a wall, kneel beside
+  somebody, help up, duck.
+- `characters/anim/gesture.ts` (`GestureLayer`) lays them over standing and walking. Those that move the pelvis take standing
+  still; a seat is as high for tall people as for short ones. Near by, a phone or a snack is in the hand (`hand-items`).
+- Every reaction names its gestures (`content/reactions.ts`). Whoever ignores a thing only glances at it: it has none. A call ends
+  with waving others over; helpers kneel, then pull them up; whoever tells somebody off argues and points in turn.
+- `ai/pedestrians/pastimes` + `content/pastimes.ts`: talking in pairs (also while walking, one at a time), sitting on benches, shop
+  windows, leaning on walls, phoning, reading, eating, looking round, joggers out of breath. They begin on arrival and about
+  every 110 m on the way; up to 45 % of those who have just come are in the middle of something. Called pastimes in the code because
+  the side jobs are the activities there.
+- *Another way than planned:* the city has no bus stops, so none are used. Seats with a lamp or a tree in them are left out.
+- *Result (REG-C06):* before: three arm positions and no gesture for any reaction. Now every reaction but `ignore` has clips that exist,
+  and forty seconds of a street at noon show at least five pastimes (nine in ninety seconds).
+- *Changed test:* REG-N03 (nobody walks through anything) does not count people within 0.65 m of the seat or wall they use: they touch
+  it on purpose. Everywhere else it holds as before.
+- *Cost:* 0.04 ms per step for 47 people downtown; finding the 7,215 places takes 6 ms once.
+- *To look at:* `pastime rest`, `pastime lean`, `pastime chat` (the nearest person who can), `injure badly 2` and then watch the
+  others; in the lab `lab gesture <name>`. Probe `peds.gestures`.
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.

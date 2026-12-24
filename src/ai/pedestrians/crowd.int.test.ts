@@ -6,6 +6,7 @@ import { randomAppearance } from '../../characters/rig/appearance';
 import { createCharacterMaterial } from '../../characters/rig/character-mesh';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { CITY } from '../../content/city';
+import { PASTIMES } from '../../content/pastimes';
 import { ARCHETYPES } from '../../content/population';
 import { REACTION_TABLE } from '../../content/reactions';
 import { STIMULI } from '../../content/senses';
@@ -22,6 +23,7 @@ import { Nearby } from '../nearby';
 import { StimulusBoard } from '../senses/stimulus';
 import { Crowd } from './crowd';
 import type { ArchetypeId, Pedestrian } from './pedestrian';
+import { pastimePlaces } from './pastime-places';
 import { SidewalkNav } from './sidewalk-nav';
 import { WalkingLine } from './walking-line';
 
@@ -60,6 +62,9 @@ function setup(seed: number) {
       npcs,
       vehicles,
       doors: [],
+      pastimes: PASTIMES,
+      places: pastimePlaces(model.layout),
+      gone: () => false,
       nearby: new Nearby(npcs, vehicles),
       stimuli,
       light: () => 1,

@@ -1,5 +1,5 @@
 import { BONES, DEFAULT_BODY, restOffsets, type BoneName } from '../rig/skeleton-def';
-import type { ClipDef, Key } from './clip';
+import type { ClipDef, HandItem, Key } from './clip';
 import {
   add,
   eulerDeg,
@@ -54,6 +54,12 @@ export interface FigureSpec {
   steady?: boolean;
   /** It covers ground at this speed (m/s). */
   speed?: number;
+  /** The pelvis is at this height (m) however tall they are: on a seat. */
+  seat?: number;
+  /** Laid over somebody it comes and goes in this time (s). */
+  fade?: number;
+  /** In the right hand. */
+  holds?: HandItem;
 }
 
 /** Times (0..1) at which a figure is worked out. */
@@ -130,6 +136,9 @@ export function synthesizeFigure(spec: FigureSpec): { clip: ClipDef; maxError: n
   const clip: ClipDef = { name: spec.name, duration: spec.duration, loop: spec.loop, tracks };
   if (moves) clip.hips = hipsKeys;
   if (spec.speed) clip.speed = spec.speed;
+  if (spec.seat) clip.seat = spec.seat;
+  if (spec.fade) clip.fade = spec.fade;
+  if (spec.holds) clip.holds = spec.holds;
   return { clip, maxError };
 }
 

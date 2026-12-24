@@ -2,6 +2,7 @@ import type { ClipDef } from '../characters/anim/clip';
 import type { ProceduralMotion } from '../characters/anim/clip-library';
 import type { ArmPoseSpec, StanceSpec } from '../characters/anim/stance';
 import { LYING_FIGURES } from './figures';
+import { GESTURES } from './gestures';
 import { CROUCH_HIPS, CROUCHED_GAITS, GAITS, LIMPING_GAITS, SIDEWAYS_GAITS } from './gaits';
 
 /**
@@ -1353,5 +1354,5 @@ export const PROCEDURAL_MOTION: ProceduralMotion = {
   gaits: [...GAITS, ...SIDEWAYS_GAITS, ...CROUCHED_GAITS, ...LIMPING_GAITS],
   stances: STANCES,
   armPoses: ARM_POSES,
-  figures: LYING_FIGURES,
+  figures: [...LYING_FIGURES, ...GESTURES],
 };

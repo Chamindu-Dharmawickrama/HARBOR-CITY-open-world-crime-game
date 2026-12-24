@@ -10,6 +10,7 @@ import { PLAYER_APPEARANCE, randomAppearance } from '../../characters/rig/appear
 import { PlayerTarget } from '../../combat/target-adapters';
 import { CITY } from '../../content/city';
 import { ARCHETYPES } from '../../content/population';
+import { PASTIMES } from '../../content/pastimes';
 import { REACTION_TABLE } from '../../content/reactions';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import type { EventBus, GameEvents } from '../../core/events';
@@ -299,6 +300,9 @@ export class CollisionRig {
         npcs,
         vehicles: manager,
         doors: [],
+        pastimes: PASTIMES,
+        places: [],
+        gone: (id) => this.props.isKnocked(id),
         nearby: this.vehicles.nearby,
         stimuli: this.vehicles.stimuli,
         light: () => daylightAt(engine.timeOfDay.hours),

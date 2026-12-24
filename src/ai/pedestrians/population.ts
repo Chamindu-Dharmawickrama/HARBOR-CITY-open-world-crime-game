@@ -62,6 +62,11 @@ export class CrowdPopulation {
     this.capacity = Math.max(8, options.maxPeds * 2 + 16);
   }
 
+  /** Somebody who came with `p` is about to appear. */
+  awaits(p: Pedestrian): boolean {
+    return this.awaited?.leader === p;
+  }
+
   pedestrianOf(npc: NpcCharacter): Pedestrian | undefined {
     return this.byNpc.get(npc);
   }
@@ -135,6 +140,7 @@ export class CrowdPopulation {
     npc.state = 'walk';
     npc.handTo('crowd', () => this.letGo(npc));
     const p = new Pedestrian(npc, archetype, rng, this.serial++);
+    p.fresh = !leader;
     p.pos.x = place.x;
     p.pos.y = nav.y[node];
     p.pos.z = place.z;
@@ -155,8 +161,8 @@ export class CrowdPopulation {
   /** A free place next to somebody, for the one they came with. */
   private beside({ pos }: Pedestrian, place: { x: number; z: number }): void {
     for (let i = 0; i < 4; i++) {
-      place.x = pos.x + [0.6, -0.6, 0, 0][i];
-      place.z = pos.z + [0, 0, 0.6, -0.6][i];
+      place.x = pos.x + [1, -1, 0, 0][i];
+      place.z = pos.z + [0, 0, 1, -1][i];
       if (!this.deps.walkingLine.closeTo(place.x, pos.y, place.z)) return;
     }
   }

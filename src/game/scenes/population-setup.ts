@@ -4,6 +4,8 @@ import { Crowd } from '../../ai/pedestrians/crowd';
 import type { ArchetypeId } from '../../ai/pedestrians/pedestrian';
 import type { CrowdPlayer } from '../../ai/pedestrians/steering';
 import { WalkingLine } from '../../ai/pedestrians/walking-line';
+import { pastimePlaces } from '../../ai/pedestrians/pastime-places';
+import type { PastimeKind } from '../../ai/pedestrians/pedestrian';
 import { shopDoors } from '../../ai/pedestrians/shelter';
 import { SidewalkNav } from '../../ai/pedestrians/sidewalk-nav';
 import { LaneNetwork } from '../../ai/traffic/lane-network';
@@ -14,6 +16,7 @@ import { TrafficManager, type TrafficView } from '../../ai/traffic/traffic-manag
 import { randomAppearance, type CharacterAppearance } from '../../characters/rig/appearance';
 import { ARCHETYPE_MIX, ARCHETYPES, DENSITY, TRAFFIC_RULES } from '../../content/population';
 import { CITY } from '../../content/city';
+import { PASTIMES } from '../../content/pastimes';
 import { REACTION_TABLE } from '../../content/reactions';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import type { Rng } from '../../core/rng';
@@ -155,6 +158,9 @@ export function setupPopulation(
       npcs: vw.npcs,
       vehicles: vw.manager,
       doors: shopDoors(layout),
+      pastimes: PASTIMES,
+      places: pastimePlaces(layout),
+      gone: (prop) => props.isKnocked(prop),
       nearby: vw.nearby,
       stimuli: vw.stimuli,
       light: () => daylightAt(timeOfDay.hours),
@@ -320,6 +326,17 @@ export function setupPopulation(
         mostRays: crowd.senses.mostRays,
       },
       choices: { ...crowd.choices },
+      // Who is busy with something, or shows what they think of something.
+      gestures: crowd.peds
+        .filter((p) => p.npc.gesture ?? p.doing)
+        .map((p) => ({
+          slot: p.slot,
+          pastime: p.doing,
+          reaction: p.mind.reaction,
+          gesture: p.npc.gesture,
+          ...p.pos,
+          yaw: p.yaw,
+        })),
       decisions: crowd.notes.map((n) => ({ ...n })),
       fleeing: (states['flee'] ?? 0) + (states['cower'] ?? 0) + (states['evade'] ?? 0),
       ragdolls: vw.npcs.activeRagdolls,
@@ -404,6 +421,20 @@ export function setupPopulation(
           return `#${p.slot} ${d.toFixed(0)} m ${p.state}/${p.mind.reaction ?? 'at ease'} (${traits.join(', ')}) knows: ${knows.join(', ') || 'nothing'}`;
         })
         .join('\n') || 'Nobody here.',
+  });
+  commands.register({
+    name: 'pastime',
+    usage: `pastime <${Object.keys(PASTIMES).join('|')}>`,
+    help: 'The nearest person who can begins with that',
+    run: (args) => {
+      const kind = args[0] as PastimeKind;
+      if (!(kind in PASTIMES)) throw new CommandError(`Unknown pastime: ${args[0] ?? ''}`);
+      const near = crowd.peds
+        .map((p) => ({ p, d: Math.hypot(p.pos.x - camera.position.x, p.pos.z - camera.position.z) }))
+        .sort((a, b) => a.d - b.d);
+      const one = near.find(({ p }) => crowd.ask(p, kind));
+      return one ? `#${one.p.slot}, ${one.d.toFixed(0)} m away.` : 'Nobody here can do that now.';
+    },
   });
   commands.register({
     name: 'gunshot',

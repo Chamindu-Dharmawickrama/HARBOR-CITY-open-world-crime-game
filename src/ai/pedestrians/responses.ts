@@ -6,7 +6,7 @@ import type { Nearby } from '../nearby';
 import type { Flight } from './flight';
 import type { Impression } from '../senses/memory';
 import type { StimulusKind } from '../senses/stimulus';
-import type { Situation } from './mind/reactions';
+import type { ReactionTable, Situation } from './mind/reactions';
 import type { Pedestrian } from './pedestrian';
 import type { SidewalkNav } from './sidewalk-nav';
 import type { Steering } from './steering';
@@ -23,6 +23,10 @@ const RESPOND = {
   helpAt: 0.9,
   confrontAt: 1.9,
   there: 0.25,
+  /** On the phone for this share of a call, then they wave. */
+  phone: 0.7,
+  /** Telling somebody off they change the gesture this often (s). */
+  turn: 2.6,
   /** Paces (m/s): hurrying over, going up to somebody, backing off. */
   hurry: 2.6,
   approach: 1.5,
@@ -44,6 +48,7 @@ export interface ResponsesDeps {
   physics: PhysicsWorld;
   steering: Steering;
   flight: Flight;
+  table: ReactionTable;
 }
 
 /** Carries out what somebody has decided to do about a thing they noticed, and tells them what is possible. */
@@ -85,13 +90,15 @@ export class Responses {
   perform(p: Pedestrian, now: number, dt: number): boolean {
     const { reaction, focus } = p.mind;
     if (!focus || now >= p.mind.until) return false;
-    const { steering } = this.deps;
+    const { steering, table } = this.deps;
+    const { gestures } = table[reaction ?? 'ignore'];
     const dx = focus.x - p.pos.x;
     const dz = focus.z - p.pos.z;
     const d = Math.hypot(dx, dz);
     p.npc.lookAt(focus.x, focus.z, 0.5);
     switch (reaction) {
       case 'stepBack':
+        p.npc.gesture = gestures[0];
         this.retreat(p, focus, dt);
         return true;
       case 'help':
@@ -99,12 +106,17 @@ export class Responses {
         if (d > RESPOND.helpAt) steering.approach(p, focus.x, focus.z, RESPOND.hurry, dt);
         else {
           steering.stand(p, dt, dx, dz);
-          this.lyingAt(focus)?.tend(dt);
+          const lying = this.lyingAt(focus);
+          lying?.tend(dt);
+          p.npc.gesture = gestures[focus.victim < 0 ? 2 : lying && lying.state !== 'getUp' ? 0 : 1];
         }
         return true;
       case 'confront':
         if (d > RESPOND.confrontAt) steering.approach(p, focus.x, focus.z, RESPOND.approach, dt);
-        else steering.stand(p, dt, dx, dz);
+        else {
+          steering.stand(p, dt, dx, dz);
+          p.npc.gesture = gestures[Math.floor((p.mind.until - now) / RESPOND.turn) % 2];
+        }
         return true;
       case 'watch':
       case 'film':
@@ -112,7 +124,12 @@ export class Responses {
         // From too near something dangerous they back off first.
         if (focus.def.threat > RESPOND.danger && d < focus.def.reach * focus.strength)
           this.retreat(p, focus, dt);
-        else steering.coast(p, dt, dx, dz);
+        else {
+          steering.coast(p, dt, dx, dz);
+          const waves =
+            reaction === 'call' && p.mind.until - now < (1 - RESPOND.phone) * table.call.seconds[0];
+          p.npc.gesture = gestures[reaction === 'call' ? Number(waves) : p.slot % gestures.length];
+        }
         return true;
       case 'hide': {
         // Behind a car or into a door, and down.
@@ -120,7 +137,10 @@ export class Responses {
         if (!to) return false;
         const way = Math.hypot(to.x - p.pos.x, to.z - p.pos.z);
         if (way > RESPOND.there) steering.approach(p, to.x, to.z, RESPOND.run, dt);
-        else steering.stand(p, dt, dx, dz);
+        else {
+          steering.stand(p, dt, dx, dz);
+          p.npc.gesture = gestures[0];
+        }
         return true;
       }
       case 'ignore':

@@ -4,6 +4,9 @@ import type { Pose } from './pose';
 /** A key: [normalised time 0..1, x°, y°, z°] (Euler angles in degrees, or metres for hips). */
 export type Key = readonly [number, number, number, number];
 
+/** Small things people have in their hand. */
+export type HandItem = 'phone' | 'snack';
+
 /** Authored animation data (lives in src/content/animations.ts). */
 export interface ClipDef {
   name: string;
@@ -24,6 +27,11 @@ export interface ClipDef {
   /** A gait that spares a leg (1 = the left one, −1 = the right one), and when the right foot comes down. */
   limp?: number;
   second?: number;
+  /** Sitting: height of the pelvis (m) whatever the size of the body; and what the right hand holds. */
+  seat?: number;
+  holds?: HandItem;
+  /** Laid over somebody it comes and goes in this time (s). */
+  fade?: number;
 }
 
 interface Track {
@@ -47,8 +55,13 @@ export class Clip {
   readonly stances: readonly [number, number];
   readonly limp: number;
   readonly second: number;
+  readonly seat: number;
+  readonly holds: HandItem | null;
+  readonly fade: number;
   /** The bones it moves (a mask for blending it over another pose). */
   readonly bones: Uint8Array;
+  /** It moves the pelvis: nobody can walk meanwhile. */
+  readonly whole: boolean;
   private readonly tracks: Track[];
   private readonly hipsKeys: readonly Key[] | null;
   private readonly tmp = new Float64Array(3);
@@ -64,6 +77,9 @@ export class Clip {
     this.stances = def.stances ?? [0, 0];
     this.limp = def.limp ?? 0;
     this.second = def.second ?? 0.5;
+    this.seat = def.seat ?? 0;
+    this.holds = def.holds ?? null;
+    this.fade = def.fade ?? 0.35;
     this.tracks = [];
     this.bones = new Uint8Array(BONE_COUNT);
     for (const bone of BONES) {
@@ -72,6 +88,7 @@ export class Clip {
         this.tracks.push({ bone: BONE_INDEX[bone], keys: validateKeys(def.name, bone, keys) });
     }
     for (const { bone } of this.tracks) this.bones[bone] = 1;
+    this.whole = this.bones[BONE_INDEX.hips] === 1;
     this.hipsKeys = def.hips && def.hips.length > 0 ? validateKeys(def.name, 'hips', def.hips) : null;
   }
 

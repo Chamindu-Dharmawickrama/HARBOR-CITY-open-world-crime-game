@@ -60,6 +60,8 @@ describe('REG-N03: nobody walks through anything solid', () => {
           walked += Math.hypot(p.vx, p.vz) / 10;
           const { x, y, z } = p.pos;
           const { physics } = rig.engine;
+          // On a bench or with the back against a wall they touch it: there, and nowhere else.
+          if (p.perch && Math.hypot(p.perch.frontX - x, p.perch.frontZ - z) < 0.65) continue;
           // Kerbs of up to 0.7 m on slopes are part of the ground (W-09); a wall is higher.
           if (
             physics.overlapsSphere(x, y + 0.5, z, CORE, FURNITURE) ||

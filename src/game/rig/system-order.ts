@@ -16,5 +16,5 @@ export const SIMULATION_ORDER = {
 /** The pictures that are taken of it. */
 export const PICTURE_ORDER = {
   interpolate: ['renderObjectSync', 'vehicleViews'],
-  animation: ['npcViews', 'playerAnimation'],
+  animation: ['npcViews', 'playerAnimation', 'handItems'],
 } as const;

@@ -5,6 +5,7 @@ import { Blend1D } from './blend-1d';
 import type { Clip, ClipLibrary } from './clip';
 import { Footwork } from './footwork';
 import { GaitWheel } from './gait-wheel';
+import { GestureLayer } from './gesture';
 import { hipTurnFor, turnHips } from './hip-turn';
 import { NEUTRAL_STYLE, type IdleArms, type MotionStyle } from './motion-style';
 import { addPose, blendPoses, boneMask, Pose } from './pose';
@@ -66,6 +67,8 @@ export interface AnimatorInput {
   handsUp: boolean;
   /** Facing (world yaw, rad): its rate of change leans the body into turns. */
   heading: number;
+  /** What they keep doing meanwhile with their hands or the whole body (a clip), see `GestureLayer`. */
+  gesture: string | null;
   /** Spares a hurt leg while going forward: 1 = the left one, −1 = the right one, 0 = none. */
   limp: number;
 }
@@ -199,6 +202,7 @@ export function emptyAnimatorInput(): AnimatorInput {
     carry: 'none',
     handsUp: false,
     heading: 0,
+    gesture: null,
     limp: 0,
   };
 }
@@ -207,7 +211,7 @@ export function emptyAnimatorInput(): AnimatorInput {
  * Character animation state machine:
  * base state (locomotion and crouch blended by speed and direction, air, climb, swim, death; standing
  * shifts its weight between stances) → the person's style (arm swing, posture, arm carriage) → crossfades →
- * landing overlay → idle arm habit → weapon carry (arms) → upper-body aim per weapon style →
+ * landing overlay → idle arm habit → gesture → weapon carry (arms) → upper-body aim per weapon style →
  * one-shot moves (strikes, throws, reloads) → hands up → additive hit flinch, directional hit
  * reaction per body zone and gun recoil → collapse (dying) → breathing (faster after exertion),
  * leans into acceleration and turns → procedural aim pitch and head look → the pelvis turned toward the
@@ -259,6 +263,8 @@ export class Animator {
   private carryWeight = 0;
   private carryStyle: CarryStyle = 'none';
   private handsUpWeight = 0;
+  /** Phoning, pointing, sitting on a bench … */
+  readonly gestures: GestureLayer;
 
   /** Body height relative to the 1.8 m reference: scales cadence and pelvis offsets. */
   private readonly scale: number;
@@ -301,6 +307,7 @@ export class Animator {
     this.stanceTimer = this.rng.range(1, this.style.shiftEvery);
     this.idleClock = this.rng.range(0, 30);
     this.breathPhase = this.rng.next();
+    this.gestures = new GestureLayer(library, this.scale);
     const clips = {} as Record<ClipName, Clip>;
     for (const name of REQUIRED_CLIPS) {
       const clip = library[name];
@@ -355,7 +362,7 @@ export class Animator {
   /** How much foot IK should apply in the current state (0..1). */
   get footPlanting(): number {
     if (this.state !== 'locomotion' && this.state !== 'crouch') return 0;
-    return this.fade < 1 ? smoothstep(0, 1, this.fade) : 1;
+    return (this.fade < 1 ? smoothstep(0, 1, this.fade) : 1) * (1 - this.gestures.raised);
   }
 
   /** A landing with the given downward impact speed (m/s). */
@@ -479,6 +486,7 @@ export class Animator {
         input.carry === 'none' &&
         !input.aiming &&
         !input.handsUp &&
+        input.gesture === null &&
         !this.acting;
       const target = free && this.stillTime > ARMS_SETTLE ? 1 : 0;
       this.idleArmsWeight += clamp(target - this.idleArmsWeight, -dt / 0.35, dt / 0.9);
@@ -488,8 +496,12 @@ export class Animator {
       }
     }
 
-    // Arms carry the weapon while not aiming (the rest of the body keeps its locomotion).
     const upperAllowed = this.state === 'locomotion' || this.state === 'crouch';
+    const handsFree =
+      this.state === 'locomotion' && input.carry === 'none' && !input.aiming && !input.handsUp;
+    this.gestures.update(handsFree ? input.gesture : null, input.speed < STILL, dt, out);
+
+    // Arms carry the weapon while not aiming (the rest of the body keeps its locomotion).
     if (input.carry !== this.carryStyle && this.carryWeight < 0.05) this.carryStyle = input.carry;
     const carryTarget = upperAllowed && input.carry !== 'none' && input.carry === this.carryStyle ? 1 : 0;
     this.carryWeight += clamp(carryTarget - this.carryWeight, -dt * 6, dt * 6);
@@ -569,7 +581,7 @@ export class Animator {
   /** Feet that stand stay where they are while somebody starts, stops or turns. */
   private placeFeet(input: AnimatorInput, dt: number, out: Pose): void {
     const wheel = this.state === 'locomotion' ? this.loco : this.state === 'crouch' ? this.crouch : null;
-    if (!wheel || !this.footwork || this.collapse > 0 || this.fade < 1) {
+    if (!wheel || !this.footwork || this.collapse > 0 || this.fade < 1 || this.gestures.whole > 0) {
       this.feet.release();
       return;
     }

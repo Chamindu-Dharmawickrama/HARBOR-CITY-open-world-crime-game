@@ -5,6 +5,7 @@ import { Memory } from '../senses/memory';
 import type { Observer } from '../senses/senses';
 import { Mind } from './mind/mind';
 import { characterFor } from './mind/character';
+import type { Place } from './pastime-places';
 import type { PoiKind } from './sidewalk-nav';
 import type { Shelter } from './shelter';
 import type { StandingCar } from './standing-cars';
@@ -26,9 +27,28 @@ export interface Archetype {
 
 /**
  * What the body does: on the way (`route`: about to choose one), waiting at a kerb, staying at a place, busy with something
- * they noticed (`react`), running away, crouching in fear, jumping out of the way, lying on the ground.
+ * they noticed (`react`) or with something of their own (`busy`), running away, crouching in fear, jumping out of the way, lying on the ground.
  */
-export type PedState = 'walk' | 'wait' | 'dwell' | 'react' | 'flee' | 'cower' | 'evade' | 'down' | 'route';
+export type PedState =
+  'walk' | 'wait' | 'dwell' | 'busy' | 'react' | 'flee' | 'cower' | 'evade' | 'down' | 'route';
+
+/** What people do of their own accord (`content/pastimes.ts`). */
+export type PastimeKind =
+  'chat' | 'rest' | 'browse' | 'lean' | 'phone' | 'read' | 'eat' | 'lookAround' | 'breather';
+
+/** What somebody is doing, and how far they have got with it. */
+export interface Task {
+  readonly kind: PastimeKind;
+  readonly gesture: string;
+  readonly place: Place | null;
+  readonly partner: Pedestrian | null;
+  readonly seconds: number;
+  /** There they go, one after the other. */
+  readonly way: { x: number; z: number }[];
+  phase: 'going' | 'turning' | 'settling' | 'doing' | 'leaving';
+  /** When the phase ends, or they give up (simulated s). */
+  until: number;
+}
 
 /** One pedestrian of the crowd. */
 export class Pedestrian implements Observer {
@@ -69,6 +89,15 @@ export class Pedestrian implements Observer {
   shelterSince = -Infinity;
   /** They run to a corner to hide behind it. */
   hides = false;
+  /** What they are busy with, and the seat or the wall they are on (they have to get up before anything else). */
+  task: Task | null = null;
+  perch: Place | null = null;
+  /** What they do with their hands or their head meanwhile (a clip), until then (simulated s). */
+  readonly show = { gesture: '', until: -Infinity, kind: null as PastimeKind | null };
+  /** Talking to their companion: who speaks, or nobody, until then. */
+  readonly talk = { until: 0, mine: true, pause: true };
+  /** They have just come: what they do now they may have done for a while. */
+  fresh = false;
   /** On the phone to the police about a crime at this place, until then (simulated s). */
   readonly reporting = { x: 0, z: 0, until: -Infinity };
   readonly evadeDir = { x: 0, z: 0 };
@@ -122,6 +151,19 @@ export class Pedestrian implements Observer {
     const character = characterFor(npc.appearance);
     this.mind = new Mind(character, this.memory, new Rng(`mind:${personalSeed(npc.appearance)}`));
     this.thinkIn = (slot % 12) / 60;
+  }
+
+  /** Which activity they are busy with, if any. */
+  get doing(): PastimeKind | null {
+    if (this.task) return this.task.phase === 'doing' ? this.task.kind : null;
+    return this.npc.gesture !== null && this.npc.gesture === this.show.gesture ? this.show.kind : null;
+  }
+
+  /** Shows a gesture until then. */
+  showing(gesture: string, until: number, kind: PastimeKind | null = null): void {
+    this.show.gesture = gesture;
+    this.show.until = until;
+    this.show.kind = kind;
   }
 
   get alertness(): number {
