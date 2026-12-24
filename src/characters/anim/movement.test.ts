@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
-import { Animator, emptyAnimatorInput } from './animator';
+import { MOTOR } from '../controller/character-motor';
+import { approach } from '../controller/ground-speed';
+import { Animator, courseOf, emptyAnimatorInput } from './animator';
 import { buildClipLibrary } from './clip-library';
 import { NEUTRAL_STYLE } from './motion-style';
 import { Pose } from './pose';
@@ -134,12 +136,15 @@ describe('REG-C03: movement in all directions', () => {
     const input = emptyAnimatorInput();
     const pose = new Pose();
     const last = new Pose();
+    const velocity = { x: 0, z: 0 };
     let fastest = 0;
     let steady = 0;
     for (let t = 0; t < 12; t += DT) {
-      // Two seconds straight ahead, then another way every half second, at a jog.
-      input.speed = 3;
-      input.course = t < 2 ? 0 : WAYS[Math.floor(t * 2) % 8][1] * DEG;
+      // Two seconds straight ahead, then another way every half second, at a jog; as fast as the motor turns people round.
+      const way = t < 2 ? 0 : WAYS[Math.floor(t * 2) % 8][1] * DEG;
+      approach(velocity, 3 * Math.sin(way), 3 * Math.cos(way), MOTOR.groundAccel * DT);
+      input.speed = Math.hypot(velocity.x, velocity.z);
+      input.course = courseOf(velocity.x, velocity.z, 0);
       animator.update(input, DT, pose);
       if (t > 1) {
         for (let bone = 0; bone < pose.rot.length; bone += 4) {

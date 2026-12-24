@@ -435,8 +435,10 @@ export class Steering {
       p.probeThisTick(this.tick) &&
       this.deps.physics.castRay(x, p.navY + 1.2, z, 0, -1, 0, 2.6, this.hit, GROUND) &&
       this.hit.y < p.navY + GROUND_ABOVE
-    )
+    ) {
       p.groundTarget = this.hit.y - p.navY;
+      p.npc.motor.standOn(this.hit.nx, this.hit.ny, this.hit.nz);
+    }
     p.groundOffset += (p.groundTarget - p.groundOffset) * Math.min(1, dt * GROUND_RATE);
     const y = p.navY + p.groundOffset;
     p.vx = dt > 0 ? (x - p.pos.x) / dt : 0;

@@ -7,6 +7,7 @@ import type {
 } from '@dimforge/rapier3d-compat';
 import { Group, interactionGroups, membershipOf } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld, type RayHit } from '../../physics/physics-world';
+import { approach, paceOf } from './ground-speed';
 
 /** Tuning for on-foot movement (metres, seconds). */
 export const MOTOR = {
@@ -76,6 +77,13 @@ interface ClimbState {
 
 /** Ground the controller can climb: a grounded character rests on it (steeper ground slides). */
 const REST_NORMAL_Y = Math.cos((MOTOR.maxSlopeDeg * Math.PI) / 180);
+/** Ground steeper than this is the side of something, not a slope to stand on. */
+const SLOPE_NORMAL_Y = 0.8;
+
+/** A contact that points up more than this is an edge below the round end of the capsule (a kerb, a step). */
+const EDGE_NORMAL_Y = 0.1;
+/** Just above the highest step (m over the feet). */
+const STEP_PROBE = MOTOR.stepHeight - MOTOR.skin + 0.05;
 
 /** What a step of the controller stops at. */
 const CHARACTER_GROUPS = interactionGroups(
@@ -116,8 +124,12 @@ export class CharacterMotor {
   mode: MotorMode = 'ground';
   crouched = false;
   grounded = false;
+  /** Gets going and stops like a body with weight (`PLAYER_PACE`): the player. */
+  weighty = false;
   yaw = 0;
   readonly velocity = { x: 0, y: 0, z: 0 };
+  /** How the ground under them rises, per metre toward +X and +Z (the picture tilts their feet by it). */
+  readonly slope = { x: 0, z: 0 };
   /** Measured horizontal ground speed (m/s) — what the animation should show. */
   speed = 0;
   /** Downward speed at the last landing (m/s) and a counter that increments on each landing. */
@@ -286,10 +298,15 @@ export class CharacterMotor {
       const faceTarget = cmd.faceYaw ?? (mag > 0.1 ? Math.atan2(dirX, dirZ) : this.yaw);
       this.yaw = turnToward(this.yaw, faceTarget, MOTOR.turnRate * dt * (cmd.faceYaw !== null ? 2 : 1));
     }
-    const accel = swimming ? MOTOR.waterAccel : this.grounded ? MOTOR.groundAccel : MOTOR.airAccel;
-    const deadDrag = dead && this.grounded ? 8 : 0;
-    this.velocity.x = approachVelocity(this.velocity.x, dirX * target, (accel + deadDrag) * dt);
-    this.velocity.z = approachVelocity(this.velocity.z, dirZ * target, (accel + deadDrag) * dt);
+    if (this.weighty && this.grounded && !swimming && !dead) {
+      const pace = paceOf(this.velocity.x, this.velocity.z, dirX * target, dirZ * target);
+      approach(this.velocity, dirX * target, dirZ * target, pace * dt);
+    } else {
+      const accel = swimming ? MOTOR.waterAccel : this.grounded ? MOTOR.groundAccel : MOTOR.airAccel;
+      const deadDrag = dead && this.grounded ? 8 : 0;
+      this.velocity.x = approachVelocity(this.velocity.x, dirX * target, (accel + deadDrag) * dt);
+      this.velocity.z = approachVelocity(this.velocity.z, dirZ * target, (accel + deadDrag) * dt);
+    }
 
     // Vertical.
     if (swimming) {
@@ -327,7 +344,7 @@ export class CharacterMotor {
     this.pos.z += this.moved.z;
     const measured = dt > 0 ? Math.hypot(this.moved.x, this.moved.z) / dt : 0;
     this.speed += (measured - this.speed) * (1 - Math.exp(-20 * dt));
-    this.slideAlongWalls();
+    if (dt > 0) this.slideAlongWalls(dt);
 
     if (this.grounded) {
       // A landing needs real airtime; one-frame contact flicker (steps, slopes) is not a landing.
@@ -374,28 +391,50 @@ export class CharacterMotor {
     const p = this.pos;
     if (!this.physics.castRay(p.x, p.y + 0.1, p.z, 0, -1, 0, 0.6, hit, PROBE_GROUPS)) return false;
     this.steep = hit.ny < REST_NORMAL_Y;
+    this.standOn(hit.nx, hit.ny, hit.nz);
     return !this.steep;
   }
 
-  /** Removes the velocity component pushing into walls the controller collided with this step. */
-  private slideAlongWalls(): void {
+  /** The way the ground under them faces, from whoever probed it (kerbs seen from the side do not count). */
+  standOn(nx: number, ny: number, nz: number): void {
+    if (ny < SLOPE_NORMAL_Y) return;
+    this.slope.x = -nx / ny;
+    this.slope.z = -nz / ny;
+  }
+
+  /**
+   * What walls stopped is gone from the velocity, too: of the speed into a wall only what this step really covered is kept.
+   * What can be stepped on is no wall: it takes a few steps to get over a kerb, at full speed.
+   */
+  private slideAlongWalls(dt: number): void {
     const count = this.kcc.numComputedCollisions();
     for (let i = 0; i < count; i++) {
       const c = this.kcc.computedCollision(i, this.contact ?? undefined);
       if (!c) continue;
       this.contact = c;
-      const n = c.normal2;
+      // From the thing to the character.
+      const n = c.normal1;
       if (Math.abs(n.y) > 0.7) continue; // floor or ceiling, handled by grounding
-      if (c.collider) this.pushLoose(c.collider, c.normal1, c.witness1);
+      if (c.collider) this.pushLoose(c.collider, n, c.witness1);
+      if (n.y > EDGE_NORMAL_Y) continue;
       const len = Math.hypot(n.x, n.z) || 1;
       const nx = n.x / len;
       const nz = n.z / len;
       const into = this.velocity.x * nx + this.velocity.z * nz;
-      if (into < 0) {
-        this.velocity.x -= into * nx;
-        this.velocity.z -= into * nz;
+      const covered = Math.min(0, (this.moved.x * nx + this.moved.z * nz) / dt);
+      if (into < covered && !this.isStep(c.collider, nx, nz)) {
+        this.velocity.x += (covered - into) * nx;
+        this.velocity.z += (covered - into) * nz;
       }
     }
+  }
+
+  /** Whether what stands in the way toward (−nx, −nz) is low enough to step on: nothing there at step height. */
+  private isStep(collider: Collider | null, nx: number, nz: number): boolean {
+    if (collider && (membershipOf(collider.collisionGroups()) & Group.CHARACTER) !== 0) return false;
+    const { x, y, z } = this.pos;
+    const reach = MOTOR.radius + MOTOR.skin + 0.1;
+    return !this.physics.castRay(x, y + STEP_PROBE, z, -nx, 0, -nz, reach, this.hit, PROBE_GROUPS);
   }
 
   /**

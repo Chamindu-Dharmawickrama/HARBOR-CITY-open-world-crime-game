@@ -697,6 +697,9 @@ export class NpcCharacter {
     input.mode = seat || this.state === 'getUp' ? 'ground' : motor.mode;
     input.speed = seat || this.state === 'getUp' ? 0 : motor.speed;
     input.course = courseOf(motor.velocity.x, motor.velocity.z, this.view.heading);
+    input.x = this.view.root.position.x;
+    input.z = this.view.root.position.z;
+    this.animator.footwork = this.animStride === 1;
     input.crouched = this.state === 'combat' && motor.crouched;
     input.verticalSpeed = motor.velocity.y;
     const aim = this.aim;
@@ -711,6 +714,17 @@ export class NpcCharacter {
     input.lookYaw = this.headYaw;
     this.animator.update(input, due, this.pose);
     this.view.applyPose(this.pose);
+    if (this.view.near && !seat) this.plantFeet(due);
+  }
+
+  /** Close by, the feet lie on the slope that the last look at the ground found. */
+  private plantFeet(dt: number): void {
+    const { slope, grounded } = this.motor;
+    const level = Math.abs(slope.x) + Math.abs(slope.z) < LEVEL_GROUND;
+    if (level && !this.view.planted) return;
+    hillside.root = this.view.root.position;
+    hillside.slope = slope;
+    this.view.plantFeet(hillside, grounded ? this.animator.footPlanting : 0, dt);
   }
 
   /**
@@ -766,6 +780,18 @@ export class NpcCharacter {
   }
 }
 
+/** Rise per metre below which feet need no help. */
+const LEVEL_GROUND = 0.01;
+/** The ground near somebody, taken as a plane. */
+const hillside = {
+  root: { x: 0, y: 0, z: 0 },
+  slope: { x: 0, z: 0 },
+  groundHeight(x: number, _fromY: number, z: number, _maxDrop: number, normal: THREE.Vector3): number {
+    const { root, slope } = this;
+    normal.set(-slope.x, 1, -slope.z).normalize();
+    return root.y + slope.x * (x - root.x) + slope.z * (z - root.z);
+  },
+};
 const local = new THREE.Vector3();
 const quat = new THREE.Quaternion();
 const toBody = new THREE.Vector3();

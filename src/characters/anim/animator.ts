@@ -3,6 +3,7 @@ import { Rng } from '../../core/rng';
 import { BONE_INDEX, UPPER_BODY_BONES } from '../rig/skeleton-def';
 import { Blend1D } from './blend-1d';
 import type { Clip, ClipLibrary } from './clip';
+import { Footwork } from './footwork';
 import { GaitWheel } from './gait-wheel';
 import { hipTurnFor, turnHips } from './hip-turn';
 import { NEUTRAL_STYLE, type IdleArms, type MotionStyle } from './motion-style';
@@ -43,6 +44,9 @@ export interface AnimatorInput {
   speed: number;
   /** Way of travel as seen from the body: radians, 0 = straight ahead, + = to the left (see `courseOf`). */
   course: number;
+  /** Where the body is drawn in the world (m): standing feet keep their place there. Not a number = from speed and course. */
+  x: number;
+  z: number;
   crouched: boolean;
   verticalSpeed: number;
   /** 0..1 while climbing. */
@@ -140,6 +144,9 @@ const IDLE_ARMS: Record<Exclude<IdleArms, 'hang'>, ClipName> = {
 /** Seconds standing still before the arms settle into the person's habit. */
 const ARMS_SETTLE = 1.2;
 const STANCE_SHIFT = 1.3;
+/** Below this speed (m/s) somebody stands; the first step begins with the left foot under the body at this phase. */
+const STILL = 0.1;
+const PASSING = 0.27;
 /** How fast the shown way of travel and the turn of the pelvis follow (1/s). */
 const COURSE_EASE = 16;
 const HIP_EASE = 10;
@@ -174,6 +181,8 @@ export function emptyAnimatorInput(): AnimatorInput {
     mode: 'ground',
     speed: 0,
     course: 0,
+    x: Number.NaN,
+    z: Number.NaN,
     crouched: false,
     verticalSpeed: 0,
     climbProgress: 0,
@@ -248,6 +257,10 @@ export class Animator {
   /** Way of travel as shown, and how far the pelvis has turned toward it (radians, + = to the left). */
   private course = 0;
   private hipTurn = 0;
+  /** Off for people too far away to see their feet. */
+  footwork = true;
+  private readonly feet = new Footwork();
+  private still = true;
   // Standing: the stance pose (blended while shifting weight), its clock and the next shift.
   private readonly idlePose = new Pose();
   private idleClock = 0;
@@ -258,11 +271,11 @@ export class Animator {
   /** Seconds standing still (the idle arm habit settles in after a moment). */
   private stillTime = 0;
   private idleArmsWeight = 0;
-  // Body dynamics: smoothed acceleration and turn rate, exertion and the breath cycle.
-  private lastSpeed = 0;
-  private accel = 0;
-  private lastHeading = Number.NaN;
-  private turnRate = 0;
+  // Body dynamics: smoothed acceleration (m/s², ahead and to the left), exertion and the breath cycle.
+  private lastVx = Number.NaN;
+  private lastVz = Number.NaN;
+  private pushAhead = 0;
+  private pushLeft = 0;
   private exertion = 0;
   private breathPhase: number;
 
@@ -419,6 +432,7 @@ export class Animator {
     this.stateTime += dt;
     this.updateStance(input, dt);
     this.updateCourse(input, dt);
+    this.startWalking(input);
     this.evaluateState(input, dt, this.statePose);
     // Clips move the pelvis in reference metres: scale to this body.
     for (let k = 0; k < 3; k++) this.statePose.hips[k] *= this.scale;
@@ -535,6 +549,29 @@ export class Animator {
     }
     this.last.copy(out);
     if (this.hipTurn !== 0) turnHips(out, this.hipTurn);
+    this.placeFeet(input, dt, out);
+  }
+
+  /** Feet that stand stay where they are while somebody starts, stops or turns. */
+  private placeFeet(input: AnimatorInput, dt: number, out: Pose): void {
+    const wheel = this.state === 'locomotion' ? this.loco : this.state === 'crouch' ? this.crouch : null;
+    if (!wheel || !this.footwork || this.collapse > 0 || this.fade < 1) {
+      this.feet.release();
+      return;
+    }
+    const shifting = this.stanceFade < 1 && this.state === 'locomotion';
+    this.feet.update(out, input, wheel.phase, wheel.stance, dt, this.scale, shifting);
+  }
+
+  /** The first step: one foot swings past the other one, which bears the weight. Sideways the foot on that side goes first. */
+  private startWalking(input: AnimatorInput): void {
+    const still = input.speed < STILL;
+    if (this.still && !still) {
+      const sideways = Math.sin(this.course);
+      const left = Math.abs(sideways) > 0.5 ? sideways > 0 : this.stance === 2;
+      this.loco.phase = this.crouch.phase = left ? PASSING + 0.5 : PASSING;
+    }
+    this.still = still;
   }
 
   /** The way of travel and the turn of the pelvis toward it follow what the motor does, a moment later. */
@@ -721,16 +758,24 @@ export class Animator {
   private applyDynamics(input: AnimatorInput, dt: number, out: Pose): void {
     const B = BONE_INDEX;
     if (dt > 0) {
-      const a = (input.speed - this.lastSpeed) / dt;
-      this.accel += (clamp(a, -8, 8) - this.accel) * Math.min(1, dt * 6);
-      if (Number.isNaN(this.lastHeading)) this.lastHeading = input.heading;
-      let dh = input.heading - this.lastHeading;
-      if (dh > Math.PI) dh -= 2 * Math.PI;
-      else if (dh < -Math.PI) dh += 2 * Math.PI;
-      this.turnRate += (clamp(dh / dt, -6, 6) - this.turnRate) * Math.min(1, dt * 5);
+      // Acceleration over the ground, seen from the body: starting, stopping and turning alike.
+      const way = input.heading + input.course;
+      const vx = Math.sin(way) * input.speed;
+      const vz = Math.cos(way) * input.speed;
+      if (Number.isNaN(this.lastVx)) {
+        this.lastVx = vx;
+        this.lastVz = vz;
+      }
+      const ax = clamp((vx - this.lastVx) / dt, -20, 20);
+      const az = clamp((vz - this.lastVz) / dt, -20, 20);
+      const sin = Math.sin(input.heading);
+      const cos = Math.cos(input.heading);
+      const k = Math.min(1, dt * 7);
+      this.pushAhead += (ax * sin + az * cos - this.pushAhead) * k;
+      this.pushLeft += (ax * cos - az * sin - this.pushLeft) * k;
+      this.lastVx = vx;
+      this.lastVz = vz;
     }
-    this.lastSpeed = input.speed;
-    this.lastHeading = input.heading;
     if (this.state === 'dead') return;
 
     // Exertion builds over a few seconds of running and fades over half a minute.
@@ -750,10 +795,10 @@ export class Animator {
     out.addEuler(B.clavicleR, 0, 0, -depth * 0.9);
 
     if (this.state !== 'locomotion') return;
-    // Lean into acceleration (forward speeding up, back slowing down) …
-    const forward = clamp(Math.atan(this.accel / GRAVITY) * RAD2DEG * 0.6, -6, 8);
-    // … and into turns (turning left, heading increasing, leans left: Z−), the eyes kept level.
-    const side = -clamp(Math.atan((input.speed * this.turnRate) / GRAVITY) * RAD2DEG * 0.7, -12, 12);
+    // Lean into the acceleration, the eyes kept level: forward (back while braking) …
+    const forward = clamp(Math.atan(this.pushAhead / GRAVITY) * RAD2DEG * 0.6, -8, 10);
+    // … and to the side, in a turn as well (to the left: Z−).
+    const side = -clamp(Math.atan(this.pushLeft / GRAVITY) * RAD2DEG * 0.7, -12, 12);
     if (forward !== 0 || side !== 0) {
       out.addEuler(B.hips, 0, 0, side * 0.35);
       out.addEuler(B.spine, forward * 0.45, 0, side * 0.35);

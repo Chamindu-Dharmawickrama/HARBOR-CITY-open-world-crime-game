@@ -405,6 +405,7 @@ export function synthesizeGait(spec: GaitSpec): GaitResult {
     speed: spec.speed,
     direction: spec.direction ?? 0,
     crouched: spec.crouched ?? false,
+    stance: spec.stance,
   };
   return { clip, maxLowering, maxSlip, minClearance };
 }

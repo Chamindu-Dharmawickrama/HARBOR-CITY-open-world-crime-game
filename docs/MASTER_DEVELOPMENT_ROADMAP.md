@@ -494,6 +494,25 @@ order; this is what the code adds to it.
 - *Cost:* 0.004 ms per person and picture walking straight ahead (as before), 0.0085 ms sideways; 35 ms more while loading.
 - *To look at:* `?scene=lab`, then `lab cast random 4 8` and `lab mode compass 1.4` (also `4.6` and `1.8 low`).
 
+**P2-06 · Start, stop, turn, feet** · **done**
+
+- *Walls:* `CharacterMotor.slideAlongWalls` used the normal of the wall the wrong way round. Of the speed into a wall only what
+  the step really covered is kept now; kerbs and steps up to 0.42 m are not walls and cost no speed.
+- *Acceleration:* the player starts as before, takes a little longer from a walk to a run and to stop (`PLAYER_PACE`: 26, 14
+  and 21 m/s²). Fighters, officers and the crowd keep theirs: the arena test depends on their pace.
+- *Starting, stopping, turning* (`footwork.ts`, `leg-solver.ts`): instead of fixed clips, each foot is followed. A foot on the
+  ground stays there until the body has moved or turned away from it, then it takes a step to where it is needed; a hard stop is
+  caught by the front foot. A clip fits one size of turn only, this fits all, and costs nothing while somebody just walks.
+- *Lean:* by the acceleration in every direction, so people lean into a start, a stop and a turn.
+- *Slopes:* `CharacterView.plantFeet` tilts each foot with the ground. People nearby do it as well, with the slope that the
+  look at the ground under them finds anyway (no additional rays).
+- *Result (REG-C04, REG-C07, REG-C09):* a start, a stop and a turn show within 100 ms; standing feet slide less than 5 cm and sink
+  less than 2 cm in thirteen cases, up to a run that turns back. On a slope of 10 %, heel and toe are within 2 cm of where they are on
+  level ground, standing and walking (before: up to 3.4 cm). Running into a wall leaves less than 0.3 m/s (before: 4.6 m/s); a
+  running jump still reaches a ledge of 0.9 m.
+- *Cost:* 0.0005 to 0.001 ms per person who starts, stops or turns; 0.003 ms per person nearby on a slope, nothing on level ground.
+- *To look at:* `?scene=lab`, then `lab cast player` and `lab mode stops 1.5` (also `4.6`), camera `lab cam side`.
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.

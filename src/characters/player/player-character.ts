@@ -186,6 +186,7 @@ export class PlayerCharacter {
     private readonly respawnPoint: () => { x: number; y: number; z: number; yaw: number },
   ) {
     this.motor = new CharacterMotor(physics, env, x, y, z);
+    this.motor.weighty = true;
     this.coverProbe = new PlayerCover(physics);
     this.lying = new LyingBody(physics, env);
   }

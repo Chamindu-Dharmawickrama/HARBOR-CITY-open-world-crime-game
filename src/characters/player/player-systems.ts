@@ -199,6 +199,8 @@ export class PlayerPresentation implements RenderSystem {
     input.mode = motor.mode;
     input.speed = motor.speed;
     input.course = courseOf(motor.velocity.x, motor.velocity.z, this.yaw);
+    input.x = pose.x;
+    input.z = pose.z;
     input.crouched = motor.crouched;
     input.verticalSpeed = motor.velocity.y;
     input.climbProgress = motor.climbProgress;

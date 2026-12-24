@@ -10,9 +10,10 @@ const FOOT_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.PROP | Group.V
 export function createGroundQuery(physics: PhysicsWorld): GroundQuery {
   const hit = createRayHit();
   return {
-    groundHeight(x, fromY, z, maxDrop) {
-      if (!physics.castRay(x, fromY, z, 0, -1, 0, maxDrop, hit, FOOT_GROUPS)) return null;
-      return hit.ny > 0.6 ? hit.y : null;
+    groundHeight(x, fromY, z, maxDrop, normal) {
+      if (!physics.castRay(x, fromY, z, 0, -1, 0, maxDrop, hit, FOOT_GROUPS) || hit.ny <= 0.6) return null;
+      normal.set(hit.nx, hit.ny, hit.nz);
+      return hit.y;
     },
   };
 }

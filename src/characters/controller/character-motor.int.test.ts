@@ -27,6 +27,8 @@ function course(): { physics: PhysicsWorld; motor: (x: number, y: number, z: num
   box(-5, 0, -10, 5, 0.3, -6); // 0.3 m step
   box(37, 0, -3, 43, 10, 3); // 10 m platform
   box(-15, 1.3, -25, -5, 2, -15); // low ceiling (1.3 m clearance)
+  box(-28, 0, -10, -22, 0.4, -6); // 0.4 m step
+  box(-20, 0, 20, -10, 0.9, 30); // 0.9 m ledge: within reach of a jump
   physics.world.step();
   const env = { waterLevel: WATER, isWater: (x: number) => x < -30 };
   return { physics, motor: (x, y, z) => new CharacterMotor(physics, env, x, y, z) };
@@ -256,5 +258,72 @@ describe('CharacterMotor (Rapier character controller)', () => {
     };
     standUp(false);
     standUp(true);
+  });
+
+  describe('REG-C09: a wall takes away the speed into it', () => {
+    it('running straight into a wall leaves no speed', () => {
+      const { physics, motor } = course();
+      const m = motor(20, 0, 5);
+      run(physics, m, 1.6, { moveZ: 1 });
+      expect(m.position.z).toBeGreaterThan(9.5);
+      expect(m.velocity.z).toBeLessThan(0.3);
+      // Turning away, nothing is left that would hold the runner back or push along the wall.
+      run(physics, m, 0.05, { moveZ: -1 });
+      expect(m.velocity.z).toBeLessThan(-0.4);
+    });
+
+    it('running along a wall keeps the speed along it, and its end gives no push', () => {
+      const { physics, motor } = course();
+      const m = motor(17, 0, 8);
+      const diagonal = { moveX: Math.SQRT1_2, moveZ: Math.SQRT1_2 };
+      run(physics, m, 1.4, diagonal);
+      expect(m.position.z).toBeLessThan(9.75);
+      expect(m.velocity.z).toBeLessThan(0.3);
+      expect(m.velocity.x).toBeGreaterThan(MOTOR.runSpeed * Math.SQRT1_2 * 0.95);
+      let last = m.velocity.z;
+      let push = 0;
+      for (let i = 0; i < 180 && m.position.z < 12; i++) {
+        run(physics, m, DT, diagonal);
+        push = Math.max(push, m.velocity.z - last);
+        last = m.velocity.z;
+      }
+      expect(m.position.z).toBeGreaterThan(11);
+      expect(push).toBeLessThan(MOTOR.groundAccel * DT * 1.05);
+    });
+
+    it('a kerb climbed at a run costs no speed', () => {
+      for (const [x, height] of [
+        [0, 0.3],
+        [-25, 0.4],
+      ] as const) {
+        const { physics, motor } = course();
+        const m = motor(x, 0, -14);
+        let slowest = Infinity;
+        run(physics, m, 0.6, { moveZ: 1 });
+        for (let i = 0; i < 180 && m.position.z < -8; i++) {
+          run(physics, m, DT, { moveZ: 1 });
+          slowest = Math.min(slowest, m.velocity.z);
+        }
+        expect(m.position.y, `${height} m`).toBeCloseTo(height, 1);
+        expect(slowest, `${height} m`).toBeGreaterThan(MOTOR.runSpeed * 0.8);
+      }
+    });
+
+    it('a jump still reaches a ledge, with a run-up and from right beside it', () => {
+      for (const [from, before] of [
+        [17, 18.2],
+        [19.55, 19.6],
+      ] as const) {
+        const { physics, motor } = course();
+        const m = motor(-15, 0, from);
+        run(physics, m, 0.2);
+        for (let i = 0; i < 120 && m.position.z < before; i++) run(physics, m, DT, { moveZ: 1 });
+        // Looking away, so that the hands do not catch the ledge: this is about the jump.
+        m.yaw = Math.PI;
+        run(physics, m, 1.2, { moveZ: 1, faceYaw: Math.PI }, { jump: true });
+        expect(m.position.y, `from ${from}`).toBeCloseTo(0.9, 1);
+        expect(m.position.z, `from ${from}`).toBeGreaterThan(20);
+      }
+    });
   });
 });

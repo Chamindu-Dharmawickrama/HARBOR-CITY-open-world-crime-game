@@ -156,7 +156,7 @@ export class CollisionRig {
     const body = options.player ? this.createPlayer(engine, water, options.player) : null;
     this.player = body?.player ?? null;
     this.playerView = body?.presentation.view ?? null;
-    this.crowd = options.crowd ? this.createCrowd(engine, options.crowd, specs) : null;
+    this.crowd = options.crowd ? this.createCrowd(engine, options.crowd, ground, specs) : null;
     this.population =
       site && options.population
         ? setupPopulation(engine, site.model, this.vehicles, this.props, null)
@@ -285,9 +285,9 @@ export class CollisionRig {
     return body;
   }
 
-  private createCrowd(engine: Engine, line: CrowdLine, props: readonly PropSpec[]): Crowd {
+  private createCrowd(engine: Engine, line: CrowdLine, ground: Ground, props: readonly PropSpec[]): Crowd {
     const { npcs, manager } = this.vehicles;
-    const nav = new SidewalkNav(straightSidewalk(line), () => 'meridian');
+    const nav = new SidewalkNav(straightSidewalk(line, ground), () => 'meridian');
     const middle = (line.z0 + line.z1) / 2;
     const crowd = new Crowd(
       {
@@ -397,13 +397,13 @@ function buildGround(engine: Engine, ground: Ground, solids: readonly Solid[]): 
 }
 
 /** The part of a city layout the crowd reads, for one straight sidewalk. */
-function straightSidewalk({ x, z0, z1 }: CrowdLine): CityLayout {
+function straightSidewalk({ x, z0, z1 }: CrowdLine, ground: Ground): CityLayout {
   const spacing = 12;
   const count = Math.floor((z1 - z0) / spacing) + 1;
   const sidewalks: CityLayout['sidewalks'] = Array.from({ length: count }, (_, id) => ({
     id,
     x,
-    y: 0,
+    y: heightAt(ground, z0 + id * spacing),
     z: z0 + id * spacing,
     links: [id + 1, id - 1].filter((n) => n >= 0 && n < count),
     crossingJunction: -1,

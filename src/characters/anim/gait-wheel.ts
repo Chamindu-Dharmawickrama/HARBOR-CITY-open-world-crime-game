@@ -72,6 +72,7 @@ export class GaitWheel {
   private readonly b: Part;
   /** Weight of part b. */
   private turn = 0;
+  private speed = 0;
 
   constructor(
     library: ClipLibrary,
@@ -94,6 +95,7 @@ export class GaitWheel {
   update(speed: number, angle: number, dt: number, out: Pose, scale = 1, rest: Pose | null = null): void {
     this.rest = rest;
     this.restTime += dt;
+    this.speed = speed;
     const covered = this.choose(speed, wrapAngle(angle));
     const rate =
       speed > STANDING && covered > 0
@@ -111,6 +113,12 @@ export class GaitWheel {
    */
   sampleShifted(offset: number, out: Pose, mask?: Uint8Array): void {
     this.read((((this.phase + offset) % 1) + 1) % 1, out, mask);
+  }
+
+  /** Share of the cycle for which a foot stands, at the speed of the last update. */
+  get stance(): number {
+    const { a, b, turn } = this;
+    return this.speed <= STANDING ? 1 : stanceOf(a) * (1 - turn) + (turn > 0 ? stanceOf(b) * turn : 0);
   }
 
   /** Picks the clips and their weights; returns the ground one cycle covers (m, 0 = standing). */
@@ -165,6 +173,10 @@ export class GaitWheel {
     hi.sample(phase * hi.duration, scratch, mask);
     blendPoses(out, scratch, k, out, mask);
   }
+}
+
+function stanceOf(part: Part): number {
+  return part.lo ? part.lo.stance * (1 - part.k) + part.hi.stance * part.k : part.hi.stance;
 }
 
 /** The way from angle a to angle b, turning left (0..2π). */
