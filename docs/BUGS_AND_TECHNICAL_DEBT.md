@@ -44,6 +44,7 @@ finding is fixed; its text below still describes the state at the audit.
 | K-08 | Every flat roof collides 1.1 m above the drawn roof | High | test, play | P1-11, done |
 | K-09 | Pitched and sawtooth roofs have no collider | Low | test | P4-07 |
 | K-10 | One walks and drives through dock cranes and roof equipment | Medium | play | P1-11, done |
+| K-11 | A flat wall stops a car that slides along it | High | test | P3-02, done |
 | V-01 | Wheels never come off | Medium | test | P1-08, done |
 | V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08, done |
 | V-03 | Landing on the roof does no damage | High | test | P1-08, done |
@@ -770,6 +771,18 @@ four have none. **Responsible.** `src/world/props/prop-library.ts`. **Also affec
 player drives cars; cover and bullets on the mission roofs; cameras. **Fix.** Collider shapes for these types: four
 boxes for a crane, one or two for the others. **Risk.** Low. Paths of missions and jobs at the docks need a check, and
 one box per type is no longer enough in the data.
+
+### K-11 · A flat wall stops a car that slides along it
+
+Confirmed (test) · Found and fixed in P3-02 · Test: REG-K11
+
+**What happens.** After a glancing hit a car slides along the wall. In 3 of 18 slides along one smooth wall it got a
+second blow out of nowhere, up to 9 m/s (32 km/h), with the damage and the sound of a crash. **Why.** When the hull of a
+car lies a hair's breadth inside the wall, Rapier can get the direction of the contact wrong, by 6 to 20°, so part of
+the push goes against the car's way. It happens with the convex hull only, not with a box. **Responsible.**
+`RaycastVehicle.createColliders()`. **Also affected.** Any car that slides along walls, barriers or other cars, also the
+AI's. **Fix.** The hull keeps 5 mm away from what it touches (contact skin): no such blow in 28 different slides. **Risk.** Low:
+the hull is 5 mm larger all round.
 
 ### V-01 · Wheels never come off
 

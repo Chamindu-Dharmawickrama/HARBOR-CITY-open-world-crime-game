@@ -39,6 +39,12 @@ export const GRAVITY = 9.81;
  */
 const BARE_HUB = { size: 0.6, grip: 0.3, lock: 1e5 } as const;
 const SUBSTEPS = 4;
+/**
+ * The hull keeps this far from what it touches (m). Once a convex hull is a hair's breadth inside a wall, Rapier
+ * can get the direction of the contact wrong, by up to 20°: a car sliding along a flat wall was then stopped by it.
+ */
+const HULL_SKIN = 0.005;
+
 /** How a car's underside is cut away: up by `lift` over the overhangs and the sills (m). */
 const UNDERCUT = { lift: 0.2, overhang: 0.75, sill: 0.2 } as const;
 /** Below this forward speed the slip ratio uses a fixed denominator (keeps wheel spin stable). */
@@ -327,6 +333,7 @@ export class RaycastVehicle implements VehicleSim {
       d.kind === 'bike' ? null : rapier.ColliderDesc.convexHull(bodyHull(halfWidth, bodyHeight, d.length));
     const main = (cut ?? rapier.ColliderDesc.cuboid(halfWidth, bodyHeight / 2, d.length / 2))
       .setTranslation(0, d.clearance + bodyHeight / 2, centreZ)
+      .setContactSkin(HULL_SKIN)
       .setCollisionGroups(VEHICLE_GROUPS)
       .setFriction(0.45)
       .setRestitution(0.15)

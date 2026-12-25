@@ -200,7 +200,7 @@ removes the mark. When a test starts to pass by accident, Vitest reports that as
 
 | File in `src/game/rig` | Covers |
 |---|---|
-| `vehicle-crash.int.test.ts` | REG-K01, REG-K02, REG-V01 to REG-V03, REG-V06, REG-A04 (glass) |
+| `vehicle-crash.int.test.ts` | REG-K01, REG-K02, REG-K11, REG-V01 to REG-V03, REG-V06, REG-A04 (glass) |
 | `people-and-cars.int.test.ts` | REG-K03, REG-K05 to REG-K07, REG-S02 |
 | `falls.int.test.ts` | REG-K04, REG-C01 |
 | `display-rate.int.test.ts` | REG-R01, REG-R02, PV-7 |
@@ -298,6 +298,7 @@ section 4.
 | **REG-K08** | Height of every flat roof against its collider; walking against the parapet | At most 2 cm of difference; the parapet blocks | 1.10 m on all 605 roofs | City | P1-11 |
 | **REG-K09** | A box dropped on every pitched and sawtooth roof | It rests on the drawn roof, ± 10 cm | Sinks in | City | P4-07 |
 | **REG-K10** | Player and car against crane, water tank, air-conditioning unit, billboard | Both are stopped | No resistance | City, Browser | P1-11 |
+| **REG-K11** | Sedan at 40 and 60 km/h along a flat wall, at 10 to 34° | Every push is square to the wall, ± 3° | Up to 20° off, up to 9 m/s against the way of the car | Rig | P3-02 |
 
 ### Vehicles
 
