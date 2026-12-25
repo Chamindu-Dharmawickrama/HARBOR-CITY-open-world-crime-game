@@ -1,5 +1,6 @@
 import { BONE_COUNT, BONE_INDEX, BONES, type BoneName } from '../rig/skeleton-def';
 import type { Pose } from './pose';
+import { Timeline } from './timeline';
 
 /** A key: [normalised time 0..1, x°, y°, z°] (Euler angles in degrees, or metres for hips). */
 export type Key = readonly [number, number, number, number];
@@ -36,7 +37,9 @@ export interface ClipDef {
 
 interface Track {
   bone: number;
-  keys: readonly Key[];
+  line: Timeline;
+  /** x, y, z per key. */
+  values: Float64Array;
 }
 
 /**
@@ -63,7 +66,9 @@ export class Clip {
   /** It moves the pelvis: nobody can walk meanwhile. */
   readonly whole: boolean;
   private readonly tracks: Track[];
-  private readonly hipsKeys: readonly Key[] | null;
+  private readonly hipsTrack: Track | null;
+  /** The key times of the tracks: mostly all of them have the same. */
+  private readonly lines: Timeline[] = [];
   private readonly tmp = new Float64Array(3);
 
   constructor(def: ClipDef) {
@@ -84,12 +89,18 @@ export class Clip {
     this.bones = new Uint8Array(BONE_COUNT);
     for (const bone of BONES) {
       const keys = def.tracks[bone];
-      if (keys && keys.length > 0)
-        this.tracks.push({ bone: BONE_INDEX[bone], keys: validateKeys(def.name, bone, keys) });
+      if (keys && keys.length > 0) this.tracks.push(this.track(BONE_INDEX[bone], bone, keys));
     }
     for (const { bone } of this.tracks) this.bones[bone] = 1;
     this.whole = this.bones[BONE_INDEX.hips] === 1;
-    this.hipsKeys = def.hips && def.hips.length > 0 ? validateKeys(def.name, 'hips', def.hips) : null;
+    this.hipsTrack = def.hips && def.hips.length > 0 ? this.track(BONE_INDEX.hips, 'hips', def.hips) : null;
+  }
+
+  private track(bone: number, label: string, keys: readonly Key[]): Track {
+    validateKeys(this.name, label, keys);
+    let line = this.lines.find((l) => l.has(keys));
+    if (!line) this.lines.push((line = new Timeline(keys, this.loop)));
+    return { bone, line, values: Float64Array.from(keys.flatMap((k) => k.slice(1))) };
   }
 
   /**
@@ -100,13 +111,14 @@ export class Clip {
   sample(time: number, out: Pose, mask?: Uint8Array): void {
     out.identity();
     const t = this.normalized(time);
+    for (const line of this.lines) line.seek(t);
     for (const track of this.tracks) {
       if (mask && mask[track.bone] === 0) continue;
-      evaluate(track.keys, t, this.loop, this.tmp);
+      track.line.read(track.values, this.tmp);
       out.setEuler(track.bone, this.tmp[0], this.tmp[1], this.tmp[2]);
     }
-    if (this.hipsKeys && (!mask || mask[BONE_INDEX.hips] !== 0)) {
-      evaluate(this.hipsKeys, t, this.loop, this.tmp);
+    if (this.hipsTrack && (!mask || mask[BONE_INDEX.hips] !== 0)) {
+      this.hipsTrack.line.read(this.hipsTrack.values, this.tmp);
       out.hips[0] = this.tmp[0];
       out.hips[1] = this.tmp[1];
       out.hips[2] = this.tmp[2];
@@ -123,79 +135,13 @@ export class Clip {
   }
 }
 
-function validateKeys(clip: string, bone: string, keys: readonly Key[]): readonly Key[] {
+function validateKeys(clip: string, bone: string, keys: readonly Key[]): void {
   for (let i = 0; i < keys.length; i++) {
     const t = keys[i][0];
     if (t < 0 || t > 1 || (i > 0 && t <= keys[i - 1][0])) {
       throw new Error(`Clip ${clip}/${bone}: key times must increase within [0, 1]`);
     }
   }
-  return keys;
-}
-
-/** Catmull-Rom interpolation of key values at normalised time t. */
-function evaluate(keys: readonly Key[], t: number, loop: boolean, out: Float64Array): void {
-  const n = keys.length;
-  if (n === 1) {
-    const k = keys[0];
-    out[0] = k[1];
-    out[1] = k[2];
-    out[2] = k[3];
-    return;
-  }
-  // Find segment i such that keys[i].t <= t < keys[i+1].t (wrapping for loops).
-  let i = n - 1;
-  for (let k = 0; k < n; k++) {
-    if (keys[k][0] > t) {
-      i = k - 1;
-      break;
-    }
-  }
-  let t0: number;
-  let t1: number;
-  let i0: number;
-  let i1: number;
-  if (i < 0) {
-    if (!loop) return copyKey(keys[0], out);
-    i0 = n - 1;
-    i1 = 0;
-    t0 = keys[n - 1][0] - 1;
-    t1 = keys[0][0];
-  } else if (i === n - 1) {
-    if (!loop) return copyKey(keys[n - 1], out);
-    i0 = n - 1;
-    i1 = 0;
-    t0 = keys[n - 1][0];
-    t1 = keys[0][0] + 1;
-  } else {
-    i0 = i;
-    i1 = i + 1;
-    t0 = keys[i0][0];
-    t1 = keys[i1][0];
-  }
-  const u = t1 > t0 ? (t - t0 + (t < t0 ? 1 : 0)) / (t1 - t0) : 0;
-  const prev = loop ? (i0 - 1 + n) % n : Math.max(0, i0 - 1);
-  const next = loop ? (i1 + 1) % n : Math.min(n - 1, i1 + 1);
-  const p0 = keys[prev];
-  const p1 = keys[i0];
-  const p2 = keys[i1];
-  const p3 = keys[next];
-  const u2 = u * u;
-  const u3 = u2 * u;
-  for (let c = 1; c <= 3; c++) {
-    const a = p0[c];
-    const b = p1[c];
-    const d = p2[c];
-    const e = p3[c];
-    out[c - 1] =
-      0.5 * (2 * b + (-a + d) * u + (2 * a - 5 * b + 4 * d - e) * u2 + (-a + 3 * b - 3 * d + e) * u3);
-  }
-}
-
-function copyKey(key: Key, out: Float64Array): void {
-  out[0] = key[1];
-  out[1] = key[2];
-  out[2] = key[3];
 }
 
 export type ClipLibrary = Readonly<Record<string, Clip>>;

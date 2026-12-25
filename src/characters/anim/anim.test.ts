@@ -96,6 +96,39 @@ describe('Clip', () => {
     expect(angleX(out, 'head')).toBeCloseTo(40, 3);
   });
 
+  it('bones keep key times of their own, and loops run on past the last key', () => {
+    const nod = new Clip({
+      name: 'nod',
+      duration: 1,
+      loop: true,
+      tracks: {
+        head: [
+          [0.25, 0, 0, 0],
+          [0.75, 20, 0, 0],
+        ],
+        chest: [
+          [0, 10, 0, 0],
+          [0.5, 30, 0, 0],
+        ],
+        neck: [[0, 5, 0, 0]],
+      },
+    });
+    const out = new Pose();
+    for (const [at, head, chest] of [
+      [0.25, 0, 20],
+      [0.75, 20, 20],
+      // Before the first key and after the last one of the head: half way between the two.
+      [0, 10, 10],
+      [1, 10, 10],
+      [0.5, 10, 30],
+    ]) {
+      nod.sample(at, out);
+      expect(angleX(out, 'head'), `head at ${at}`).toBeCloseTo(head, 3);
+      expect(angleX(out, 'chest'), `chest at ${at}`).toBeCloseTo(chest, 3);
+      expect(angleX(out, 'neck')).toBeCloseTo(5, 3);
+    }
+  });
+
   it('rejects malformed keys and duplicate clip names', () => {
     expect(
       () =>
