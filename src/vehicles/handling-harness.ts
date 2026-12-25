@@ -11,6 +11,7 @@ import type { VehicleDef } from './vehicle-def';
  */
 const DT = 1 / 60;
 const KMH = 3.6;
+const DEG = 180 / Math.PI;
 
 export interface Pad {
   physics: PhysicsWorld;
@@ -376,6 +377,78 @@ export function brakeInTurn(
     maxSideslip = Math.max(maxSideslip, Math.abs(sideslip(p)));
   }
   return { maxSideslip, decelG: v0 / t / 9.81 };
+}
+
+/** Lean of the body in degrees (+: to the right), of a motorbike with the lean its rider sees. */
+function rollOf(p: Pad): number {
+  const { x, y, z, w } = p.vehicle.body.rotation();
+  return (Math.asin(2 * (x * y + w * z)) - p.vehicle.lean) * DEG;
+}
+
+/** How far the nose is down, in degrees. */
+function diveOf(p: Pad): number {
+  const { x, y, z, w } = p.vehicle.body.rotation();
+  return Math.asin(2 * (w * x - y * z)) * DEG;
+}
+
+/**
+ * How the body moves on its springs: lean in a steady bend at 50 km/h and half the grip, and the dip of the nose
+ * under full braking from 80 km/h, both in degrees per g; `sway`: the greatest lean on the way into the bend ÷
+ * the steady one; `calm`: seconds after the bend until it leans less than a tenth of that.
+ */
+export function bodyMotion(
+  rapier: Rapier,
+  def: VehicleDef,
+): { rollPerG: number; divePerG: number; sway: number; calm: number } {
+  const p = createPad(rapier, def);
+  const c = p.vehicle.controls;
+  launch(p, 50);
+  let peak = 0;
+  let roll = 0;
+  let g = 0;
+  let n = 0;
+  for (let t = 0; t < 4; t += DT) {
+    c.steer = -0.45 * Math.min(1, t / 0.3);
+    holdSpeed(p, 50);
+    p.step();
+    peak = Math.max(peak, Math.abs(rollOf(p)));
+    if (t < 2.5) continue;
+    roll += Math.abs(rollOf(p));
+    g += Math.abs(p.vehicle.telemetry.lateralG);
+    n++;
+  }
+  let calm = 0;
+  for (let t = 0; t < 4; t += DT) {
+    c.steer = -0.45 * Math.max(0, 1 - t / 0.3);
+    p.step();
+    if (Math.abs(rollOf(p)) > (0.1 * roll) / n) calm = t;
+  }
+  const b = createPad(rapier, def);
+  launch(b, 80);
+  b.vehicle.controls.brake = 1;
+  b.step(0.7);
+  let dive = 0;
+  let slowing = 0;
+  for (let t = 0; t < 0.7; t += DT) {
+    b.step();
+    dive += diveOf(b);
+    slowing -= b.vehicle.telemetry.longitudinalG;
+  }
+  return { rollPerG: roll / g, divePerG: dive / slowing, sway: (peak * n) / roll, calm };
+}
+
+/** Full lock from side to side at `kmh`, as around obstacles: the lowest body up.y on the way. */
+export function swerve(rapier: Rapier, def: VehicleDef, kmh: number): number {
+  const p = createPad(rapier, def);
+  launch(p, kmh);
+  let minUp = 1;
+  for (let t = 0; t < 6; t += DT) {
+    p.vehicle.controls.steer = t > 4 ? 0 : Math.floor(t / 0.7) % 2 === 0 ? 1 : -1;
+    holdSpeed(p, kmh);
+    p.step();
+    minUp = Math.min(minUp, p.upY());
+  }
+  return minUp;
 }
 
 /** Drives at top speed into a 0.3 m wall: returns how far past the wall face the car got (≤ ~0 = no tunnelling). */

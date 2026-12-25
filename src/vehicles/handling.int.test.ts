@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SURFACES } from '../content/surfaces';
-import { BOATS, VEHICLES } from '../content/vehicles';
+import { BOATS, otherSuspension, VEHICLES } from '../content/vehicles';
 import { loadRapier, type Rapier } from '../physics/rapier';
 import {
+  bodyMotion,
   brake100To0,
   brakeInTurn,
   createPad,
@@ -14,6 +15,7 @@ import {
   mountKerb,
   skidpad,
   stepSteer,
+  swerve,
   topSpeed,
   tunnelling,
   zeroTo100,
@@ -111,6 +113,16 @@ describe.each(VEHICLES.map((v) => [v.id, v] as const))('handling: %s', (_id, def
     expect(bend.decelG, 'brake in a bend: still stops hard').toBeGreaterThan(0.4);
   });
 
+  it('REG-V08: the body leans, dives and comes to rest as its class should, and stays on its wheels', () => {
+    const motion = bodyMotion(rapier, def);
+    within(motion.rollPerG, def.targets.rollPerG);
+    within(motion.divePerG, def.targets.divePerG);
+    expect(motion.sway, 'lean into the bend ÷ steady lean').toBeLessThan(1.4);
+    expect(motion.calm, 'seconds until it is level again').toBeLessThan(1.6);
+    // A swerve from side to side: at most 14° from upright.
+    expect(swerve(rapier, def, 70)).toBeGreaterThan(0.97);
+  });
+
   it('drives up a kerb without getting caught on its bumper, slowly or at an angle', () => {
     for (const [kmh, angle] of [
       [8, 0],
@@ -136,6 +148,40 @@ const GROUNDS = [
   ['wet grass', covered('grass', 1)],
   ['gravel', covered('gravel')],
 ] as const;
+
+describe('REG-V08: every class moves in its own way', () => {
+  it('another suspension can be fitted while driving (console: bodymotion)', () => {
+    for (const id of ['meridian', 'linewalker', 'sprint']) {
+      const def = { ...VEHICLES.find((v) => v.id === id)! };
+      const fitted = def.suspension;
+      const p = createPad(rapier, def);
+      launch(p, 80);
+      const height = p.vehicle.body.translation().y;
+      for (const next of [otherSuspension(id, 'old')!, otherSuspension(id, 6) ?? fitted, fitted]) {
+        def.suspension = next;
+        p.vehicle.refit();
+        for (let t = 0; t < 1; t += 1 / 60) {
+          p.step();
+          expect(Math.abs(p.vehicle.body.translation().y - height), `${id}: no jump`).toBeLessThan(0.05);
+          expect(p.upY()).toBeGreaterThan(0.99);
+        }
+      }
+    }
+  });
+
+  it('all lean 2 to 6° per g, a sedan 3 to 4°; bus and vans sway, the sports car stays flat', () => {
+    const roll = new Map(VEHICLES.map((v) => [v.class, v.targets.rollPerG]));
+    for (const [cls, [least, most]] of roll) {
+      if (cls === 'motorbike') continue;
+      expect(least, cls).toBeGreaterThanOrEqual(2);
+      expect(most, cls).toBeLessThanOrEqual(6);
+    }
+    expect(roll.get('sedan')).toEqual([3, 4]);
+    for (const tall of ['bus', 'van', 'ambulance', 'pickup'] as const)
+      expect(roll.get(tall)![0], tall).toBeGreaterThan(roll.get('police')![1]);
+    expect(roll.get('sports')![1]).toBeLessThan(roll.get('sedan')![0]);
+  });
+});
 
 describe('REG-V07: grip depends on the road', () => {
   it('a sedan from 100 km/h needs 35 % more on wet asphalt and 80 % more on grass', () => {

@@ -3,7 +3,9 @@
 export interface SuspensionSpec {
   /** Spring travel above the rest position plus droop below, metres. */
   restLength: number;
-  travel: number;
+  /** Compression at which the floor is almost on the road, per axle. */
+  travelFront: number;
+  travelRear: number;
   /** Spring rate front/rear, N/m. */
   stiffnessFront: number;
   stiffnessRear: number;
@@ -13,11 +15,19 @@ export interface SuspensionSpec {
   /** Anti-roll bar rate per axle, N per metre of left/right compression difference. */
   antiRollFront: number;
   antiRollRear: number;
+  /** Rubber stop: over the last so many metres of the travel it adds up to so much (N), soft at first, then hard. */
+  stopLength: number;
+  stopForce: number;
+  /**
+   * Height above the road at which the side forces of the tyres push the body (m). The farther below the centre
+   * of mass, the more the body leans.
+   */
+  rollCentre: number;
 }
 
 /**
- * Suspension normal force for a wheel: spring on compression plus direction-dependent damping,
- * with a stiff bump stop in the last 10 % of travel. Never pulls the wheel down (≥ 0).
+ * Suspension normal force for a wheel: spring on compression plus direction-dependent damping, and the rubber stop
+ * at the end of the travel (P3-02: its own strength; it used to go by the spring). Never pulls the wheel down (≥ 0).
  */
 export function suspensionForce(
   compression: number,
@@ -26,11 +36,13 @@ export function suspensionForce(
   bump: number,
   rebound: number,
   travel: number,
+  stopLength: number,
+  stopForce: number,
 ): number {
   const damping = compressionSpeed > 0 ? bump : rebound;
   let force = stiffness * compression + damping * compressionSpeed;
-  const stop = travel * 0.9;
-  if (compression > stop) force += stiffness * 12 * (compression - stop);
+  const pressed = compression - (travel - stopLength);
+  if (pressed > 0) force += stopForce * (pressed / stopLength) ** 2;
   return Math.max(0, force);
 }
 

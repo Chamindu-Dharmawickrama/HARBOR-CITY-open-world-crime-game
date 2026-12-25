@@ -99,7 +99,8 @@ const WHEEL_RAY_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.VEHICLE |
 export interface WheelState {
   /** Local hardpoint (top of suspension travel). */
   readonly hx: number;
-  readonly hy: number;
+  /** Set by the suspension (`refit`). */
+  hy: number;
   readonly hz: number;
   readonly front: boolean;
   readonly left: boolean;
@@ -265,6 +266,18 @@ export class RaycastVehicle implements VehicleSim {
       was.suspensionLength = suspensionLength;
       was.steer = steer;
       was.rotation = rotation;
+    }
+  }
+
+  /** Puts the wheels where the suspension of the model wants them, after it was changed. */
+  refit(): void {
+    this.sag = null;
+    const fresh = this.createWheels();
+    for (let i = 0; i < fresh.length; i++) {
+      const w = this.wheels[i];
+      w.hy = fresh[i].hy;
+      w.compression = fresh[i].compression;
+      w.suspensionLength = w.was.suspensionLength = fresh[i].suspensionLength;
     }
   }
 
@@ -683,7 +696,16 @@ export class RaycastVehicle implements VehicleSim {
       const front = w.front;
       // Suspension load (with anti-roll from the opposite wheel on the same axle).
       const k = front ? s.stiffnessFront : s.stiffnessRear;
-      let load = suspensionForce(w.compression, w.compressionSpeed, k, s.bump, s.rebound, s.travel);
+      let load = suspensionForce(
+        w.compression,
+        w.compressionSpeed,
+        k,
+        s.bump,
+        s.rebound,
+        front ? s.travelFront : s.travelRear,
+        s.stopLength,
+        s.stopForce,
+      );
       if (!bike) {
         const other = this.wheels[i ^ 1];
         load += antiRollForce(
@@ -812,11 +834,10 @@ export class RaycastVehicle implements VehicleSim {
       w.fy = tireFy;
 
       // Apply: suspension along the contact normal at the contact point; tire forces a little
-      // above the ground (a roll centre between road and CoM keeps body roll realistic).
-      const rollCentre = d.comHeight * rollCentreFactor(d);
-      const ax = px + this.up.x * rollCentre;
-      const ay = py + this.up.y * rollCentre;
-      const az = pz + this.up.z * rollCentre;
+      // above the ground, at the roll centre.
+      const ax = px + this.up.x * s.rollCentre;
+      const ay = py + this.up.y * s.rollCentre;
+      const az = pz + this.up.z * s.rollCentre;
       this.impulse.x = nx * load * dt;
       this.impulse.y = ny * load * dt;
       this.impulse.z = nz * load * dt;
@@ -1152,29 +1173,6 @@ export function yawPitch(
   out.z = -sy * sp;
   out.w = cy * cp;
   return out;
-}
-
-/**
- * Height of the point where tire side forces act, as a fraction of the CoM height. Tall vehicles
- * use a higher roll centre so they lean but do not tip over in hard manoeuvres.
- */
-export function rollCentreFactor(d: VehicleDef): number {
-  switch (d.style) {
-    case 'bike':
-      return 0.9;
-    case 'van':
-    case 'bus':
-    case 'truck':
-      return 0.68;
-    case 'pickup':
-      return 0.58;
-    case 'hatch':
-    case 'sedan':
-    case 'coupe':
-    case 'muscle':
-    case 'boat':
-      return 0.45;
-  }
 }
 
 /** Body and cabin boxes of the hull (its colliders and its buoyancy). */

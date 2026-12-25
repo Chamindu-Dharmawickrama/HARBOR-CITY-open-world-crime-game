@@ -701,6 +701,36 @@ before anything else is built. The table above stays the order; this is what the
 - *To look at:* `weather rain 0` and `weather clear 0` on the driving pad; two wheels on the lawn in Linden Heights. `telemetry on` shows the
   grip per wheel (μ), the probe `vehicle` has `roadGrip` and `wheelGrip`.
 
+**P3-02 · Body motion per class** · **done, waits for the driving test**
+- Every model has four numbers (`motion` in `src/content/vehicles.ts`): ride frequency front and rear, lean per g, damping, height of the
+  roll centre. Springs, dampers and anti-roll bars are worked out from them. The lean that is written there is the lean that is measured.
+- *Result (REG-V08), before → now.* Swaying: how long the body takes to be level again after a bend.
+
+  | Class (model) | Lean, ° per g | Nose dip in braking, ° per g | Swaying, s |
+  |---|---|---|---|
+  | Compact (brisa) | 1.2 → 4.1 | 1.5 → 2.3 | 0.4 |
+  | Sedan (meridian) | 1.1 → 3.5 | 1.3 → 2.1 | 0.4 |
+  | Taxi (cab) | 1.1 → 4.2 | 1.3 → 2.5 | 0.4 |
+  | Sports car (vireo) | 0.5 → 2.3 | 0.8 → 1.2 | 0.4 |
+  | Muscle car (brakker) | 0.9 → 3.1 | 1.0 → 1.8 | 0.4 |
+  | Pickup (haul) | 1.2 → 4.7 | 1.6 → 1.8 | 0.7 |
+  | Van (courier) | 0.9 → 5.1 | 2.0 → 2.9 | 0.8 |
+  | Bus (linewalker) | 0.9 → 5.4 | 0.8 → 1.3 | 0.9 |
+  | Police car (interceptor) | 0.8 → 2.7 | 1.0 → 1.4 | 0.4 |
+  | Ambulance (medic) | 0.9 → 4.9 | 1.7 → 2.9 | 0.9 |
+  | SWAT truck (bulwark) | 0.8 → 4.3 | 1.9 → 2.5 | 0.8 |
+  | Armoured truck (vaultline) | 0.9 → 4.3 | 1.8 → 2.4 | 0.9 |
+
+  The motorbike leans as before; its front dips 3.8° per g (3.6° before). All older targets hold without a change: acceleration, top speed, braking,
+  skid pad, lane change, drift, kerb. New in the tests: a swerve from side to side at 70 km/h, in which no vehicle may tip by more than 14°.
+- *Found on the way:* K-11. A flat wall could stop a car that slides along it, before this task as well (own commit). And each axle needs its
+  own end of the travel with its own rubber stop, else the floor hits the road in hard crashes.
+- *Rule 5:* the console command `bodymotion old` brings back the suspension from before, `bodymotion new` the new one, for all vehicles at once
+  and while driving. `bodymotion 6` lets the model that you drive lean 6° per g. The command and the old values go at the end of the phase.
+- *Not done:* the camera still follows the car as before (P3-07).
+- *Cost:* none; the same calculation with other numbers.
+- *To look at:* `tpplayer pad`, `spawncar <model> enter`, then `bodymotion old` and `bodymotion new` in the same bend.
+
 ### Acceptance criteria
 
 - REG tests for V-04, V-05, V-07 to V-12 and R-07 pass.

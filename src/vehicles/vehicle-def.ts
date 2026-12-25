@@ -34,6 +34,9 @@ export interface HandlingTargets {
   topSpeedKmh: readonly [number, number];
   brake100To0: readonly [number, number];
   skidpadG: readonly [number, number];
+  /** Lean in a bend (a motorbike: of bike and rider), and how far the nose dips under braking (° per g). */
+  rollPerG: readonly [number, number];
+  divePerG: readonly [number, number];
 }
 
 export interface BoatSpec {

@@ -139,10 +139,10 @@ describe('drivetrain', () => {
 
 describe('chassis helpers', () => {
   it('suspension pushes on compression, damps by direction, never pulls', () => {
-    expect(suspensionForce(0.05, 0, 30000, 2000, 3000, 0.2)).toBeCloseTo(1500);
-    expect(suspensionForce(0.05, 1, 30000, 2000, 3000, 0.2)).toBeCloseTo(3500);
-    expect(suspensionForce(0.05, -1, 30000, 2000, 3000, 0.2)).toBe(0);
-    expect(suspensionForce(0.19, 0, 30000, 2000, 3000, 0.2)).toBeGreaterThan(30000 * 0.19);
+    expect(suspensionForce(0.05, 0, 30000, 2000, 3000, 0.2, 0.02, 7200)).toBeCloseTo(1500);
+    expect(suspensionForce(0.05, 1, 30000, 2000, 3000, 0.2, 0.02, 7200)).toBeCloseTo(3500);
+    expect(suspensionForce(0.05, -1, 30000, 2000, 3000, 0.2, 0.02, 7200)).toBe(0);
+    expect(suspensionForce(0.19, 0, 30000, 2000, 3000, 0.2, 0.02, 7200)).toBeCloseTo(30000 * 0.19 + 1800);
     expect(antiRollForce(0.1, 0.05, 20000)).toBeCloseTo(1000);
   });
 

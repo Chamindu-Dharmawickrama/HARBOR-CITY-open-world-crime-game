@@ -311,7 +311,7 @@ section 4.
 | **REG-V05** | One crash, then compare near and far mesh and their normals | Same dent within 5 cm, normals within 5° of the surface; at most 1 ms | Far mesh unchanged | Unit, Browser | P3-04 |
 | **REG-V06** | Hit at 30 m/s; a wide hit | Dent within 10 cm of the contact; several dents for a wide hit | Up to 0.5 m beside it | Rig | P1-08 |
 | **REG-V07** | Braking from 100 km/h on dry and wet asphalt, grass, gravel | Wet + 35 % (± 10), grass + 80 % (± 20) | No difference | Rig | P3-01 |
-| **REG-V08** | Skid pad and braking per class | Roll 2 to 6° per g by class, sedan 3 to 4°; all other targets unchanged | 0.5 to 1.2° | Rig | P3-02 |
+| **REG-V08** | Steady bend, braking and a swerve from side to side, per class | Roll 2 to 6° per g by class, sedan 3 to 4°; dive by class; level again within 1.6 s; at most 14° from upright; all other targets unchanged | 0.5 to 1.2° | Rig | P3-02 |
 | **REG-V09** | Driver in a wall crash at 30, 60, 100 and 130 km/h | None at 30, severe above 100, never less with more speed | No injury | Rig | P3-05 |
 | **REG-V10** | Full braking from 80 km/h; sliding along a wall; driving on grass | A mark of at least 10 m, sparks, dust; one draw for all marks | Nothing | Browser | P3-06 |
 | **REG-V11** | A damaged car is righted; an AI car is jammed | Damage and missing wheel stay; the AI car is free within 30 s | Repaired; AI cars not covered | Rig | P3-08 |
@@ -632,7 +632,7 @@ what you see, then compare it with the last phase.
 | ID | Script | Set-up | Questions |
 |---|---|---|---|
 | HT-1 | Walk through two districts, up a hill, along a wall; aim and move sideways | `tpplayer spawn`, `viewplayer 90 4` | Do feet slide? Does anything shake? Do people walk through things? |
-| HT-2 | Drive five classes on the driving pad, dry and wet | `course`, `tpplayer pad`, `spawncar <model> enter`, `weather rain 0` | Does each one feel different? Can you catch a slide? |
+| HT-2 | Drive five classes on the driving pad, dry and wet | `course`, `tpplayer pad`, `spawncar <model> enter`, `weather rain 0`, `bodymotion old` and `new` | Does each one feel different? Can you catch a slide? |
 | HT-3 | Crash into wall, bin, lamp, car, each at three speeds | `course`, `tpplayer barrier`, `viewcar front` | Does the damage match the speed? Is anything too fragile? |
 | HT-4 | Stand in a busy street for three minutes, then cause a bump, a crash, a shot | `time 12:00`, `gunshot` | How many different reactions? Too much, too little? |
 | HT-5 | Escape from heat 2, 3 and 4; get arrested once | `heat 3`, `roadblock` | Fair? Do officers do silly things? |
