@@ -5,7 +5,7 @@
  */
 export const SIMULATION_ORDER = {
   input: ['timeOfDay', 'transformSnapshot', 'vehicleSnapshot'],
-  ai: ['crowd'],
+  ai: ['senses', 'crowd'],
   gameplay: [],
   prePhysics: ['npcs', 'vehicleRecovery', 'vehicles', 'breakaway', 'player', 'peopleAndVehicles'],
   physics: ['physicsStep'],
@@ -16,5 +16,5 @@ export const SIMULATION_ORDER = {
 /** The pictures that are taken of it. */
 export const PICTURE_ORDER = {
   interpolate: ['renderObjectSync', 'vehicleViews'],
-  animation: ['npcViews', 'playerAnimation'],
+  animation: ['npcViews', 'playerAnimation', 'handItems'],
 } as const;

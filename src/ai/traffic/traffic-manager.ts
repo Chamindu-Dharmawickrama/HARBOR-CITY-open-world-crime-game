@@ -1,4 +1,4 @@
-import type { NpcManager } from '../../characters/npc/npc-character';
+import type { NpcManager } from '../../characters/npc/npc-manager';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
 import { Arrival, ARRIVAL_PACE } from '../../core/arrival';
 import type { EventBus, GameEvents } from '../../core/events';
@@ -103,6 +103,9 @@ const GROUND = interactionGroups(0xffff, Group.WORLD);
 const BLOCKERS = interactionGroups(0xffff, Group.VEHICLE | Group.CHARACTER | Group.RAGDOLL);
 /** A hit that changes a car's speed by this much shakes its driver (m/s). */
 const KNOCK = 0.5;
+/** From this change of speed on (m/s) it hurts a leg; it counts like a blow of this share of it. */
+const HURTS = 8;
+const HURT_SHARE = 0.02;
 
 /**
  * City traffic: keeps a density-driven number of AI cars around the camera, driven by the
@@ -482,7 +485,7 @@ export class TrafficManager {
   private despawn(e: Entry): void {
     const v = e.vehicle;
     if (v.occupant) {
-      this.deps.npcs.remove(v.occupant);
+      this.deps.npcs.remove(v.occupant, 'vehicle');
       v.occupant = null;
     }
     this.forget(e);
@@ -563,7 +566,7 @@ export class TrafficManager {
         this.seatDriver(e);
         seated++;
       } else if (v.occupant && d2 > outer * outer && !v.held) {
-        this.deps.npcs.remove(v.occupant);
+        this.deps.npcs.remove(v.occupant, 'vehicle');
         v.occupant = null;
       }
     }
@@ -575,6 +578,7 @@ export class TrafficManager {
     const t = v.sim.body.translation();
     const rng = new Rng(`${this.deps.seed}:traffic-driver:${v.id}`);
     const npc = this.deps.npcs.spawn(this.deps.appearance(rng, v.def), t.x, t.y + 1, t.z);
+    npc.handTo('traffic');
     npc.sit(
       {
         anchor: v.view.mesh,
@@ -603,6 +607,7 @@ export class TrafficManager {
       if (e.vehicle.id !== vehicleId) continue;
       if (dv < KNOCK) return;
       const v = e.vehicle;
+      if (dv > HURTS) v.occupant?.injury.blow(this.rng.chance(0.5) ? 'legL' : 'legR', dv * HURT_SHARE);
       // Badly hurt or burning: the driver bails out. Otherwise stop for a moment, hazards on.
       if (v.onFire || v.engineHealth < v.def.durability * 0.35) this.release(e, true);
       else e.shaken = Math.max(e.shaken, 2.5 + Math.min(3, dv * 1.5));

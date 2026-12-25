@@ -441,10 +441,9 @@ export function setupPolice(
       wanted.commit(def, p.x, p.z, true);
       bus.emit('crime:witnessed', { crime: id, by: 'police', x: p.x, z: p.z });
     }
-    if (r.calls > 0) {
-      const pending = witnesses.pending[witnesses.pending.length - 1];
-      bus.emit('crime:calling', { crime: id, witness: pending?.witness ?? -1, delay: pending?.timer ?? 0 });
-    }
+    for (const { event, kind, witness, timer } of witnesses.pending)
+      if (event === e && kind === 'civilian')
+        bus.emit('crime:calling', { crime: id, witness, delay: timer, x: p.x, z: p.z });
   };
   scheduler.addFixed({
     name: 'witnesses',

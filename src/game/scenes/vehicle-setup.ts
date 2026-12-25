@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { buildClipLibrary } from '../../characters/anim/clip-library';
-import { NpcManager } from '../../characters/npc/npc-character';
+import { NpcManager } from '../../characters/npc/npc-manager';
 import { createCameraCollision } from '../../characters/player/physics-queries';
+import { Rng } from '../../core/rng';
 import { randomAppearance } from '../../characters/rig/appearance';
 import { createCharacterMaterial } from '../../characters/rig/character-mesh';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
@@ -11,6 +12,8 @@ import { headingOf, standingOn, supportOf } from '../../core/attitude';
 import { describeBinding } from '../../core/input/bindings';
 import { clamp } from '../../core/math';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
+import { Nearby } from '../../ai/nearby';
+import type { StimulusBoard } from '../../ai/senses/stimulus';
 import type { RenderSystem } from '../../ecs/scheduler';
 import { PARTICLES, ParticleSystem } from '../../rendering/particles/particle-system';
 import type { QualitySettings } from '../../rendering/quality';
@@ -28,8 +31,10 @@ import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { WaterQuery } from '../../vehicles/sim/vehicle-sim';
 import { VehicleManager, type VehicleInstance } from '../../vehicles/vehicle-manager';
 import type { ParkingSpot } from '../../world/gen/parking';
+import { Onlooker } from '../../world/onlooker';
 import type { Engine } from '../engine';
 import type { PlayerHandle } from './player-setup';
+import { setupStimuli } from './stimuli-setup';
 import { createVehicleWaterSystems } from './vehicle-water';
 
 /** The `flip` command: local axis (x, z) and angle that lay a vehicle down. */
@@ -49,6 +54,10 @@ export interface VehicleWorld {
   /** Shared vehicle materials (link them to the scene's weather and lamp uniforms). */
   readonly materials: VehicleMaterials;
   readonly npcs: NpcManager;
+  /** What there is to see and hear on the street. */
+  readonly stimuli: StimulusBoard;
+  /** Who is near: people on foot and vehicles. */
+  readonly nearby: Nearby;
   readonly damage: VehicleDamage;
   readonly parked: ParkedVehicles;
   /** Safe places to get out of a vehicle, however it lies. */
@@ -79,12 +88,15 @@ export function setupVehicles(
   const exits = new ExitSpots(physics, water);
   const recovery = new VehicleRecovery(physics, manager, water, bus);
   const npcs = new NpcManager(physics, water, world, gfx.scene, clips, createCharacterMaterial());
+  const onlooker = new Onlooker(gfx.camera, physics);
+  npcs.onlooker = onlooker;
   const smoke = new ParticleSystem(1600, false, 'smoke');
   const glow = new ParticleSystem(1200, true, 'glow');
   gfx.scene.add(smoke.points, glow.points);
   engine.gfx.addWarmUp(() => warmUpShaders(engine, materials, smoke, glow));
   const damage = new VehicleDamage(physics, manager, gfx.scene, smoke, glow, bus, rngs.get('vehicleFx'));
   gfx.addWarmUp(() => damage.warmUp(gfx.camera.position));
+  gfx.addWarmUp(() => npcs.warmUp(randomAppearance(new Rng('warmUp')), gfx.camera.position));
   const parked = new ParkedVehicles(
     spots,
     ALL_VEHICLES,
@@ -101,6 +113,7 @@ export function setupVehicles(
       despawnRadius: Math.min(200, gfx.settings.nearRing * 0.95),
       solidRadius: gfx.settings.nearRing,
       minSpawnDistance: 45,
+      onlooker,
     },
   );
 
@@ -134,12 +147,14 @@ export function setupVehicles(
     () =>
       `vehicles ${manager.vehicles.length} (parked ${parked.parkedCount})  npcs ${npcs.npcs.length}  models ${vehicleModelCacheSize()}  particles ${smoke.alive + glow.alive}  explosions ${damage.explosions}`,
   );
-  return { manager, materials, npcs, damage, parked, exits, recovery, smoke, glow };
+  const stimuli = setupStimuli(engine, npcs, manager);
+  const nearby = new Nearby(npcs, manager);
+  return { manager, materials, npcs, stimuli, nearby, damage, parked, exits, recovery, smoke, glow };
 }
 
 /**
  * Compiles every vehicle/particle shader variant up front (paint, see-through and far glass,
- * cracked glass, burnt, lights, skinning, both particle blends) so the first parked car or explosion does not stall a
+ * cracked glass, burnt, lights, just appearing, skinning, both particle blends) so the first parked car or explosion does not stall a
  * frame on shader compilation. A shader warm-up: returns the clean-up.
  */
 function warmUpShaders(
@@ -154,11 +169,12 @@ function warmUpShaders(
   const def = ALL_VEHICLES.find((d) => d.kind === 'car');
   if (!def) return () => undefined;
   const model = buildVehicleModel(def);
-  const views = [0, 1, 2, 3].map((i) => new VehicleView(model, def, materials, def.colours[0], i));
+  const views = [0, 1, 2, 3, 4].map((i) => new VehicleView(model, def, materials, def.colours[0], i));
   views[0].setDetail(true);
   views[2].setDetail(true);
   views[2].setGlass('cracked');
   views[3].setBurnt();
+  views[4].fadeIn();
   const at = gfx.camera.position;
   views.forEach((v, i) => {
     v.root.position.set(at.x + i * 6, at.y, at.z - 12);
@@ -366,7 +382,7 @@ export function setupDriving(
     run: () => {
       const doomed = vw.manager.vehicles.filter((v) => v.owner === 'free' && v !== controller.vehicle);
       for (const v of doomed) {
-        if (v.occupant) vw.npcs.remove(v.occupant);
+        if (v.occupant) vw.npcs.remove(v.occupant, 'cleared');
         v.occupant = null;
         vw.manager.remove(v);
       }

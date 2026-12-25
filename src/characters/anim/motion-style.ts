@@ -51,7 +51,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 
 /** The motion style of the person with this appearance (deterministic). */
 export function motionStyleFor(appearance: CharacterAppearance): MotionStyle {
-  const seed = appearance.seed ?? lookSeed(appearance);
+  const seed = personalSeed(appearance);
   const r = new Rng(`motion:${Math.round(seed * 0xffffffff)}`);
   const age = appearance.age ?? 0.2;
   const build = appearance.body.build;
@@ -80,6 +80,11 @@ export function motionStyleFor(appearance: CharacterAppearance): MotionStyle {
     idleArms,
     seed,
   };
+}
+
+/** What makes a person this person (0..1): how they move and what they are like follow from it. */
+export function personalSeed(appearance: CharacterAppearance): number {
+  return appearance.seed ?? lookSeed(appearance);
 }
 
 /** A stable seed for a look authored without one (story characters): from its colours and size. */

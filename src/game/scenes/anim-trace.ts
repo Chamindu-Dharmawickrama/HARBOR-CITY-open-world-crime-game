@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { CharacterMotor } from '../../characters/controller/character-motor';
-import type { NpcManager } from '../../characters/npc/npc-character';
+import type { NpcManager } from '../../characters/npc/npc-manager';
 import type { CharacterView } from '../../characters/rig/character-view';
 import { BONE_INDEX, type BoneName } from '../../characters/rig/skeleton-def';
 import { numberArg } from '../../debug/command-registry';

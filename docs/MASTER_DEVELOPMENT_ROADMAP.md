@@ -1,7 +1,7 @@
 # Master development roadmap
 
-State of the code: commit `68aca9c`, audited on 2026-12-23. **Approved by the owner on 2026-12-23. Phase 1 is under way;
-finished tasks are marked in section 3.**
+State of the code: commit `68aca9c`, audited on 2026-12-23. **Approved by the owner on 2026-12-23. Phase 1 is finished
+(2026-12-24). Phase 2 is built (2026-12-25) and waits for the owner's hand test.** Finished tasks are marked in sections 3 and 4.
 
 This document says what to build, in which order, and how to tell that it is done. The reasons are in
 `BUGS_AND_TECHNICAL_DEBT.md` (findings such as K-02), the target in `NEXT_GENERATION_GAME_VISION.md`, the technical
@@ -404,12 +404,243 @@ Left to the owner's hand test: whether the escape in mission 9 is fair with the 
 | **P2-10 Appearing and disappearing** | New people behind corners, in doors or far away with a fade; removal only when hidden or tiny; parked cars with the same rule | N-09, F-01 | Medium | Medium | Below 1 % appear in view in the driving test |
 | **P2-11 Player melee** (optional) | Block, dodge, grab | C-08 | Medium | Low | Owner's decision |
 
+### The tasks, matched to the code
+
+Started on 2026-12-25 on the branch `phase-2-people`, after reading the code each task touches. The table above stays the
+order; this is what the code adds to it.
+
+**P2-01 · Stimuli and senses** · **done**
+
+- What happens reaches the crowd through the event bus (`combat:shot`, `vehicle:impact`, `person:struck`, `combat:hit`,
+  `vehicle:horn`). Fires, bodies and drawn weapons have no event, because they go on. So there are two ways in: raised once,
+  or asked for four times per second.
+- *Shared index:* people on foot and vehicles. Street furniture never moves and gets its own fixed lists in P2-03. Traffic
+  keeps its obstacle field, which holds shapes and not places.
+- *Controlled by:* a field with a hand-over for people (`NpcCharacter.handTo`). Vehicles have `owner` and `handOver()`
+  already; what is missing there belongs to P5-03.
+- *Result:* ten kinds of stimuli, each a row of numbers in `src/content/senses.ts`. At least 80 % of 20 people in plain
+  view at 20 m notice a crash, a fire, a body, a fight, a horn and a drawn weapon within 1.5 s. Behind a house they hear the
+  crash and nobody sees it. A shot moves 40 people one by one, 0.2 to 1.6 s later, never more than five in one step.
+- *Cost:* 0.02 ms per step in a quiet street and 0.06 ms with a fire and a shooter for 46 people (city rig in Node), at
+  most 20 lines of sight per step.
+- *Until P2-02* people flee or cower from shots and explosions as before and only look at everything else.
+
+**P2-02 · Traits, memory, choice** · **done**
+
+- `crowd.ts` had 1,367 lines. The part that adds and removes people (`population`), the one that moves bodies
+  along the sidewalk (`steering`) and the one that carries out a decision (`responses`) are now files of their own, and
+  `mind/` holds what is new: character, situation, choice.
+- *Character:* nervous, curious, helpful, bold and alert, plus a small habit per reaction, all from the seed of the
+  appearance. The same person is always the same.
+- *Choice:* eleven reactions get a score from danger, interest, need, blame, cover and traits. The best one wins and holds for
+  at least 2 s. Durations and the room for each reaction at one place are data (`src/content/reactions.ts`).
+- *Witnesses:* whoever phones the police about a crime now stands there with the phone, so the player can see and stop them.
+  A person whose companion is hurt stays with them, helps or calls.
+- *Removed:* the old panic rule, under which everybody within a fixed radius of a shot or a blast ran. `Crowd.panic` is left for tests and the console.
+- *Found on the way:* people chose destinations on another island, searched the whole graph in vain and stood still for
+  up to 3 s, after a dodge also in the road. `SidewalkNav.connected` rules those out.
+- *Result (1,000 characters):* a crash at 20 m, a body, a fight and a fire each lead to at least four different reactions, none
+  chosen by more than 60 %. After a light bump fewer than 10 % leave. Same seed, same choices.
+- *Cost:* the crowd step for 46 people takes 0.08 ms in a quiet street, 0.12 ms after a crash and 0.17 ms with a fire and
+  a shooter (Node).
+- *Overlay:* a line `minds` with the last decisions; console `mind [n]`; probe `peds.choices`, `peds.decisions`.
+- *Test changed:* the scene of REG-N06 picked its car in the first step, while the streets were still filling, and a lorry
+  appeared on the spot. It now waits 3 s and takes a car within 60 m. Its limit is the same.
+
+**P2-03 · Walking round things** · **done**
+
+- `WalkingLine` looks at each sidewalk link when somebody first walks there: which furniture stands beside it, what stands so
+  close together that nobody fits between, and on which side there is room. The line swings out before a prop and back
+  behind it, farther ahead the faster somebody goes. The generated city and its hash stay the same. Knocked-over
+  furniture no longer counts.
+- *Off the line* (jumping aside, helping, returning to the sidewalk, walking round a car) people feel ahead with a ball at
+  chest height. They go past what is in the way, or stop. The same applies where two links meet beside furniture.
+- *Jumping aside:* if a wall leaves no room on the near side, they jump to the other one.
+- New people appear beside a tree, no longer in it. Couples walk in file where there is no room for two.
+- Parked cars and wrecks were done in P1-03.
+- *Result:* on all sidewalk links the line keeps at least 0.5 m from everything solid (1.1 million points). In 60 s of walking
+  per district 46 people went through something before (31 of them in Linden Heights) and none do now. Beside a wall the
+  jump used to end 3 m deep in it, now outside.
+- *Cost:* 0.05 to 0.07 ms per step for 35 to 48 people (Node).
+- *Left for P4-07:* on slopes some sidewalks have a step of up to 0.9 m beside or in them (W-09). People walk over it. The
+  test does not count such steps as walls.
+
+**P2-04 · Fleeing and shelter** · **done**
+
+- *Who from:* `combat:hit` names the attacker, so victims run from where the attacker stands. If nobody knows who it was, they
+  run from the blow. Whoever is attacked runs for 10 to 15 s and does not stop to watch.
+- *Which way:* `Escape` searches the sidewalks within 90 m once. A stretch that leads closer to the danger than somebody is
+  now counts as up to 60 m longer, so the first steps matter as much as the goal.
+- *Shelter:* behind the next corner (a line of sight per corner, at most five), behind a parked car, or in the entrance of a
+  shop (its place is known from the sign). Whoever is out of sight already stays there. After 25 m out of sight people get
+  their breath back before they go on.
+- *Result (REG-N04):* in three districts 105 of 106 people take their first steps away from the attacker (before: 51 %). Ten
+  seconds after a shot at least 90 % of those who ran are farther away or out of sight.
+- *Cost:* 0.27 ms per step for 47 people, in a calm street and during 16 s of shooting (Node). The highest single step while
+  shooting was 2 ms.
+
+**P2-05 · Movement in all directions** · **done**
+
+- *Gaits:* `synthesizeGait` builds a gait for any way of travel. Seven more directions at four paces (slow walk to run) and
+  eight for a crouch come from one table in `src/content/gaits.ts`. Going sideways, the foot that follows passes in front of
+  the other one; backward, people land on the ball of the foot.
+- *Blend:* `GaitWheel` blends by direction and speed. The strides of two neighbouring directions add up to the way of travel,
+  and the phase follows the ground covered, so a standing foot stays where it is at any speed and direction.
+- *Pelvis:* it turns up to 34° along the way; the turn is taken out again above the waist after all other layers, so whoever
+  aims goes on aiming at the same point.
+- *Who:* `AnimatorInput.course`, filled from the velocity of the motor for the player and everybody else.
+- *Result (REG-C03):* eight directions at 1.4, 3 and 4.6 m/s, and in-between speeds and directions, upright and crouched: the
+  standing foot moves less than 5 cm per step (before: 41 cm to 1.2 m in every direction but straight ahead).
+- *Cost:* 0.004 ms per person and picture walking straight ahead (as before), 0.0085 ms sideways; 35 ms more while loading.
+- *To look at:* `?scene=lab`, then `lab cast random 4 8` and `lab mode compass 1.4` (also `4.6` and `1.8 low`).
+
+**P2-06 · Start, stop, turn, feet** · **done**
+
+- *Walls:* `CharacterMotor.slideAlongWalls` used the normal of the wall the wrong way round. Of the speed into a wall only what
+  the step really covered is kept now; kerbs and steps up to 0.42 m are not walls and cost no speed.
+- *Acceleration:* the player starts as before, takes a little longer from a walk to a run and to stop (`PLAYER_PACE`: 26, 14
+  and 21 m/s²). Fighters, officers and the crowd keep theirs: the arena test depends on their pace.
+- *Starting, stopping, turning* (`footwork.ts`, `leg-solver.ts`): instead of fixed clips, each foot is followed. A foot on the
+  ground stays there until the body has moved or turned away from it, then it takes a step to where it is needed; a hard stop is
+  caught by the front foot. A clip fits one size of turn only, this fits all, and costs nothing while somebody just walks.
+- *Lean:* by the acceleration in every direction, so people lean into a start, a stop and a turn.
+- *Slopes:* `CharacterView.plantFeet` tilts each foot with the ground. People nearby do it as well, with the slope that the
+  look at the ground under them finds anyway (no additional rays).
+- *Result (REG-C04, REG-C07, REG-C09):* a start, a stop and a turn show within 100 ms; standing feet slide less than 5 cm and sink
+  less than 2 cm in thirteen cases, up to a run that turns back. On a slope of 10 %, heel and toe are within 2 cm of where they are on
+  level ground, standing and walking (before: up to 3.4 cm). Running into a wall leaves less than 0.3 m/s (before: 4.6 m/s); a
+  running jump still reaches a ledge of 0.9 m.
+- *Cost:* 0.0005 to 0.001 ms per person who starts, stops or turns; 0.003 ms per person nearby on a slope, nothing on level ground.
+- *To look at:* `?scene=lab`, then `lab cast player` and `lab mode stops 1.5` (also `4.6`), camera `lab cam side`.
+
+**P2-07 · Limits and muscle tone** · **done**
+
+- *Adapter:* `src/physics/ball-joint.ts` gives ball joints limits and motors per axis. It uses the set behind Rapier's JavaScript
+  classes, so `ball-joint.int.test.ts` checks after every update of the library that limits, frames and muscles still do what
+  the game relies on. Two things worth knowing: motors go by force here (by default they are too weak to hold a limb), and
+  a motor with neither stiffness nor damping holds like a weld.
+- *Joints* (`ragdoll/anatomy.ts`): range, strength and two postures for waist, neck, shoulders and hips, elbows and knees. A
+  range that the pose of the animation was beyond of closes in over the first moments.
+- *Tone* (`muscles.ts`, `tone.ts`): the dead are limp. Whoever is awake braces in a fall (arms up, knees bent, chin on the chest)
+  and lets go once the trunk has come to rest. The tone follows health, from 1 at 70 and more down to 0.3.
+- *Settling:* a fall is over for somebody awake as soon as the trunk lies still and the limbs have come down. Then they rest 0.15 s
+  unhurt, up to 1.4 s badly hurt (before: always 1.2 s, the player 0.9 s).
+- *Result (REG-C02):* sixteen falls from 2 to 10 m/s. Beyond the limits, median per joint: 0° awake, at most 9° dead; the worst
+  single one 27° (before: medians from 58 to 104°, worst 148°). People act again after 2.9 s (median; before 5.0 s).
+- *Cost:* 0.09 ms per step for eight bodies that move at the same time (0.25 → 0.34 ms).
+- *Changed test:* people with muscles roll off a car more often than limp ones. The test with falls onto cars throws them 0.4 m/s
+  slower, so that enough of them still land on top; its limits are the same.
+- *To look at:* `dummy 5 5`, then `knock 5 5`; `knock 5 5 dead` for limp bodies, `knock player 6` for yourself.
+
+**P2-08 · Injuries** · **done**
+
+- *Injury* (`characters/injury.ts`): a blow, a crash or a fall from 2.5 m hurts a leg. It gets better at one fiftieth per second, so
+  a pistol bullet leaves a limp for about half a minute. A hurt leg also sets how fast they can go, on the sidewalk, in flight,
+  in a fight and in uniform alike.
+- *Limp* (`GaitSpec.limp`): three gaits per side from the same synthesis as the others. The hurt foot stands for a short moment, the
+  good one hurries down, the trunk leans over. Footstep sounds follow the uneven beat. Standing, the weight is on the good leg.
+- *Laid up* (`npc/wounded.ts`): one blow of 45 % of the health, or less than 30 % left, and people of the street sink down. On their
+  back they hold the wound, wave and call; on their front they drag themselves 1.5 to 4.5 m out of the way first. With no room to
+  stretch out they stay as they fell. After 30 to 50 s they get up with a limp.
+- *Help:* a new stimulus `cry` (heard 30 m away) brings passers-by. Every second a helper is at their side takes three more seconds off the time they lie there.
+- *Figures* (`anim/figure.ts`): clips given by where hands and feet are. P2-09 builds its gestures the same way.
+- *Decided:* who fights, officers, story characters and the targets of the console command `dummy` limp or not at all, but
+  never stay down: fights and missions stay as they were. The player does not limp. Calls are a gesture and a stimulus, there is
+  no voice for them yet.
+- *Found on the way:* somebody run over who had got up again stood there for ever, on `main` as well. They walk on now.
+- *Result (REG-C05):* shot in the leg they limp off, the hurt foot on the ground less than 0.8 times as long as the good one, at under
+  70 % of the pace of an unhurt runaway (before: no difference). Hit at 35 km/h they lie for 20 to 90 s, with helpers less than
+  80 % of that (before: up after 3.8 s).
+- *To look at:* `dummy 5 5`, then `injure badly 5` or `injure left 5`; in the lab `lab limp left` with `lab mode walk 1.4`, and
+  `lab clip crawlL 70`.
+
+**P2-09 · Clips and activities** · **done**
+- 25 gestures as figures (`content/gestures.ts`: where hands and feet are, key by key): phone, film, read, eat, point, argue,
+  wave, beckon, hands on the head, hand to the mouth, palms up, startle, crane the neck, look round, look over the shoulder,
+  look at a window, hands on the knees, hold a hurt leg (left, right), sit, sit and read, lean on a wall, kneel beside
+  somebody, help up, duck.
+- `characters/anim/gesture.ts` (`GestureLayer`) lays them over standing and walking. Those that move the pelvis take standing
+  still; a seat is as high for tall people as for short ones. Near by, a phone or a snack is in the hand (`hand-items`).
+- Every reaction names its gestures (`content/reactions.ts`). Whoever ignores a thing only glances at it: it has none. A call ends
+  with waving others over; helpers kneel, then pull them up; whoever tells somebody off argues and points in turn.
+- `ai/pedestrians/pastimes` + `content/pastimes.ts`: talking in pairs (also while walking, one at a time), sitting on benches, shop
+  windows, leaning on walls, phoning, reading, eating, looking round, joggers out of breath. They begin on arrival and about
+  every 110 m on the way; up to 45 % of those who have just come are in the middle of something. Called pastimes in the code because
+  the side jobs are the activities there.
+- *Another way than planned:* the city has no bus stops, so none are used. Seats with a lamp or a tree in them are left out.
+- *Result (REG-C06):* before: three arm positions and no gesture for any reaction. Now every reaction but `ignore` has clips that exist,
+  and forty seconds of a street at noon show at least five pastimes (nine in ninety seconds).
+- *Changed test:* REG-N03 (nobody walks through anything) does not count people within 0.65 m of the seat or wall they use: they touch
+  it on purpose. Everywhere else it holds as before.
+- *Cost:* 0.04 ms per step for 47 people downtown; finding the 7,215 places takes 6 ms once.
+- *To look at:* `pastime rest`, `pastime lean`, `pastime chat` (the nearest person who can), `injure badly 2` and then watch the
+  others; in the lab `lab gesture <name>`. Probe `peds.gestures`.
+
+**P2-10 · Appearing and disappearing** · **done**
+- One question decides everything: would the player see it? `Onlooker.sees` (`src/world/onlooker.ts`) looks at the picture of
+  the camera and sends up to nine rays past buildings and hills. What is lower than 8 lines of a full-HD picture counts as tiny
+  (a person beyond about 210 m, much farther through a scope).
+- New people come behind corners or behind the player. Only when four searches in a row find no such place, somebody comes in plain
+  view, in the outer tenth of the ring (81 to 90 m on Medium), and fades in over 1.5 s. While the camera travels, places ahead
+  of it are tried first. Without that the street ahead was a third emptier than before.
+- Parked cars follow the same rule. In plain view they come only from 112 m on (Medium) and fade in.
+- Nobody is removed in sight: pedestrians, parked cars, officers, the dead. Up to a quarter of the budget may stay
+  longer for that reason without taking the place of somebody new. Exceptions: where the solid ground ends (at least
+  160 m away), scenes of the story, a respawn, and the seated officer who makes way for the crew that gets out (F-01, P5-07).
+- Every removal of a person has a reason and is counted, with how many were in sight: probe `peds.removals`.
+- *Result (REG-N09, a camera at 50 km/h for 60 s, three seeds):* before, 73 of 761 new people and parked cars (9.6 %) appeared in
+  plain view at 45 to 90 m; now none of 639, and one parked car faded in 121 m away. Looking back while driving away, 31 of 83 were
+  removed in plain view; now none of 95. People within 70 m ahead: 7.5, 6.5 and 7.3 on average (before 6.5, 4.9 and 5.6).
+- *Not done:* people who step out of doors. Hidden places were enough, and the doors of the city do not open.
+- *Found on the way:* people who got up from a bench stopped dead for a moment before they walked on (P2-09). They now come to a stand first.
+- *Cost:* 6 to 9 µs per look, 1.3 µs per step on average in the driving test. Four more shader variants, all in the warm-up.
+- *To look at:* drive down a long street, and look back.
+
 ### Acceptance criteria
 
 - REG tests for N-01 to N-04, N-09, C-02 to C-07 and W-03 pass; `crowd.int.test.ts` still passes with its present limits.
 - In the benchmark `panic`, the main thread stays below 16 ms; the street scenario rises by at most 0.5 ms.
 - All missions pass. Civilians do not block mission scenes.
 - The owner has watched a crash, a shooting and a quiet street and finds the reactions believable.
+
+### Result of Phase 2
+
+Tasks P2-01 to P2-10 are built. P2-11 (block, dodge, grab) was left out: it is the owner's decision. All tests pass, 1,338 unit and
+physics tests and 82 browser tests; the limits of `crowd.int.test.ts` are the same as before. **Open: the owner's hand test (HT-4).**
+
+*Frame time.* Radeon 780M, Medium, 1080p, no vsync, `main` and this phase in turns on a quiet laptop. Main thread per frame in ms,
+average of the runs:
+
+| Scenario | Runs each | `main` | Phase 2 | Draws `main` | Draws Phase 2 |
+|---|---|---|---|---|---|
+| PT-1 `street` | 3 | 9.3 | 9.7 | 163 | 174 |
+| PT-2 `traffic` | 2 | 9.3 | 9.8 | 190 | 187 |
+| PT-3 `combat` | 2 | 4.0 | 3.8 | 56 | 55 |
+| PT-4 `police` | 2 | 11.4 | 13.1 | 260 | 278 |
+| PT-5 `flythrough` | 2 | 7.0 | 7.1 | 146 | 144 |
+| PT-6 `crash` | 2 | 11.0 | 11.9 | 266 | 262 |
+| PT-7 `panic` | 2 | 8.9 | 9.8 | 168 | 190 |
+
+- *Limits:* `panic` stays far below 16 ms, `street` rises by 0.4 ms (0.5 allowed).
+- *Read the small differences with care:* the first run after a pause is 10 to 15 % faster because the laptop is still cool, and
+  in most rows that was a run of `main`. Warm, the street needs 9.7 ms in both builds; cool, 8.4 against 7.8 to 8.3 ms.
+- *Where the time goes:* more people and cars are near the camera, because people stop on their way and new ones come ahead of
+  it (street, a sample of 900 pictures: 14 people drawn instead of 10, with their shadows). Animating people costs 0.1 ms more and the crowd 0.1 ms.
+- *Police* rises most, 1.6 ms: 0.4 for drawing, 0.4 for a crowd that now reacts to the chase, and 0.3 for officers, who in one
+  of the two runs searched for ways to the player all the time (S-10). That code is the same as in `main`.
+- *Found with this benchmark:* each bone looked through up to 48 key times on its own although all bones of a clip share them. Now
+  the place is found once, which takes 0.2 ms off the animation of people. All poses are the same as before.
+- *With vsync,* street, two runs each: 88.2 fps in `main` and 87.3 now, frames above 50 ms 0 and 1 before, none now.
+
+*Missions in the real build.* The script of Phase 1 played all ten, this time with pedestrians on the streets and with the police:
+ten of ten passed, no console error, no contained fault, and no scene got stuck. The change to the reading of clips came after
+that; it alters no pose.
+
+| Missions | Result |
+|---|---|
+| 4, 5, 6, 7, 8 and 10 | Passed without a retry |
+| 2, 3 and 9 | Passed with one retry each: the script was arrested, lost the van it escorts, and wrecked its car on the bridge |
+| 1, Fresh Off the Ferry | Passed with three retries, all on the last drive. The script runs somebody over at 70 km/h, a witness reports it, and the police box it in. Seven more runs: four without a retry, two with one, and one given up after four attempts. `main` does the same: of seven runs, five without a retry, one with one and one with three |
 
 ## 5 Phase 3: Vehicles
 

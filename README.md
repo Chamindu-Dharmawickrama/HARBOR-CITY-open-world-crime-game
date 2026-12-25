@@ -140,6 +140,12 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - They stand still when they stand still. The character controller rests on any ground it can walk on instead of being
   pushed into it every step, so nobody shakes or bobs while standing or walking, and nobody creeps down a slope; ground
   too steep to stand on still slides you off. A physics test and an end-to-end test check this.
+- They walk forwards, sideways, backwards and diagonally with a gait for each, upright and crouched. Starts, stops and turns are
+  worked out foot by foot: a foot on the ground stays where it is until the body needs it elsewhere. Feet follow the slope.
+- Falls have joints with limits and muscles. Whoever is awake raises their arms and bends their knees, and gets up sooner the
+  better they are; the dead are limp.
+- A shot in the leg, a crash or a deep fall leaves a limp that heals. Passers-by who are badly hurt stay down for a while, hold the
+  wound, call for help, and are back on their feet sooner when somebody helps.
 - The character lab (`?scene=lab`) lines people up to inspect their bodies, faces, stances and gaits from any angle.
 
 ### Vehicles
@@ -178,8 +184,14 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   changes, and stop-or-go decisions on amber.
 - Drivers react to the world. They pull over for sirens, flee gunfire, put the hazards on or abandon the car after a
   knock, and you can carjack them.
-- Pedestrians follow daily routines on the sidewalk network. They cross on the walk signal, walk round parked cars, dodge
-  moving ones, panic and flee. A car that rolls into someone pushes them aside, a faster one makes them stumble, and a fast
+- Pedestrians follow daily routines on the sidewalk network. They cross on the walk signal and walk round lamps, trees and parked
+  cars. On the way they stop to talk, sit on benches, lean on walls, look at shop windows, phone, read or eat.
+- They see and hear what goes on: crashes, fires, fights, horns, a drawn gun, somebody who lies there. Walls hide it, distance
+  and darkness make it harder to notice, and nobody reacts at once. What they do depends on their character and on the
+  danger: walk on, look, step back, film, help, call the police, freeze, hide, run, or tell somebody off.
+- Whoever flees runs away from the attacker and looks for a corner, a car or a shop entrance to hide behind.
+- People and parked cars come into being where you do not see it, or fade in far away, and nobody vanishes before your eyes.
+- A car that rolls into someone pushes them aside, a faster one makes them stumble, and a fast
   one throws them. This works the same for passers-by, officers, fighters and you.
 - Density follows the time of day and the district, capped by the quality preset.
 - The test suite runs a 10-minute headless simulation of 160 cars: no red-light runs and no junction conflicts.
@@ -520,15 +532,15 @@ edge, **F** takes the stairs or the lift.
 | Free-fly camera | `fly` (WASD, E/Q up/down, Shift fast); `goto <place>` also switches to it; `goto <x> <y\|+h> <z> [yaw°] [pitch°]` places it exactly (`+h` = metres above the ground) |
 | Obstacle course | `course`, then `tpplayer wall12\|wall26\|tower10\|tower30\|water\|ceiling\|wallwalk` |
 | Player state | `damage <n>`, `heal`, `armor`, `kill`, `respawn`, `tpplayer <x> <z>` |
-| Character lab (`?scene=lab`) | `lab cast random [seed] [count]\|story\|player`, `lab mode idle\|walk\|tread\|circle\|aim [m/s]`, `lab cam lineup\|close\|face\|profile\|torso\|side\|back\|feet\|free [index] [extra distance]`, `lab arms auto\|hang\|pockets\|behind\|folded`, `lab style on\|off`, `lab detail near\|far`, `lab rate <k>` (0 pauses), `lab step <s>` |
+| Character lab (`?scene=lab`) | `lab cast random [seed] [count]\|story\|player`, `lab mode idle\|walk\|tread\|circle\|aim\|compass\|stops [m/s]`, `lab cam lineup\|close\|face\|profile\|torso\|side\|back\|feet\|free [index] [extra distance]`, `lab arms auto\|hang\|pockets\|behind\|folded`, `lab style on\|off`, `lab detail near\|far`, `lab gesture <name\|off>`, `lab limp <left\|right\|off>`, `lab rate <k>` (0 pauses), `lab step <s>` |
 | Motion trace | `animtrace [seconds] [people]` records the player and the nearest people every frame (root, speed, heading, joint angles, stride) and the player's height every physics step; read it with the `animTrace` probe |
 | Vehicles | `spawncar <id> [enter\|locked\|driver\|parked]`, `viewcar [front\|side\|left\|rear\|top\|<degrees>] [distance] [height]` (look at the nearest vehicle), `clearcars`, `flip [roof\|left\|right\|nose\|tail] [nearest\|#id]` (overturn a vehicle), `fix`, `explode`, `vdamage <n>`, `siren`, `gearbox manual\|auto`, `telemetry` (with F3) |
 | Vehicle ids | `brisa` `meridian` `cab` `vireo` `brakker` `haul` `courier` `linewalker` `sprint` `interceptor` `medic` `bulwark` `vaultline` `gullwing` `patrol` |
 | Driving pad | `course`, then `tpplayer pad` (200 m pad with ramp), `tpplayer barrier` (crash wall), `tpplayer mooring` (boats) |
-| Traffic and crowds | `traffic on\|off\|clear`, `peds on\|off\|clear`, `time HH:MM [game min/s]`, `lanes` (draws lanes, junction paths, signals and pedestrian routes), `nearsignal`, `gunshot`, `pedtest` |
+| Traffic and crowds | `traffic on\|off\|clear`, `peds on\|off\|clear`, `time HH:MM [game min/s]`, `lanes` (draws lanes, junction paths, signals and pedestrian routes), `nearsignal`, `gunshot`, `pedtest`, `mind [n]` (what the nearest people are like and think), `pastime <kind>` (the nearest person who can does it) |
 | Weapons | `give <id\|all> [rounds]`, `weapon <id>`, `ammo`, `god on\|off`, `aimassist lockon\|soft on\|off`, `combat` (statistics) |
 | Weapon ids | `fists` `bat` `pistol` `smg` `shotgun` `rifle` `sniper` `grenade` `molotov` |
-| Targets and enemies | `dummy [count] [distance]` (people to shoot at), `arena [types…]` (combat test arena with a squad), `enemies <types…\|clear>`, `enemyai on\|off`, `hurtenemies <n> [count]`, `viewplayer <angle\|off>` |
+| Targets and enemies | `dummy [count] [distance]` (people to shoot at), `knock [count] [m/s] [dead]` or `knock player [m/s]` (throw them over), `injure <left\|right\|badly> [count]`, `arena [types…]` (combat test arena with a squad), `enemies <types…\|clear>`, `enemyai on\|off`, `hurtenemies <n> [count]`, `viewplayer <angle\|off>` |
 | Enemy types | `brawler` (bat) `gunman` (pistol) `rifleman` (rifle, grenade) `runner` (SMG, grenade) `enforcer` (shotgun) |
 | Missions | `mission list`, `mission start <id>`, `mission skip` (complete the current objective), `mission pass\|fail\|retry\|quit`, `mission unlock [id\|all]`, `mission tp [place]`, `mission places` |
 | Mission ids | `fresh-off-the-ferry` `tailgate` `precious-cargo` `night-shift` `wheelman` `riptide` `clean-shot` `high-rise` `double-cross` `harbor-lights` |
@@ -688,6 +700,18 @@ The gain comes from skeletons that are computed only when somebody moves, distan
 every second frame, and work inside the physics and drawing libraries that the game never needed. Car models and the paint of near
 cars are now ready before play begins; until then each could hold up a frame the first time it was needed.
 
+**People update (roadmap Phase 2):** senses, decisions, new ways of moving, injuries and activities for everybody on the street.
+Measured against the build before it on the Radeon 780M at Medium, the two builds taking turns on a quiet laptop:
+
+- Street walk, three rounds: 9.7 ms CPU per frame on average against 9.3 ms, and 174 draw calls against 163. With vsync, two
+  rounds: 87.3 fps against 88.2.
+- Shots in a full street 9.8 ms against 8.9, rush-hour traffic 9.8 against 9.3, a pile-up of ten cars 11.9 against 11.0, police
+  chase at night 13.1 against 11.4. Arena firefight (3.8 against 4.0) and flythrough (7.1 against 7.0) are about the same.
+
+Most of the difference is people who are now nearer to the camera: they stop on their way, and new ones come where you are going
+instead of in the distance. In the police chase the crowd reacts to what happens around it. The laptop was quieter than in the
+measurements above, so the figures of the two updates cannot be compared with each other.
+
 **Loading and memory:** the city loads in about 5 s on the test laptop, 1.4 s of it compiling shaders. Every shader and
 HUD style is compiled during loading and kept, and no benchmark compiles a shader while recording. The tab uses 550–640 MB;
 the browser's GPU process adds about 700–940 MB on the Radeon (shared system memory) and about 330 MB on the RTX 3050.
@@ -773,13 +797,13 @@ results summarised above.
 
 ## Project status
 
-_Last updated: 24 December 2026._ **Complete, and being raised to a higher standard.** The game was built in 13 milestones, each closed by the full quality
+_Last updated: 25 December 2026._ **Complete, and being raised to a higher standard.** The game was built in 13 milestones, each closed by the full quality
 gate (typecheck, lint, unit and integration tests, and end-to-end tests on a production build). The checklist the
 finished game was verified against is the Definition of Done in [PLAN.md §9](PLAN.md#9-definition-of-done-verified-at-m12).
 What comes next is in the [master development roadmap](docs/MASTER_DEVELOPMENT_ROADMAP.md): seven phases, based on an
 [audit of the code](docs/PROJECT_ARCHITECTURE_AUDIT.md) and a [list of known faults](docs/BUGS_AND_TECHNICAL_DEBT.md).
-Phase 1 (Stabilise) is finished and tested by hand; people, vehicles, the physical world, connected events, sound and
-performance follow.
+Phase 1 (Stabilise) is finished and tested by hand. Phase 2 (People) is built and waits for the owner's hand test. Vehicles, the
+physical world, connected events, sound and performance follow.
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -802,22 +826,23 @@ performance follow.
 | + | Mission 1 rebuilt (after M12) | ✅ Done | Fresh Off the Ferry as a full opening: cutscenes with staged people and camera shots, a fist fight, a bridge chase, a voice in the trunk and a choice with two endings; 110 new spoken lines; the map route plans like a driver, cars climb kerbs, and beaten fighters get up again |
 | + | Overturned and stuck vehicles (after M12) | ✅ Done | Any vehicle in any position can be put back on its wheels, from inside or outside; safe exits for everyone; passengers get out and back in; missions wait for them; stuck cars go back to the road |
 | + | Roadmap Phase 1: Stabilise | ✅ Done | One account of every contact for damage, sound and police; cars no longer stopped by a bin or pushed by people; the same rules for everybody a car hits; crash damage by change of speed; getting up on real ground; smooth motion on any screen; a fault in one system no longer ends the game; solid roofs; roads that meet their junctions without a step; tunnel walls and bridge sides that can be seen; about a fifth less main-thread time at street level |
+| + | Roadmap Phase 2: People | 🟡 Built, waiting for the owner's hand test | People see and hear what happens and decide by character what to do; they walk round everything, flee from the attacker and hide; gaits for every direction, feet that stay where they stand and follow slopes; falls with joints and muscles; limps, wounded people and helpers; gestures; people who sit, talk, phone, read or look at shop windows; nobody appears or vanishes before your eyes |
 
-**Tests:** 1221 unit and physics integration tests and 82 Playwright end-to-end tests. Every story mission and every
+**Tests:** 1338 unit and physics integration tests and 82 Playwright end-to-end tests. Every story mission and every
 side activity is played through headless on each test run, including a retry from every checkpoint. A script also
-plays the story in the real build with a virtual gamepad: nine of the ten missions pass without skipping an objective and without console
-errors. In the tenth, Double Cross, it cannot shake off the police; with the police switched off it passes too.
+played the story in the real build with a virtual gamepad, with police and pedestrians on the streets: all ten missions passed
+without skipping an objective and without console errors, four of them after one or more retries.
 
-**Still to do:** the owner's own hand playtest of the whole game, and the benchmarks again on an idle machine (see
-[Performance](#performance)).
+**Still to do:** the owner's hand test of Phase 2 and hand playtest of the whole game, and the benchmarks on the RTX 3050 at High
+on an idle machine (see [Performance](#performance)).
 
 ## Known limitations
 
 The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-working-versions). The main ones:
 
-- Under the background load described in [Performance](#performance), the main thread takes 10–13 ms per frame at
-  street level and about 14 ms in a heat-5 police chase on the Radeon 780M, above the 10 ms target. Physics runs on
-  the main thread.
+- On a quiet laptop the main thread takes about 9.7 ms per frame at street level on the Radeon 780M (Medium), but 13 ms in a
+  heat-5 police chase, above the 10 ms target. Other programs at work make both slower (see [Performance](#performance)).
+  Physics runs on the main thread.
 - Rain falls under bridges and in the tunnel too, and cars and people do not look wet. Street lamp light is baked at
   load (a knocked-down lamp still lights the ground) and lights only the ground, low walls and street furniture;
   headlight pools lie flat on the road. Lightning is a flash without a bolt.
@@ -848,6 +873,8 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
   without live traffic.
 - People's hands are one piece (the skeleton has no finger bones) and their faces do not move: no expressions,
   blinking or lips moving when they talk.
+- Passers-by who call for help or shout at somebody do it with gestures; they have no voices yet. Doors do not open, so
+  nobody comes out of a house. You do not limp yourself, whatever you were hit by.
 - Mission drivers ignore traffic lights and never overtake. They brake for whatever is in front of them, so they queue
   behind traffic stopped at a light.
 - Sound: only the five nearest cars have their own engine sound (the rest are a shared rumble); sounds are muffled

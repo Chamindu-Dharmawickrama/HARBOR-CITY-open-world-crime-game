@@ -4,7 +4,8 @@ import type { EnemyDef } from '../ai/combat/enemy-def';
 import type { EnemyManager, Squad } from '../ai/combat/enemy-manager';
 import type { LaneNetwork } from '../ai/traffic/lane-network';
 import type { TrafficView } from '../ai/traffic/traffic-manager';
-import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
+import type { NpcCharacter } from '../characters/npc/npc-character';
+import type { NpcManager } from '../characters/npc/npc-manager';
 import type { CharacterAppearance } from '../characters/rig/appearance';
 import type { CombatWorld } from '../combat/combat-world';
 import { emptyShotRequest, type ShotRequest } from '../combat/gunfire';
@@ -306,7 +307,7 @@ export class PoliceManager {
     for (const c of [...this.cars]) this.removeCar(c);
     for (const h of [...this.helis]) this.removeHeli(h);
     for (const b of [...this.roadblocks]) this.removeRoadblock(b, true);
-    for (const e of [...this.deps.officers.enemies]) this.deps.npcs.remove(e.npc);
+    for (const e of [...this.deps.officers.enemies]) this.deps.npcs.remove(e.npc, 'cleared');
     this.arrest.reset();
     this.squad = null;
   }
@@ -379,11 +380,11 @@ export class PoliceManager {
         at.z = wanted.lastKnown.z;
       }
       this.spawnCars(dt, player, view, at);
-      this.spawnFoot(dt, player, view, at);
+      this.spawnFoot(dt, player, at);
       this.spawnHelis(dt, at);
       if (wanted.seen) this.spawnRoadblock(dt, player);
     }
-    this.cleanupOfficers(player, view);
+    this.cleanupOfficers(player);
 
     // ---- spikes ------------------------------------------------------------------------------------
     deps.strips.step(dt);
@@ -589,7 +590,7 @@ export class PoliceManager {
     v.driver = 'none';
     v.siren = true;
     if (c.seated) {
-      this.deps.npcs.remove(c.seated);
+      this.deps.npcs.remove(c.seated, 'crew');
       c.seated = null;
       v.occupant = null;
     }
@@ -846,7 +847,7 @@ export class PoliceManager {
     const v = c.vehicle;
     if (v.driver === 'player') return;
     if (c.seated && v.occupant === c.seated) {
-      this.deps.npcs.remove(c.seated);
+      this.deps.npcs.remove(c.seated, 'vehicle');
       v.occupant = null;
     }
     if (this.deps.vehicles.vehicles.includes(v)) this.deps.vehicles.remove(v);
@@ -866,7 +867,7 @@ export class PoliceManager {
     return this.squad;
   }
 
-  private spawnFoot(dt: number, p: PolicePlayer, view: TrafficView, at: { x: number; z: number }): void {
+  private spawnFoot(dt: number, p: PolicePlayer, at: { x: number; z: number }): void {
     this.footTimer -= dt;
     if (this.footTimer > 0) return;
     this.footTimer = 1.5;
@@ -887,9 +888,9 @@ export class PoliceManager {
       const node = list[cell[this.rng.int(0, cell.length)]];
       const d = Math.hypot(node.x - at.x, node.z - at.z);
       if (d < 40 || d > 85 || Math.hypot(node.x - p.x, node.z - p.z) < 35) continue;
-      if (attempt < 20 && this.inView(view, node.x, node.z)) continue;
       const y = this.groundY(node.x, node.y + 2, node.z);
       if (y === null) continue;
+      if (this.deps.npcs.onlooker?.sees(node.x, y, node.z, 1.8, 0.3)) continue;
       const ids = this.deps.units.foot;
       const def = this.deps.officerDef(ids[this.totals.officers % ids.length] ?? 'patrol');
       if (!def) return;
@@ -918,16 +919,21 @@ export class PoliceManager {
     return n;
   }
 
-  /** At level 0 officers stand down and leave once out of view; the dead are cleared when far. */
-  private cleanupOfficers(p: PolicePlayer, view: TrafficView): void {
+  /**
+   * Officers leave once they are out of sight: when they are far away, and nearer too when the wanted level is gone or
+   * they no longer fight. Where the ground ends they leave in any case.
+   */
+  private cleanupOfficers(p: PolicePlayer): void {
     const level = this.deps.wanted.level;
     const list = this.deps.officers.enemies;
     for (let i = list.length - 1; i >= 0; i--) {
       const e = list[i];
       const q = e.npc.motor.position;
       const d = Math.hypot(q.x - p.x, q.z - p.z);
-      const out = !this.inView(view, q.x, q.z);
-      if (d > 160 || (out && d > 45 && (level === 0 || !e.fighting))) this.deps.npcs.remove(e.npc);
+      const idle = level === 0 || !e.fighting;
+      if (d <= 45 || (d <= 160 && !idle)) continue;
+      if (d > Math.max(160, this.deps.ring - 10) || !this.deps.npcs.inSight(e.npc))
+        this.deps.npcs.remove(e.npc, 'offDuty');
     }
   }
 
@@ -1152,7 +1158,7 @@ export class PoliceManager {
       this.deps.vehicles.remove(v);
     }
     if (b.strip) this.deps.strips.remove(b.strip);
-    if (all) for (const e of b.officers) this.deps.npcs.remove(e.npc);
+    if (all) for (const e of b.officers) this.deps.npcs.remove(e.npc, 'cleared');
   }
 
   // ---- arrest ----------------------------------------------------------------------------------------

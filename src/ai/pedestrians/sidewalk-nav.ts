@@ -13,6 +13,8 @@ export interface Poi {
 export type DistrictLookup = (x: number, z: number) => DistrictId | null;
 
 const CELL = 24;
+/** Links are not longer than about twice this (m). */
+const LINK_REACH = 14;
 /** Crossing a road costs this much extra (m) so routes do not zigzag across streets. */
 const CROSSING_PENALTY = 10;
 /** A point on a sidewalk link's centre line and the travel direction there (unit, x/z). */
@@ -49,6 +51,7 @@ export class SidewalkNav {
   readonly poisByKind: ReadonlyMap<PoiKind, readonly number[]>;
   private readonly crossingByLink = new Map<number, number>();
   private readonly grid = new Map<number, number[]>();
+  private readonly near: number[] = [];
   // Ring links bent round block corners: corner points in walking order from `bendFrom`.
   private readonly bendByLink = new Map<number, number>();
   private readonly bendFrom: number[] = [];
@@ -57,6 +60,8 @@ export class SidewalkNav {
   private readonly bendLength: number[] = [];
   private readonly bendX: number[] = [];
   private readonly bendZ: number[] = [];
+  /** Which island of connected sidewalks each node is on (nobody walks across the water). */
+  private readonly island: Int32Array;
   // A* scratch.
   private readonly g: Float64Array;
   private readonly from: Int32Array;
@@ -97,6 +102,7 @@ export class SidewalkNav {
       this.crossingByLink.set(c.b * n + c.a, c.id);
     }
     this.links = nodes.map((node) => node.links.filter((m) => !blocked.has(node.id * n + m)));
+    this.island = this.findIslands();
     this.g = new Float64Array(n);
     this.from = new Int32Array(n);
     this.stamp = new Uint32Array(n);
@@ -105,6 +111,28 @@ export class SidewalkNav {
     this.pois = pois;
     this.poisByKind = byKind;
     this.buildCorners(layout);
+  }
+
+  /** There is a way on foot between two nodes. */
+  connected(a: number, b: number): boolean {
+    return this.island[a] === this.island[b];
+  }
+
+  private findIslands(): Int32Array {
+    const island = new Int32Array(this.count).fill(-1);
+    const open: number[] = [];
+    for (let id = 0; id < this.count; id++) {
+      if (island[id] >= 0) continue;
+      island[id] = id;
+      open.push(id);
+      for (let node = open.pop(); node !== undefined; node = open.pop())
+        for (const m of this.links[node]) {
+          if (island[m] >= 0) continue;
+          island[m] = id;
+          open.push(m);
+        }
+    }
+    return island;
   }
 
   /** Crosswalk id of the link a → b, or −1. */
@@ -131,6 +159,31 @@ export class SidewalkNav {
   linkLength(a: number, b: number): number {
     const id = this.bendByLink.get(a * this.count + b);
     return id === undefined ? this.distance(a, b) : this.bendLength[id];
+  }
+
+  /** The link somebody at (x, z) stands on, at most `reach` metres from its line (into `out`), or false. */
+  linkAt(x: number, z: number, reach: number, out: { a: number; b: number; along: number }): boolean {
+    let least = reach * reach;
+    out.a = -1;
+    this.nodesNear(x, z, LINK_REACH, this.near);
+    for (const a of this.near)
+      for (const b of this.links[a]) {
+        if (this.crossing(a, b) >= 0) continue;
+        const dx = this.x[b] - this.x[a];
+        const dz = this.z[b] - this.z[a];
+        const len = Math.hypot(dx, dz);
+        const u = Math.max(
+          0,
+          Math.min(1, ((x - this.x[a]) * dx + (z - this.z[a]) * dz) / Math.max(1e-6, len * len)),
+        );
+        const d = (this.x[a] + dx * u - x) ** 2 + (this.z[a] + dz * u - z) ** 2;
+        if (d >= least) continue;
+        least = d;
+        out.a = a;
+        out.b = b;
+        out.along = u * this.linkLength(a, b);
+      }
+    return out.a >= 0;
   }
 
   /**

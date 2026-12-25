@@ -1,57 +1,15 @@
-import type { ClipDef, Key } from '../characters/anim/clip';
+import type { ClipDef } from '../characters/anim/clip';
 import type { ProceduralMotion } from '../characters/anim/clip-library';
-import type { GaitSpec } from '../characters/anim/gait';
 import type { ArmPoseSpec, StanceSpec } from '../characters/anim/stance';
+import { LYING_FIGURES } from './figures';
+import { GESTURES } from './gestures';
+import { CROUCH_HIPS, CROUCHED_GAITS, GAITS, LIMPING_GAITS, SIDEWAYS_GAITS } from './gaits';
 
 /**
  * Hand-authored animation clips (degrees; see characters/rig/skeleton-def.ts for axis
  * conventions). Cyclic locomotion clips share one phase convention: the LEFT foot contacts the
  * ground at t = 0 and the right foot at t = 0.5, so they can be blended in step.
  */
-
-/** Same keys shifted by `offset` in normalised time (wrapped and re-sorted) — the other leg/arm. */
-function shift(keys: readonly Key[], offset: number): Key[] {
-  return keys
-    .map(([t, x, y, z]) => [(((t + offset) % 1) + 1) % 1, x, y, z] as const)
-    .sort((a, b) => a[0] - b[0])
-    .filter((k, i, all) => i === 0 || k[0] !== all[i - 1][0]);
-}
-
-/** Mirrors Y/Z (twist and side swing) for the right side of the body. */
-function mirror(keys: readonly Key[]): Key[] {
-  return keys.map(([t, x, y, z]) => [t, x, -y, -z] as const);
-}
-
-function cycle(
-  name: string,
-  duration: number,
-  leg: { upper: Key[]; lower: Key[]; foot: Key[] },
-  arm: { upper: Key[]; lower: Key[] },
-  extra: ClipDef['tracks'],
-  hips: Key[],
-): ClipDef {
-  return {
-    name,
-    duration,
-    loop: true,
-    tracks: {
-      upperLegL: leg.upper,
-      lowerLegL: leg.lower,
-      footL: leg.foot,
-      upperLegR: shift(leg.upper, 0.5),
-      lowerLegR: shift(leg.lower, 0.5),
-      footR: shift(leg.foot, 0.5),
-      upperArmL: arm.upper,
-      lowerArmL: arm.lower,
-      upperArmR: mirror(shift(arm.upper, 0.5)),
-      lowerArmR: mirror(shift(arm.lower, 0.5)),
-      ...extra,
-    },
-    hips,
-  };
-}
-
-const CROUCH_HIPS = -0.36;
 
 const crouchIdle: ClipDef = {
   name: 'crouchIdle',
@@ -84,54 +42,6 @@ const crouchIdle: ClipDef = {
     [0.5, 0, CROUCH_HIPS - 0.01, 0],
   ],
 };
-
-const crouchWalk = cycle(
-  'crouchWalk',
-  1.15,
-  {
-    upper: [
-      [0, -88, 0, 4],
-      [0.25, -70, 0, 4],
-      [0.5, -52, 0, 4],
-      [0.75, -80, 0, 4],
-    ],
-    lower: [
-      [0, 100, 0, 0],
-      [0.25, 96, 0, 0],
-      [0.5, 92, 0, 0],
-      [0.7, 118, 0, 0],
-    ],
-    foot: [
-      [0, -18, 0, 0],
-      [0.5, -34, 0, 0],
-    ],
-  },
-  {
-    upper: [
-      [0, -6, 0, 10],
-      [0.5, -32, 0, 10],
-    ],
-    lower: [
-      [0, -48, 0, 0],
-      [0.5, -60, 0, 0],
-    ],
-  },
-  {
-    spine: [
-      [0, 26, 3, 0],
-      [0.5, 26, -3, 0],
-    ],
-    chest: [[0, 10, 0, 0]],
-    neck: [[0, -20, 0, 0]],
-    head: [[0, -12, 0, 0]],
-  },
-  [
-    [0, 0, CROUCH_HIPS - 0.02, 0],
-    [0.25, 0, CROUCH_HIPS + 0.01, 0],
-    [0.5, 0, CROUCH_HIPS - 0.02, 0],
-    [0.75, 0, CROUCH_HIPS + 0.01, 0],
-  ],
-);
 
 const jump: ClipDef = {
   name: 'jump',
@@ -1339,7 +1249,6 @@ export const ANIMATION_CLIPS: readonly ClipDef[] = [
   sitRide,
   sitPassenger,
   crouchIdle,
-  crouchWalk,
   jump,
   fall,
   land,
@@ -1372,134 +1281,6 @@ export const ANIMATION_CLIPS: readonly ClipDef[] = [
   talkPoint,
   talkShrug,
   talkBeat,
-];
-
-/**
- * Locomotion cycles, synthesised from foot trajectories (characters/anim/gait.ts) for the
- * reference 1.8 m body. Strides and stance fractions follow measured human gait: walking ≈ 118
- * steps/min at 1.4 m/s with the foot down 60 % of the cycle, running with a flight phase.
- */
-export const GAITS: readonly GaitSpec[] = [
-  {
-    name: 'walkSlow',
-    speed: 0.9,
-    stride: 1.12,
-    stance: 0.64,
-    pelvis: { drop: -0.008, bob: 0.012, high: 0.32, tilt: 2, yaw: 2.5, roll: 3, shift: 0.026 },
-    foot: {
-      contact: 12,
-      flat: 0.16,
-      heelRise: 0.52,
-      toeOff: 48,
-      reach: 0.25,
-      lift: 0.07,
-      liftAt: 0.32,
-      width: 0.11,
-      toeOut: 7,
-    },
-    trunk: { lean: 1, counter: 0.4, bounce: 0.4 },
-    arms: { swing: 8, mean: -3, elbow: 12, elbowSwing: 8, out: 6, lag: 0.05 },
-  },
-  {
-    name: 'walk',
-    speed: 1.4,
-    stride: 1.44,
-    stance: 0.61,
-    pelvis: { drop: -0.01, bob: 0.02, high: 0.3, tilt: 3, yaw: 4, roll: 4, shift: 0.022 },
-    foot: {
-      contact: 18,
-      flat: 0.17,
-      heelRise: 0.5,
-      toeOff: 58,
-      reach: 0.3,
-      lift: 0.09,
-      liftAt: 0.3,
-      width: 0.11,
-      toeOut: 6,
-    },
-    trunk: { lean: 2, counter: 0.5, bounce: 0.6 },
-    arms: { swing: 16, mean: -3, elbow: 14, elbowSwing: 14, out: 7, lag: 0.04 },
-  },
-  {
-    name: 'walkFast',
-    speed: 2.0,
-    stride: 1.72,
-    stance: 0.58,
-    pelvis: { drop: -0.014, bob: 0.024, high: 0.29, tilt: 4, yaw: 6, roll: 4.5, shift: 0.016 },
-    foot: {
-      contact: 22,
-      flat: 0.17,
-      heelRise: 0.48,
-      toeOff: 62,
-      reach: 0.34,
-      lift: 0.11,
-      liftAt: 0.3,
-      width: 0.1,
-      toeOut: 5,
-    },
-    trunk: { lean: 4, counter: 0.6, bounce: 0.8 },
-    arms: { swing: 26, mean: -2, elbow: 24, elbowSwing: 22, out: 8, lag: 0.04 },
-  },
-  {
-    name: 'jog',
-    speed: 3.0,
-    stride: 2.1,
-    stance: 0.38,
-    pelvis: { drop: -0.03, bob: 0.03, high: 0.44, tilt: 6, yaw: 5, roll: 4, shift: 0.01 },
-    foot: {
-      contact: 8,
-      flat: 0.22,
-      heelRise: 0.45,
-      toeOff: 46,
-      reach: 0.3,
-      lift: 0.22,
-      liftAt: 0.32,
-      width: 0.07,
-      toeOut: 4,
-    },
-    trunk: { lean: 6, counter: 0.6, bounce: 2 },
-    arms: { swing: 26, mean: 4, elbow: 78, elbowSwing: 14, out: 10, lag: 0.03 },
-  },
-  {
-    name: 'run',
-    speed: 4.6,
-    stride: 3.0,
-    stance: 0.3,
-    pelvis: { drop: -0.035, bob: 0.035, high: 0.42, tilt: 8, yaw: 6, roll: 4, shift: 0.008 },
-    foot: {
-      contact: 4,
-      flat: 0.25,
-      heelRise: 0.4,
-      toeOff: 55,
-      reach: 0.32,
-      lift: 0.34,
-      liftAt: 0.3,
-      width: 0.06,
-      toeOut: 3,
-    },
-    trunk: { lean: 8, counter: 0.7, bounce: 2.5 },
-    arms: { swing: 36, mean: 6, elbow: 86, elbowSwing: 16, out: 10, lag: 0.03 },
-  },
-  {
-    name: 'sprint',
-    speed: 7.2,
-    stride: 4.0,
-    stance: 0.22,
-    pelvis: { drop: -0.04, bob: 0.035, high: 0.39, tilt: 11, yaw: 7, roll: 3, shift: 0.006 },
-    foot: {
-      contact: -10,
-      flat: 0.25,
-      heelRise: 0.35,
-      toeOff: 60,
-      reach: 0.34,
-      lift: 0.45,
-      liftAt: 0.28,
-      width: 0.05,
-      toeOut: 2,
-    },
-    trunk: { lean: 14, counter: 0.7, bounce: 3 },
-    arms: { swing: 50, mean: 8, elbow: 92, elbowSwing: 14, out: 9, lag: 0.02 },
-  },
 ];
 
 /**
@@ -1569,4 +1350,9 @@ export const ARM_POSES: readonly ArmPoseSpec[] = [
 ];
 
 /** Everything synthesised at load (gaits, stances, idle arm habits). */
-export const PROCEDURAL_MOTION: ProceduralMotion = { gaits: GAITS, stances: STANCES, armPoses: ARM_POSES };
+export const PROCEDURAL_MOTION: ProceduralMotion = {
+  gaits: [...GAITS, ...SIDEWAYS_GAITS, ...CROUCHED_GAITS, ...LIMPING_GAITS],
+  stances: STANCES,
+  armPoses: ARM_POSES,
+  figures: [...LYING_FIGURES, ...GESTURES],
+};

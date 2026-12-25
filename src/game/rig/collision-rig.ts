@@ -1,6 +1,7 @@
 import type { RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { Crowd } from '../../ai/pedestrians/crowd';
+import { WalkingLine } from '../../ai/pedestrians/walking-line';
 import { SidewalkNav } from '../../ai/pedestrians/sidewalk-nav';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
 import type { PlayerCharacter } from '../../characters/player/player-character';
@@ -9,9 +10,12 @@ import { PLAYER_APPEARANCE, randomAppearance } from '../../characters/rig/appear
 import { PlayerTarget } from '../../combat/target-adapters';
 import { CITY } from '../../content/city';
 import { ARCHETYPES } from '../../content/population';
+import { PASTIMES } from '../../content/pastimes';
+import { REACTION_TABLE } from '../../content/reactions';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import type { EventBus, GameEvents } from '../../core/events';
 import { Rng } from '../../core/rng';
+import { daylightAt } from '../../core/time-of-day';
 import { GROUPS_SEABED, GROUPS_STATIC_WORLD } from '../../physics/collision-groups';
 import { GROUND } from '../../physics/contacts';
 import type { Rapier } from '../../physics/rapier';
@@ -28,7 +32,7 @@ import { Breakaway } from '../../vehicles/damage/breakaway';
 import type { ParkingSpot } from '../../world/gen/parking';
 import { PropManager } from '../../world/props/prop-manager';
 import type { Engine } from '../engine';
-import { setupCombatCore, type CombatCore } from '../scenes/combat-setup';
+import { frightenVictims, setupCombatCore, type CombatCore } from '../scenes/combat-setup';
 import { createPlayerBody, createWaterTest } from '../scenes/player-setup';
 import { setupPopulation, type Population } from '../scenes/population-setup';
 import { setupVehicles, type VehicleWorld } from '../scenes/vehicle-setup';
@@ -153,12 +157,14 @@ export class CollisionRig {
     const body = options.player ? this.createPlayer(engine, water, options.player) : null;
     this.player = body?.player ?? null;
     this.playerView = body?.presentation.view ?? null;
-    this.crowd = options.crowd ? this.createCrowd(engine, options.crowd) : null;
+    this.crowd = options.crowd ? this.createCrowd(engine, options.crowd, ground, specs) : null;
     this.population =
       site && options.population
         ? setupPopulation(engine, site.model, this.vehicles, this.props, null)
         : null;
     this.combat = setupCombatCore(engine, this.vehicles, water);
+    const crowd = this.crowd ?? this.population?.crowd;
+    if (crowd) frightenVictims(engine.bus, this.combat.world, crowd);
     if (body) {
       const { player, presentation, entity } = body;
       this.combat.addPlayer(new PlayerTarget(player, presentation, entity, PLAYER_APPEARANCE.body, () => -1));
@@ -242,6 +248,7 @@ export class CollisionRig {
     const npc = npcs.spawn(randomAppearance(this.rng), at.x, at.y ?? 0, at.z);
     npc.placeAt(at.x, at.y ?? 0, at.z, at.yaw ?? 0, npcs.transformStore);
     npc.pinned = true;
+    npc.handTo('script');
     return npc;
   }
 
@@ -279,14 +286,27 @@ export class CollisionRig {
     return body;
   }
 
-  private createCrowd(engine: Engine, line: CrowdLine): Crowd {
+  private createCrowd(engine: Engine, line: CrowdLine, ground: Ground, props: readonly PropSpec[]): Crowd {
     const { npcs, manager } = this.vehicles;
+    const nav = new SidewalkNav(straightSidewalk(line, ground), () => 'meridian');
     const middle = (line.z0 + line.z1) / 2;
     const crowd = new Crowd(
       {
-        nav: new SidewalkNav(straightSidewalk(line), () => 'meridian'),
+        nav,
+        walkingLine: new WalkingLine(props, nav, {
+          widthAt: () => 4,
+          gone: (id) => this.props.isKnocked(id),
+        }),
         npcs,
         vehicles: manager,
+        doors: [],
+        pastimes: PASTIMES,
+        places: [],
+        gone: (id) => this.props.isKnocked(id),
+        nearby: this.vehicles.nearby,
+        stimuli: this.vehicles.stimuli,
+        light: () => daylightAt(engine.timeOfDay.hours),
+        reactions: REACTION_TABLE,
         physics: engine.physics,
         bus: engine.bus,
         seed: engine.params.seed,
@@ -295,11 +315,13 @@ export class CollisionRig {
         appearance: randomAppearance,
         walkSignal: () => null,
         view: () => ({ x: line.x, y: 4, z: middle, fx: 0, fz: -1, cosHalfFov: 0.5 }),
-        target: () => line.people,
+        // Whoever a test puts there stays.
+        target: () => Math.max(line.people, this.crowd?.count ?? 0),
         player: () => null,
       },
-      { maxPeds: Math.max(1, line.people), spawnMin: 0, spawnMax: 400, despawn: 500 },
+      { maxPeds: Math.max(48, line.people), spawnMin: 0, spawnMax: 400, despawn: 500 },
     );
+    engine.scheduler.addFixed(crowd.createSensesSystem());
     engine.scheduler.addFixed(crowd.createSystem());
     return crowd;
   }
@@ -379,13 +401,13 @@ function buildGround(engine: Engine, ground: Ground, solids: readonly Solid[]): 
 }
 
 /** The part of a city layout the crowd reads, for one straight sidewalk. */
-function straightSidewalk({ x, z0, z1 }: CrowdLine): CityLayout {
+function straightSidewalk({ x, z0, z1 }: CrowdLine, ground: Ground): CityLayout {
   const spacing = 12;
   const count = Math.floor((z1 - z0) / spacing) + 1;
   const sidewalks: CityLayout['sidewalks'] = Array.from({ length: count }, (_, id) => ({
     id,
     x,
-    y: 0,
+    y: heightAt(ground, z0 + id * spacing),
     z: z0 + id * spacing,
     links: [id + 1, id - 1].filter((n) => n >= 0 && n < count),
     crossingJunction: -1,

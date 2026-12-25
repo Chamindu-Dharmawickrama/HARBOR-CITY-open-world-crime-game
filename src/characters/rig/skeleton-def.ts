@@ -124,6 +124,8 @@ const REFERENCE: Readonly<Record<BoneName, readonly [number, number, number]>> =
   footR: [0, -0.42, 0],
   toesR: [0, -0.06, 0.128],
 };
+/** The pelvis of the reference figure is this high (m). */
+export const HIPS_HEIGHT = REFERENCE.hips[1];
 
 export const REFERENCE_HEIGHT = 1.8;
 

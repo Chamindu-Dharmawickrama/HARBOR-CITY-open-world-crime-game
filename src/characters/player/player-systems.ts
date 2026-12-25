@@ -17,7 +17,7 @@ import {
 import type { World } from '../../ecs/world';
 import type { PhysicsWorld } from '../../physics/physics-world';
 import { ORBIT, OrbitCamera, type OrbitTarget } from '../../rendering/camera/orbit-camera';
-import { Animator, emptyAnimatorInput, type AimStyle, type CarryStyle } from '../anim/animator';
+import { Animator, courseOf, emptyAnimatorInput, type AimStyle, type CarryStyle } from '../anim/animator';
 import type { ClipLibrary } from '../anim/clip';
 import { NEUTRAL_STYLE, type MotionStyle } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
@@ -198,6 +198,9 @@ export class PlayerPresentation implements RenderSystem {
     const input = this.input;
     input.mode = motor.mode;
     input.speed = motor.speed;
+    input.course = courseOf(motor.velocity.x, motor.velocity.z, this.yaw);
+    input.x = pose.x;
+    input.z = pose.z;
     input.crouched = motor.crouched;
     input.verticalSpeed = motor.velocity.y;
     input.climbProgress = motor.climbProgress;

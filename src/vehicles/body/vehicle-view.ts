@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { lerp } from '../../core/math';
 import { bindToBody, bodySkeleton } from '../../rendering/body-skeleton';
+import { FADE_SECONDS } from '../../rendering/fading';
 import { SHADOW_PROXY_LAYER } from '../../rendering/shadow-layers';
 import type { WheelState } from '../sim/raycast-vehicle';
 import type { VehicleDef } from '../vehicle-def';
@@ -64,6 +65,8 @@ export class VehicleView {
   /** Suspension, steering, turn and size of each wheel as last drawn. */
   private readonly wheelDrawn: Float64Array;
   private steeredTo = 0;
+  /** Materials of the far shell while it fades in, and how much of it is there. */
+  private arriving: { materials: THREE.Material[]; age: number } | null = null;
 
   constructor(
     readonly model: VehicleModel,
@@ -128,6 +131,7 @@ export class VehicleView {
   /** Near (interior, see-through glass) or far (coarse shell) geometry. */
   setDetail(near: boolean): void {
     if (near === this.near) return;
+    this.endFade();
     this.near = near;
     this.mesh.geometry = near ? this.nearGeometry : this.model.farGeometry;
     if (this.burnt) return;
@@ -198,8 +202,35 @@ export class VehicleView {
     return true;
   }
 
-  /** Door swing (opens outward about its front hinge). */
+  /** Just appearing: only partly there. */
+  get fading(): boolean {
+    return this.arriving !== null;
+  }
+
+  /** Lets it become visible little by little: it came into being far away in plain view. */
+  fadeIn(): void {
+    if (this.near || this.burnt || this.arriving) return;
+    const materials = this.materials.createFading(this.paint, this.lights);
+    this.arriving = { materials, age: 0 };
+    materials.forEach((m, i) => this.setMaterial(i, m));
+  }
+
+  private endFade(): void {
+    if (!this.arriving) return;
+    for (const m of this.arriving.materials) m.dispose();
+    this.arriving = null;
+    this.setMaterial(0, this.farPaint);
+    this.setMaterial(2, this.lightMaterial);
+    this.applyGlass();
+  }
+
+  /** Door swing (opens outward about its front hinge), and becoming visible. */
   update(dt: number): void {
+    if (this.arriving) {
+      this.arriving.age += dt;
+      for (const m of this.arriving.materials) m.opacity = this.arriving.age / FADE_SECONDS;
+      if (this.arriving.age >= FADE_SECONDS) this.endFade();
+    }
     const doors = this.model.doors;
     for (let i = 0; i < doors.length; i++) {
       const target = this.doorTarget[i];
@@ -238,12 +269,14 @@ export class VehicleView {
 
   setGlass(state: GlassState): void {
     if (this.burnt) return;
+    this.endFade();
     this.glass = state;
     this.applyGlass();
   }
 
   /** Wreck: burnt paint, no glass, dark lights. */
   setBurnt(): void {
+    this.endFade();
     this.burnt = true;
     const m = this.materials;
     this.setMaterial(0, m.burnt);
@@ -278,6 +311,7 @@ export class VehicleView {
 
   dispose(): void {
     this.root.removeFromParent();
+    this.endFade();
     this.lightMaterial.dispose();
     this.paint.dispose();
     this.farPaint.dispose();

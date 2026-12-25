@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
-import type { NpcCharacter, NpcManager } from '../../characters/npc/npc-character';
+import type { NpcCharacter } from '../../characters/npc/npc-character';
+import type { NpcManager } from '../../characters/npc/npc-manager';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
 import type { CombatWorld } from '../../combat/combat-world';
 import type { CombatTarget, Faction } from '../../combat/targets';
@@ -201,6 +202,7 @@ export class EnemyManager {
     enemy.target.threat = 0;
     if (npc.alive) {
       npc.controller = null;
+      npc.handTo('nobody');
       if (!npc.knockedDown) npc.state = 'idle';
       npc.pinned = false;
       npc.aim.aiming = false;
@@ -216,6 +218,7 @@ export class EnemyManager {
     if (!target || !wdef) throw new Error(`EnemyManager: cannot arm ${def.id}`);
     target.faction = this.deps.faction ?? 'enemy';
     const enemy = new Enemy(def, npc, target, new WeaponState(wdef), this.world, rng, this.deps.foe);
+    npc.handTo(this.deps.faction === 'police' ? 'police' : 'fight');
     enemy.grenadeDef = this.deps.weapon('grenade') ?? null;
     enemy.squad = squad;
     squad.members.push(enemy);
@@ -328,16 +331,17 @@ export class EnemyManager {
 
   /** Removes every fighter (and their bodies). */
   clear(): void {
-    for (const e of [...this.enemies]) this.deps.npcs.remove(e.npc);
+    for (const e of [...this.enemies]) this.deps.npcs.remove(e.npc, 'cleared');
     this.squads.length = 0;
   }
 
-  /** Bodies of the dead away from the fight are cleared (call now and then). */
+  /** The dead and those who gave up are cleared once they are away from the fight and out of sight (call now and then). */
   cleanup(x: number, z: number, radius: number): void {
     for (const e of [...this.enemies]) {
       if (e.alive && e.state !== 'surrendered') continue;
       const p = e.npc.motor.position;
-      if ((p.x - x) ** 2 + (p.z - z) ** 2 > radius * radius) this.deps.npcs.remove(e.npc);
+      if ((p.x - x) ** 2 + (p.z - z) ** 2 > radius * radius && !this.deps.npcs.inSight(e.npc))
+        this.deps.npcs.remove(e.npc, 'dead');
     }
   }
 

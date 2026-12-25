@@ -2,7 +2,8 @@
 
 State of the code: commit `68aca9c`, audited on 2026-12-23. Nothing in the game was changed for this audit.
 
-This document lists 81 findings: 76 from the audit and five that turned up while Phase 1 was tested (W-07 to W-09, R-11, R-12).
+This document lists 82 findings: 76 from the audit, five that turned up while Phase 1 was tested (W-07 to W-09, R-11, R-12)
+and one from Phase 2 (N-12).
 Each one has an ID that the other audit documents use as well. A finding says what happens, why, which component is
 responsible, what else it affects, how to fix it, and what could go wrong with the fix. Suspicions and what became of them
 are kept apart, and so are suspicions that turned out to be wrong.
@@ -35,7 +36,7 @@ finding is fixed; its text below still describes the state at the audit.
 |---|---|---|---|---|
 | K-01 | A contact reaches the game as two handles and one number | **Critical** | code, test | P1-02, done; P5-08 |
 | K-02 | A litter bin stops a car dead | **Critical** | test, play | P1-07, done |
-| K-03 | People on foot stop, push and wreck cars | **Critical** | test, play | P1-03, done; P2-03 |
+| K-03 | People on foot stop, push and wreck cars | **Critical** | test, play | P1-03, P2-03, done |
 | K-04 | People get up under the road or inside a car | High | test, play | P1-05, done |
 | K-05 | Two different systems decide what happens when a car hits a person | High | code | P1-04, done |
 | K-06 | One of them has its approach test reversed | Medium | test | P1-04, done |
@@ -56,33 +57,34 @@ finding is fixed; its text below still describes the state at the audit.
 | V-11 | Recovery repairs wheels; only the player's car can be "stuck" | Low | code | P3-08 |
 | V-12 | Wheels push nothing and do not feel props | Low | code | P3-08 |
 | C-01 | The ragdoll limit freezes people in mid-air | High | test | P1-06, done |
-| C-02 | Ragdolls are limp and their ball joints have no limits | Medium | code | P2-07 |
-| C-03 | Locomotion knows the speed but not the direction | High | code | P2-05 |
-| C-04 | No turning on the spot, starting or stopping | Medium | code | P2-06 |
-| C-05 | Nobody can be injured | Medium | code | P2-08 |
-| C-06 | Small repertoire, no faces or fingers | Medium | code | P2-09 |
-| C-07 | Feet follow the height of the ground, not its slope | Low | code | P2-06 |
+| C-02 | Ragdolls are limp and their ball joints have no limits | Medium | code | P2-07, done |
+| C-03 | Locomotion knows the speed but not the direction | High | code | P2-05, done |
+| C-04 | No turning on the spot, starting or stopping | Medium | code | P2-06, done |
+| C-05 | Nobody can be injured | Medium | code | P2-08, done |
+| C-06 | Small repertoire, no faces or fingers | Medium | code | P2-09, done; faces and fingers open |
+| C-07 | Feet follow the height of the ground, not its slope | Low | code | P2-06, done |
 | C-08 | Player melee is thin | Low | code | P2-11 |
-| C-09 | A wall does not take away the speed of a person who runs into it | Low | test | P2-06 |
-| N-01 | Civilians react to a radius, not to what they notice | High | code, play | P2-01, P2-02 |
-| N-02 | Civilians ignore crashes, fires, bodies, fights, horns and drawn guns | High | code, play | P2-01, P2-02, P5-02 |
-| N-03 | Dodging, fleeing and walking go through solid things | High | test | P2-03 |
-| N-04 | Victims run towards their attacker half of the time | Medium | test | P2-04 |
+| C-09 | A wall does not take away the speed of a person who runs into it | Low | test | P2-06, done |
+| N-01 | Civilians react to a radius, not to what they notice | High | code, play | P2-01, P2-02, done |
+| N-02 | Civilians ignore crashes, fires, bodies, fights, horns and drawn guns | High | code, play | P2-01, P2-02, done; P5-02 |
+| N-03 | Dodging, fleeing and walking go through solid things | High | test | P2-03, done |
+| N-04 | Victims run towards their attacker half of the time | Medium | test | P2-04, done |
 | N-05 | Traffic ignores height | Medium | test | P1-12, done |
 | N-06 | Traffic does not brake for officers, enemies, story characters or ejected drivers | High | code | P1-12, done |
 | N-07 | Traffic never drives round a wreck | High | test | P5-03 |
 | N-08 | A crash has no aftermath | High | code | P5-01 to P5-04 |
-| N-09 | People and parked cars appear in view | Medium | test | P2-10 |
+| N-09 | People and parked cars appear in view | Medium | test | P2-10, done |
 | N-10 | The three islands have separate sidewalk networks | Low | test | P4-07 |
 | N-11 | Around some blocks people walk on the edge of the kerb | Low | test | P4-07 |
-| F-01 | Police crews are swapped when they get out | Medium | code | P5-07, P2-10 |
+| N-12 | Who was run over and got up stands there for ever | Medium | test | P2-08, done |
+| F-01 | Police crews are swapped when they get out | Medium | code | P2-10, done; P5-07 |
 | F-02 | Fighters and officers only know the player and do not dodge cars | Medium | code | P5-06 |
 | F-03 | The player is blamed for any vehicle hit within 8 m | Medium | code | P1-04, done; P5-05 |
 | F-04 | Police helicopter and cameras cannot be hit | Low | code | P4-07 |
 | F-05 | Bullets never go through anything, and only spikes burst tyres | Low | code | P3-03, P5-09 |
 | W-01 | Blasts and bullets move only vehicles and people | High | code | P4-02 |
 | W-02 | Twelve kinds of props, five can be knocked over, none breaks | Medium | code | P4-01, P4-03 to P4-05 |
-| W-03 | Trees and lamps stand in the walking line | Medium | test, play | P2-03, P4-04 |
+| W-03 | Trees and lamps stand in the walking line | Medium | test, play | P2-03, done; P4-04 |
 | W-04 | The surface lookup returns grass or plaza on roads | Medium | test | P1-12, done; P3-01 |
 | W-05 | Weather and time of day change only looks and sound | Medium | code | P4-08 |
 | W-06 | It rains under bridges and in the tunnel | Low | code | P4-06 |
@@ -925,6 +927,14 @@ People beyond 95 to 135 m are removed even in plain view, which did not happen a
 buildings (the occlusion culler knows them), at doors or far away with a fade; remove only what is hidden or tiny on
 screen. **Risk.** Fewer people on wide open streets if no hidden spot exists.
 
+### N-12 · Who was run over and got up stands there for ever
+
+Confirmed (test) · Found and fixed in P2-08, not part of the audit · Test: REG-C05
+
+**What happened.** A pedestrian who was knocked down by a car and got up again never walked on. **Why.** The code that sent them on
+their way was inside the case for people who lie down, and as soon as they stood that case no longer ran. **Fix.**
+`Crowd.backOnFeet()` runs when somebody who was down stands again. **Risk.** None.
+
 ### F-01 · Police crews are swapped when they get out
 
 Confirmed (code) · Fix: P5-07, P2-10 · Test: REG-F01
@@ -1187,9 +1197,10 @@ run per phase. **Risk.** The reference laptop often has background load; compare
 | S-04 | Long sessions grow in memory | Benchmarks last about a minute; maps such as the crash-sound map only grow | A 60-minute automatic drive with memory samples (P7-08) |
 | S-05 | Single frames of 60 to 200 ms at street level | Seen in the benchmark of 23 December with only 17 to 21 ms of main-thread work, so the cause is outside the script: GPU, driver or the machine | **Passed on to P7-08.** In 29 street runs of 70 s there were 0 to 4 frames above 50 ms each, in old and new builds alike. The longest took 121 ms, of which the game's script needed 17 ms. With vsync they came in one of two runs of the old build and in none of the new one. Other programs were busy during all of them, so the machine itself cannot be ruled out. At the end of Phase 1, three runs each in turn: with vsync 1, 5 and 5 such frames before the phase and 2, 1 and 0 after it; without vsync 0, 1 and 3 before and 5, 0 and 8 after. In the longest of them the systems of the game needed 26 of 209 ms. What fills the rest is not proven |
 | S-06 | The player lies limp longer in the real game than in the test (7.6 and 8.8 s against a median of 3.3 s) | Two samples on a slope beside a rolling car | **Closed in P1-15:** 144 falls on 0, 5 and 10 % slopes at 4 to 18 m/s. The median is 2.7 to 4.2 s, the longest 6.9 s, and the slope makes no difference to the median. That is long because the body is limp, which is C-02 (P2-07) |
-| S-07 | Parked cars visibly appear on long straight streets | The code has no view test (N-09); the moment was not filmed | **Confirmed, small:** in 160 s of driving at 50 km/h, 4 of 129 parked cars appeared in view with no building in between, at 96 to 138 m. It belongs to N-09 (P2-10) |
+| S-07 | Parked cars visibly appear on long straight streets | The code has no view test (N-09); the moment was not filmed | **Confirmed, small:** in 160 s of driving at 50 km/h, 4 of 129 parked cars appeared in view with no building in between, at 96 to 138 m. It belonged to N-09 and is fixed with it (P2-10) |
 | S-08 | Physical traffic cars sometimes run a red light | The counter showed 1 to 3 violations in four play sessions, the headless run with kinematic cars has none. `TrafficSim.track()` takes the position from the body, which can brake later than planned; the single case was not traced | **Confirmed and fixed in P1-12:** cars appeared at full speed a few metres before a red light |
 | S-09 | A car the player has left falls out of the world when the ground under it is unloaded | Found while reading for P1-15: the solid ground ends at about 270 m on Medium, such cars are kept up to 400 m | **Confirmed and fixed in P1-15** for cars that are not asleep, with a running engine or on their roof: they fell through the street. They are now held in place until the ground is back |
+| S-10 | Officers look for a way to the player again and again | In two of four police benchmarks at the end of Phase 2 the officers took 0.7 and 1.0 ms per frame instead of 0.2. In the profile of one of them most of it was the search in `LocalPlanner`. `Enemy` remembers a way it has found, but not that there is none. Whether that is the cause was not traced; the code is older than Phase 2 | Count failed searches; if that is it, remember them for a second or two (P7-04) |
 
 ## Checked and not confirmed
 

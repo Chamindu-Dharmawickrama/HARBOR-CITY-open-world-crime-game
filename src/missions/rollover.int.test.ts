@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { EnemyManager } from '../ai/combat/enemy-manager';
 import { buildClipLibrary } from '../characters/anim/clip-library';
-import { NpcManager } from '../characters/npc/npc-character';
+import { NpcManager } from '../characters/npc/npc-manager';
 import { PlayerCharacter } from '../characters/player/player-character';
 import type { PlayerCameraSystem, PlayerPresentation } from '../characters/player/player-systems';
 import { randomAppearance } from '../characters/rig/appearance';

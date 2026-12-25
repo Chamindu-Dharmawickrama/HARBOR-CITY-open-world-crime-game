@@ -4,7 +4,8 @@ import type { EnemyDef } from '../ai/combat/enemy-def';
 import type { Enemy } from '../ai/combat/enemy';
 import type { EnemyManager, Squad } from '../ai/combat/enemy-manager';
 import type { ActionClip, Animator } from '../characters/anim/animator';
-import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
+import type { NpcCharacter } from '../characters/npc/npc-character';
+import type { NpcManager } from '../characters/npc/npc-manager';
 import { BONE_INDEX } from '../characters/rig/skeleton-def';
 import type { PlayerCharacter } from '../characters/player/player-character';
 import type { CharacterAppearance } from '../characters/rig/appearance';
@@ -529,13 +530,13 @@ export class MissionStage implements MissionWorld {
       this.byVehicle.delete(v.id);
       if (v.driver === 'player') driving.forceExit();
       if (v.occupant && v.occupant !== a.npc) {
-        npcs.remove(v.occupant);
+        npcs.remove(v.occupant, 'story');
         v.occupant = null;
       }
       if (vehicles.vehicles.includes(v)) vehicles.remove(v);
     }
     const npc = a.npc;
-    if (npc && npcs.npcs.includes(npc)) npcs.remove(npc);
+    if (npc && npcs.npcs.includes(npc)) npcs.remove(npc, 'story');
     a.status.present = false;
     a.status.gone = true;
   }
@@ -867,13 +868,14 @@ export class MissionStage implements MissionWorld {
       const npc = a.npc;
       if (a.def.kind === 'person' && npc) {
         npc.pinned = false;
+        npc.handTo('nobody');
         npc.healthFloor = 0;
         if (npc.state === 'walk') npc.state = 'idle';
         npc.driven = false;
       }
       // Fighters that never got close stay out of the world; the rest are the combat AI's.
       if (a.enemy && a.enemy.alive && Math.hypot(a.status.x - p.x, a.status.z - p.z) > 40 && npc)
-        this.host.npcs.remove(npc);
+        this.host.npcs.remove(npc, 'story');
       this.actors.delete(id);
     }
     this.seatIn = null;
@@ -995,6 +997,7 @@ export class MissionStage implements MissionWorld {
         const npc = host.npcs.spawn(host.appearance(def.character, def.id), at.x, y + 0.1, at.z);
         npc.motor.yaw = a.yaw;
         npc.pinned = true;
+        npc.handTo('mission');
         if (def.safe === true) npc.healthFloor = 1;
         a.npc = npc;
         break;
@@ -1302,7 +1305,7 @@ export class MissionStage implements MissionWorld {
     if ((q.x - c.x) ** 2 + (q.z - c.z) ** 2 < (this.host.ring - STAGE.dormantInside) ** 2) return false;
     a.npc = null;
     a.enemy = null;
-    this.host.npcs.remove(npc);
+    this.host.npcs.remove(npc, 'story');
     // The removal listener marked it gone: it is only waiting.
     a.status.gone = false;
     a.status.present = false;
@@ -1567,6 +1570,7 @@ export class MissionStage implements MissionWorld {
     const at = this.host.exits.fromSeat(v, this.seatVector(v, s), this.doorFor(v, s), this.exit);
     npc.standUp(at.x, at.y + 0.03, at.z, at.yaw);
     npc.pinned = true;
+    npc.handTo('mission');
   }
 
   private spawnHeli(a: Actor, colour: number | undefined): void {

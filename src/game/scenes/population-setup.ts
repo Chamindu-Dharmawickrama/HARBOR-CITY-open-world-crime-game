@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { densityAt, targetCount } from '../../ai/density';
-import { Crowd, type ArchetypeId, type CrowdPlayer } from '../../ai/pedestrians/crowd';
+import { Crowd } from '../../ai/pedestrians/crowd';
+import type { ArchetypeId } from '../../ai/pedestrians/pedestrian';
+import type { CrowdPlayer } from '../../ai/pedestrians/steering';
+import { WalkingLine } from '../../ai/pedestrians/walking-line';
+import { pastimePlaces } from '../../ai/pedestrians/pastime-places';
+import type { PastimeKind } from '../../ai/pedestrians/pedestrian';
+import { shopDoors } from '../../ai/pedestrians/shelter';
 import { SidewalkNav } from '../../ai/pedestrians/sidewalk-nav';
 import { LaneNetwork } from '../../ai/traffic/lane-network';
 import { SignalLights } from '../../ai/traffic/signal-lights';
@@ -9,9 +15,12 @@ import { LaneSpots } from '../../ai/traffic/lane-spots';
 import { TrafficManager, type TrafficView } from '../../ai/traffic/traffic-manager';
 import { randomAppearance, type CharacterAppearance } from '../../characters/rig/appearance';
 import { ARCHETYPE_MIX, ARCHETYPES, DENSITY, TRAFFIC_RULES } from '../../content/population';
+import { CITY } from '../../content/city';
+import { PASTIMES } from '../../content/pastimes';
+import { REACTION_TABLE } from '../../content/reactions';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import type { Rng } from '../../core/rng';
-import { formatHours, parseHours } from '../../core/time-of-day';
+import { daylightAt, formatHours, parseHours } from '../../core/time-of-day';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import { TrafficDebugDraw } from '../../debug/traffic-debug-draw';
 import type { QualitySettings } from '../../rendering/quality';
@@ -86,6 +95,11 @@ export function setupPopulation(
   // Stranded vehicles go back to the nearest clear stretch of road.
   vw.recovery.roads = new LaneSpots(net);
   const nav = new SidewalkNav(layout, (x, z) => terrain.districtAt(x, z), net.internalEdges);
+  const widths = new Map(CITY.districts.map((d) => [d.id, d.sidewalkWidth]));
+  const walkingLine = new WalkingLine(layout.props, nav, {
+    widthAt: (node) => widths.get(nav.district[node] ?? 'linden') ?? 3,
+    gone: (prop) => props.isKnocked(prop),
+  });
   const quality = gfx.settings;
   const rings = ringsFor(quality);
   const camera = gfx.camera;
@@ -140,8 +154,17 @@ export function setupPopulation(
   const crowd = new Crowd(
     {
       nav,
+      walkingLine,
       npcs: vw.npcs,
       vehicles: vw.manager,
+      doors: shopDoors(layout),
+      pastimes: PASTIMES,
+      places: pastimePlaces(layout),
+      gone: (prop) => props.isKnocked(prop),
+      nearby: vw.nearby,
+      stimuli: vw.stimuli,
+      light: () => daylightAt(timeOfDay.hours),
+      reactions: REACTION_TABLE,
       physics,
       bus,
       seed: params.seed,
@@ -231,6 +254,7 @@ export function setupPopulation(
   vw.npcs.maxRagdolls = quality.name === 'low' ? 5 : 8;
 
   scheduler.addFixed(traffic.createSystem());
+  scheduler.addFixed(crowd.createSensesSystem());
   scheduler.addFixed(crowd.createSystem());
   // Drivers who ran from their cars rejoin the crowd once they calm down.
   let adoptTimer = 0;
@@ -242,7 +266,8 @@ export function setupPopulation(
       if (adoptTimer > 0) return;
       adoptTimer = 1;
       for (const npc of vw.npcs.npcs)
-        if (npc.state === 'idle' && !npc.driven && !npc.seat && !npc.pinned) crowd.adopt(npc, 'commuter');
+        if (npc.state === 'idle' && npc.controlledBy === 'nobody' && !npc.seat && !npc.pinned)
+          crowd.adopt(npc, 'commuter');
     },
   });
 
@@ -262,6 +287,17 @@ export function setupPopulation(
   engine.overlayLines.push(() => {
     const t = traffic.sim.stats;
     return `traffic ${traffic.count}/${carTarget()} (physics ${traffic.physicsCount})  red-runs ${t.redLightViolations}  stalled max ${t.maxStalled.toFixed(0)} s  peds ${crowd.count}/${pedTarget()}  ragdolls ${vw.npcs.activeRagdolls}  ${timeOfDay.format()}`;
+  });
+  // What people have just decided, and what they are busy with.
+  engine.overlayLines.push(() => {
+    const doing: Record<string, number> = {};
+    for (const { mind } of crowd.peds)
+      if (mind.reaction) doing[mind.reaction] = (doing[mind.reaction] ?? 0) + 1;
+    const busy = Object.entries(doing).map(([what, n]) => `${what} ${n}`);
+    const last = crowd.notes.map(
+      (n) => `#${n.slot} ${n.about} ${n.distance.toFixed(0)} m → ${n.reaction} ${n.score.toFixed(2)}`,
+    );
+    return `minds ${busy.join('  ') || 'at ease'}${last.length > 0 ? `  |  ${last.join('  ')}` : ''}`;
   });
   probes.register('traffic', () => ({
     count: traffic.count,
@@ -284,6 +320,25 @@ export function setupPopulation(
       enabled: crowd.enabled,
       stats: { ...crowd.stats },
       states,
+      senses: {
+        stimuli: vw.stimuli.active.length,
+        raised: { ...vw.stimuli.counts },
+        mostRays: crowd.senses.mostRays,
+      },
+      choices: { ...crowd.choices },
+      removals: structuredClone(vw.npcs.removals),
+      // Who is busy with something, or shows what they think of something.
+      gestures: crowd.peds
+        .filter((p) => p.npc.gesture ?? p.doing)
+        .map((p) => ({
+          slot: p.slot,
+          pastime: p.doing,
+          reaction: p.mind.reaction,
+          gesture: p.npc.gesture,
+          ...p.pos,
+          yaw: p.yaw,
+        })),
+      decisions: crowd.notes.map((n) => ({ ...n })),
       fleeing: (states['flee'] ?? 0) + (states['cower'] ?? 0) + (states['evade'] ?? 0),
       ragdolls: vw.npcs.activeRagdolls,
       knockedDown: vw.npcs.npcs.filter((n) => n.knockdowns > 0).length,
@@ -348,6 +403,38 @@ export function setupPopulation(
       if (args[0] === 'clear') crowd.clear();
       else if (args[0] !== undefined) crowd.enabled = toggleArg(args, 0, crowd.enabled);
       return JSON.stringify({ enabled: crowd.enabled, count: crowd.count, ...crowd.stats });
+    },
+  });
+  commands.register({
+    name: 'mind',
+    usage: 'mind [n]',
+    help: 'What the nearest people are like, know and do about it',
+    run: (args) =>
+      crowd.peds
+        .map((p) => ({ p, d: Math.hypot(p.pos.x - camera.position.x, p.pos.z - camera.position.z) }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, Math.max(1, Number(args[0] ?? 5)))
+        .map(({ p, d }) => {
+          const traits = Object.entries(p.mind.character.traits).map(
+            ([k, v]) => `${k} ${(v as number).toFixed(1)}`,
+          );
+          const knows = p.memory.impressions.filter((m) => m.id !== 0 && m.noticed).map((m) => m.kind);
+          return `#${p.slot} ${d.toFixed(0)} m ${p.state}/${p.mind.reaction ?? 'at ease'} (${traits.join(', ')}) knows: ${knows.join(', ') || 'nothing'}`;
+        })
+        .join('\n') || 'Nobody here.',
+  });
+  commands.register({
+    name: 'pastime',
+    usage: `pastime <${Object.keys(PASTIMES).join('|')}>`,
+    help: 'The nearest person who can begins with that',
+    run: (args) => {
+      const kind = args[0] as PastimeKind;
+      if (!(kind in PASTIMES)) throw new CommandError(`Unknown pastime: ${args[0] ?? ''}`);
+      const near = crowd.peds
+        .map((p) => ({ p, d: Math.hypot(p.pos.x - camera.position.x, p.pos.z - camera.position.z) }))
+        .sort((a, b) => a.d - b.d);
+      const one = near.find(({ p }) => crowd.ask(p, kind));
+      return one ? `#${one.p.slot}, ${one.d.toFixed(0)} m away.` : 'Nobody here can do that now.';
     },
   });
   commands.register({

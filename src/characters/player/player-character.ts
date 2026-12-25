@@ -6,6 +6,7 @@ import { Thing } from '../../physics/contacts';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import { LYING_PELVIS, LyingBody } from '../ragdoll/lying-body';
 import { BODY_MASS, Ragdoll } from '../ragdoll/ragdoll';
+import { restAfterFall, toneOf } from '../ragdoll/tone';
 import type { CharacterView } from '../rig/character-view';
 import { PLAYER_COVER, PlayerCover, type CoverSpot } from './player-cover';
 import {
@@ -43,8 +44,7 @@ export const PLAYER = {
    * last physics step are not visible to ray casts until the next one.
    */
   placementSettle: 0.1,
-  /** Lying still after a knockdown before getting up, and the get-up blend (seconds). */
-  downTime: 0.9,
+  /** Getting up (s). */
   getUpTime: 1.1,
   /** Looks again for room to stand up after this long (s). */
   roomRetry: 0.3,
@@ -186,6 +186,7 @@ export class PlayerCharacter {
     private readonly respawnPoint: () => { x: number; y: number; z: number; yaw: number },
   ) {
     this.motor = new CharacterMotor(physics, env, x, y, z);
+    this.motor.weighty = true;
     this.coverProbe = new PlayerCover(physics);
     this.lying = new LyingBody(physics, env);
   }
@@ -586,6 +587,7 @@ export class PlayerCharacter {
     this.breathe(dt, this.eyeUnder(at.x, at.y + PLAYER.lyingEyeHeight, at.z), BREATH.freeSeconds);
     const r = this.ragdoll;
     if (r) {
+      r.tone = toneOf(this.vitals.health);
       r.step(dt);
       r.pelvis(this.pelvisTmp);
       // The camera and AI follow the body.
@@ -597,7 +599,7 @@ export class PlayerCharacter {
         const { root } = this.lying;
         this.endRagdoll();
         this.downState = 'down';
-        this.downTimer = PLAYER.downTime;
+        this.downTimer = restAfterFall(toneOf(this.vitals.health));
         motor.teleport(root.x, root.y, root.z);
         motor.yaw = root.yaw;
       }

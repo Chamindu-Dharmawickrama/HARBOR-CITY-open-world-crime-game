@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildClipLibrary } from '../../characters/anim/clip-library';
-import { NpcManager } from '../../characters/npc/npc-character';
+import { NpcManager } from '../../characters/npc/npc-manager';
 import { randomAppearance } from '../../characters/rig/appearance';
 import { createCharacterMaterial } from '../../characters/rig/character-mesh';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { CITY } from '../../content/city';
+import { PASTIMES } from '../../content/pastimes';
 import { ARCHETYPES } from '../../content/population';
+import { REACTION_TABLE } from '../../content/reactions';
+import { STIMULI } from '../../content/senses';
 import { EventBus, type GameEvents } from '../../core/events';
 import { wrapAngle } from '../../core/math';
 import { World } from '../../ecs/world';
@@ -16,8 +19,13 @@ import type { VehicleManager } from '../../vehicles/vehicle-manager';
 import { generateCity, type CityModel } from '../../world/gen/city-layout';
 import { LaneNetwork } from '../traffic/lane-network';
 import { Walk } from '../traffic/signals';
-import { Crowd, type ArchetypeId, type Pedestrian } from './crowd';
+import { Nearby } from '../nearby';
+import { StimulusBoard } from '../senses/stimulus';
+import { Crowd } from './crowd';
+import type { ArchetypeId, Pedestrian } from './pedestrian';
+import { pastimePlaces } from './pastime-places';
 import { SidewalkNav } from './sidewalk-nav';
+import { WalkingLine } from './walking-line';
 
 let rapier: Rapier;
 let model: CityModel;
@@ -45,11 +53,22 @@ function setup(seed: number) {
     createCharacterMaterial(),
   );
   let time = 0;
+  const vehicles = { vehicles: [] } as unknown as VehicleManager;
+  const stimuli = new StimulusBoard(STIMULI);
   const crowd = new Crowd(
     {
       nav,
+      walkingLine: new WalkingLine(model.layout.props, nav, { widthAt: () => 3 }),
       npcs,
-      vehicles: { vehicles: [] } as unknown as VehicleManager,
+      vehicles,
+      doors: [],
+      pastimes: PASTIMES,
+      places: pastimePlaces(model.layout),
+      gone: () => false,
+      nearby: new Nearby(npcs, vehicles),
+      stimuli,
+      light: () => 1,
+      reactions: REACTION_TABLE,
       physics,
       bus,
       seed,
@@ -68,16 +87,18 @@ function setup(seed: number) {
     },
     { maxPeds: 40, spawnMin: 25, spawnMax: 90, despawn: 120 },
   );
+  const senses = crowd.createSensesSystem();
   const crowdSystem = crowd.createSystem();
   const npcSystem = npcs.createFixedSystem();
   const step = (): void => {
     time += DT;
+    senses.fixedUpdate?.({ dt: DT, tick: 0, time });
     crowdSystem.fixedUpdate?.({ dt: DT, tick: 0, time });
     npcSystem.fixedUpdate?.({ dt: DT, tick: 0, time });
     physics.step();
     bus.flush();
   };
-  return { crowd, step };
+  return { crowd, step, stimuli };
 }
 
 interface Track {
@@ -155,9 +176,8 @@ describe('crowd motion', () => {
     expect(r.worstTurn, report).toBeLessThanOrEqual(7.01);
   });
 
-  it('panics without pops: startled stops, turning round and running off stay continuous', () => {
-    const { crowd, step } = setup(9);
-    let panicked = 0;
+  it('panics at a shot without pops: startled stops, turning round and running off stay continuous', () => {
+    const { crowd, step, stimuli } = setup(9);
     const r = measure(crowd, step, 40, (tick) => {
       if (tick !== 60 * 15) return;
       // A gunshot among the crowd nearest the view point.
@@ -165,8 +185,9 @@ describe('crowd motion', () => {
       for (const p of crowd.peds)
         if (Math.hypot(p.pos.x - 560, p.pos.z - 430) < Math.hypot(best.pos.x - 560, best.pos.z - 430))
           best = p;
-      panicked = crowd.panic(best.pos.x + 3, best.pos.z, 55);
+      stimuli.raise('shot', best.pos.x + 3, best.pos.y + 1.4, best.pos.z);
     });
+    const panicked = crowd.stats.panics;
     const report = `${panicked} panicked; ${describeReport(r, crowd)}`;
     expect(panicked, report).toBeGreaterThan(8);
     expect(r.worstAccel, report).toBeLessThan(16);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Crowd } from '../../ai/pedestrians/crowd';
 import type { TrafficManager } from '../../ai/traffic/traffic-manager';
+import { HandItems } from '../../characters/npc/hand-items';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
 import { randomAppearance } from '../../characters/rig/appearance';
 import { CombatWorld } from '../../combat/combat-world';
@@ -13,6 +14,7 @@ import type { WeaponDef } from '../../combat/weapons/weapon-def';
 import { PLAYER_APPEARANCE } from '../../characters/rig/appearance';
 import { BONE_INDEX } from '../../characters/rig/skeleton-def';
 import { weaponById, WEAPONS } from '../../content/weapons';
+import type { EventBus, GameEvents } from '../../core/events';
 import { CommandError, numberArg, toggleArg } from '../../debug/command-registry';
 import { CombatHud, type CombatHudState } from '../../ui/hud/combat-hud';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
@@ -72,6 +74,17 @@ function weapon(id: string): WeaponDef {
   return def;
 }
 
+/** Whoever of the crowd is attacked runs away from the attacker (or from the blow, if nobody knows where it came from). */
+export function frightenVictims(bus: EventBus<GameEvents>, world: CombatWorld, crowd: Crowd): void {
+  bus.on('combat:hit', ({ target, attacker, killed, x, z }) => {
+    if (killed) return;
+    const npc = (world.targets.get(target) as Partial<NpcTarget> | undefined)?.npc;
+    if (!npc) return;
+    const from = world.targets.get(attacker)?.feet;
+    crowd.scare(npc, from?.x ?? x, from?.z ?? z);
+  });
+}
+
 /** The part of combat that needs no page: who can be hurt, shots, blasts, fire, cars hitting people. */
 export interface CombatCore {
   readonly world: CombatWorld;
@@ -120,6 +133,10 @@ export function setupCombatCore(engine: Engine, vw: VehicleWorld, water: WaterQu
     npcTargets.delete(npc);
   });
 
+  vw.stimuli.watch((board) => {
+    for (const { x, y, z } of world.fire.field.patches) board.raise('fire', x, y, z);
+  });
+
   let playerTarget: PlayerTarget | null = null;
   scheduler.addFixed(world.createFixedSystem());
   const onOwnFeet = (t: CombatTarget): boolean => {
@@ -135,6 +152,7 @@ export function setupCombatCore(engine: Engine, vw: VehicleWorld, water: WaterQu
     fixedUpdate: (ctx) => people.fixedUpdate(ctx.dt),
   });
   scheduler.addRender(world.createRenderSystem(gfx.camera));
+  scheduler.addRender(new HandItems(vw.npcs, gfx.scene, world.weaponMaterial).createRenderSystem());
   return {
     world,
     targetOf: (npc) => npcTargets.get(npc),
@@ -189,6 +207,19 @@ export function setupCombat(
     name: 'playerCombat',
     phase: 'gameplay',
     fixedUpdate: (ctx) => playerCombat.fixedUpdate(ctx),
+  });
+
+  // A firearm in the hand is seen, and more so when it is pointed at somebody.
+  vw.stimuli.watch((board) => {
+    if (
+      playerCombat.weapon.def.kind !== 'firearm' ||
+      playerCombat.holstered ||
+      player.seated ||
+      !player.alive
+    )
+      return;
+    const { x, y, z } = player.motor.position;
+    board.raise('gun', x, y, z, { source: handle.entity, strength: player.aiming ? 1 : 0.4 });
   });
 
   // Aim assist for the test commands: hold the view on a body part for a moment. It follows the
@@ -301,7 +332,7 @@ export function setupCombat(
     blast.effects = false;
     world.explosions.detonate(blast);
   });
-  bus.on('combat:hit', ({ target, x, z, killed }) => {
+  bus.on('combat:hit', ({ target, killed }) => {
     const t = world.targets.get(target);
     if (!t || t === playerTarget) return;
     const npc = (t as NpcTarget).npc;
@@ -309,10 +340,9 @@ export function setupCombat(
       // Killed at the wheel: the car leaves traffic and rolls to a stop.
       const v = vw.manager.vehicles.find((c) => c.occupant === npc);
       if (v) traffic?.driverKilled(v);
-      return;
     }
-    if (!killed) crowd?.scare(npc, x, z);
   });
+  if (crowd) frightenVictims(bus, world, crowd);
 
   // ---- debug commands -----------------------------------------------------------------------------
   const spawnDummy = (distance: number, sideways: number): NpcTarget => {
@@ -325,6 +355,7 @@ export function setupCombat(
     const z = p.z + fz * distance - Math.sin(yaw) * sideways;
     const npc = vw.npcs.spawn(randomAppearance(engine.rngs.get('dummies')), x, p.y + 0.1, z);
     npc.pinned = true;
+    npc.sturdy = true;
     npc.motor.yaw = yaw + Math.PI;
     const t = core.targetOf(npc);
     if (!t) throw new CommandError('dummy has no combat target');
@@ -403,6 +434,55 @@ export function setupCombat(
       const ids: number[] = [];
       for (let i = 0; i < count; i++) ids.push(spawnDummy(distance, (i - (count - 1) / 2) * 2.2).id);
       return `Dummies ${ids.join(', ')}.`;
+    },
+  });
+  const nearestPeople = (count: number): NpcCharacter[] => {
+    const from = player.motor.position;
+    const away = (n: NpcCharacter): number =>
+      (n.motor.position.x - from.x) ** 2 + (n.motor.position.z - from.z) ** 2;
+    return vw.npcs.npcs
+      .filter((n) => n.alive && !n.knockedDown && n.state !== 'seated')
+      .sort((a, b) => away(a) - away(b))
+      .slice(0, count);
+  };
+  commands.register({
+    name: 'knock',
+    usage: 'knock [count] [m/s] [dead] | knock player [m/s]',
+    help: 'Throw the nearest people over, away from the player (or the player, backward)',
+    run: (args) => {
+      const speed = numberArg(args, 1, 'm/s', 5);
+      const from = player.motor.position;
+      if (args[0] === 'player') {
+        const { yaw } = player.motor;
+        player.knockdown(-Math.sin(yaw) * speed, 2, -Math.cos(yaw) * speed);
+        return 'Down you go.';
+      }
+      const people = nearestPeople(numberArg(args, 0, 'count', 1));
+      for (const n of people) {
+        const { x, z } = n.motor.position;
+        const d = Math.hypot(x - from.x, z - from.z) || 1;
+        if (args[2] === 'dead') n.health = 0;
+        vw.npcs.knockDown(n, ((x - from.x) / d) * speed, 2, ((z - from.z) / d) * speed);
+      }
+      return `${people.length} thrown over at ${speed} m/s.`;
+    },
+  });
+  commands.register({
+    name: 'injure',
+    usage: 'injure <left|right|badly> [count]',
+    help: 'Hurt a leg of the nearest people, or hurt them so badly that they lie down',
+    run: (args) => {
+      const what = args[0];
+      if (what !== 'left' && what !== 'right' && what !== 'badly')
+        throw new CommandError('usage: injure <left|right|badly> [count]');
+      const people = nearestPeople(numberArg(args, 1, 'count', 1));
+      for (const n of people) {
+        n.injury.blow(what === 'right' ? 'legR' : 'legL', 0.3);
+        if (what !== 'badly') continue;
+        n.injury.severe = true;
+        n.sinkDown(0, 0);
+      }
+      return `${people.length} hurt.`;
     },
   });
   const nearestTarget = (filter: (t: CombatTarget) => boolean): CombatTarget | null => {

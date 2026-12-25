@@ -1,5 +1,7 @@
 import type { RigidBody } from '@dimforge/rapier3d-compat';
-import type { NpcCharacter, NpcManager } from '../characters/npc/npc-character';
+import type { HitReactZone } from '../characters/anim/animator';
+import { reactionZone, type NpcCharacter } from '../characters/npc/npc-character';
+import type { NpcManager } from '../characters/npc/npc-manager';
 import type { PlayerCharacter } from '../characters/player/player-character';
 import type { PlayerPresentation } from '../characters/player/player-systems';
 import type { CharacterView } from '../characters/rig/character-view';
@@ -22,8 +24,18 @@ function knockVelocity(hit: CombatHit, scale: number, out: { x: number; y: numbe
 const vel = { x: 0, y: 0, z: 0 };
 
 /** The bone a hit landed on (blasts and fire, which have no hitbox: the chest). */
+/** Whoever goes down badly hurt sinks more than flies (m/s). */
+const HELPLESS_PUSH = 1.2;
+
 function hitBone(hit: CombatHit): BoneName {
   return hit.hitbox >= 0 ? hitboxBone(hit.hitbox) : hit.zone === 'head' ? 'head' : 'spine';
+}
+
+/** Where a hit does its harm. A vehicle gets the leg on its side. */
+function hurtZone(npc: NpcCharacter, hit: CombatHit): HitReactZone {
+  if (hit.kind !== 'vehicle') return reactionZone(hitBone(hit));
+  const { yaw } = npc.motor;
+  return hit.dx * Math.cos(yaw) - hit.dz * Math.sin(yaw) > 0 ? 'legR' : 'legL';
 }
 
 /** Standing states in which a killing shot or blow plays the dying reaction before the fall. */
@@ -119,18 +131,29 @@ export class NpcTarget implements CombatTarget {
     out.dealt += dealt;
     const killed = npc.health <= 0;
     out.killed = killed;
+    const helpless = npc.hurt(hurtZone(npc, hit), dealt, hit.dx, hit.dz);
     if (npc.seat) {
       // In a vehicle: no ragdoll inside the cabin.
       if (killed) npc.slump();
       else npc.animator.flinch(1);
-    } else if (killed && canCrumple(npc, hit)) {
+    } else if ((killed || helpless) && canCrumple(npc, hit)) {
       npc.die(hitBone(hit), hit.dx, hit.dz, hit.push);
+      out.knockedDown = true;
+    } else if (npc.state === 'dying' && !hit.knockdown) {
+      // Going down already.
+      npc.hurryDeath(hitBone(hit), hit.dx, hit.dz, hit.push);
       out.knockedDown = true;
     } else if (killed || hit.knockdown) {
       knockVelocity(hit, killed ? 1 : 0.8, vel);
       this.npcs.knockDown(npc, vel.x, vel.y, vel.z);
       if (npc.ragdoll && hit.hitbox >= 0)
         npc.ragdoll.pushPart(hitboxBone(hit.hitbox), hit.dx * hit.push * 1.5, 0, hit.dz * hit.push * 1.5);
+      out.knockedDown = true;
+    } else if (helpless && !npc.knockedDown) {
+      // Badly hurt by a blast or a fire.
+      const push = Math.min(hit.push, HELPLESS_PUSH);
+      this.npcs.knockDown(npc, hit.dx * push, 0, hit.dz * push);
+      npc.ragdoll?.pushPart(hitBone(hit), hit.dx * push, 0, hit.dz * push);
       out.knockedDown = true;
     } else {
       const strength = clamp(dealt / 30, 0.35, 1);

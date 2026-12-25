@@ -1,8 +1,12 @@
-import { clamp, clamp01, smoothstep } from '../../core/math';
+import { angleDelta, clamp, clamp01, dampAngle, smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { BONE_INDEX, UPPER_BODY_BONES } from '../rig/skeleton-def';
 import { Blend1D } from './blend-1d';
 import type { Clip, ClipLibrary } from './clip';
+import { Footwork } from './footwork';
+import { GaitWheel } from './gait-wheel';
+import { GestureLayer } from './gesture';
+import { hipTurnFor, turnHips } from './hip-turn';
 import { NEUTRAL_STYLE, type IdleArms, type MotionStyle } from './motion-style';
 import { addPose, blendPoses, boneMask, Pose } from './pose';
 
@@ -29,11 +33,21 @@ export type ActionClip =
 /** Gestures of someone speaking (`content/animations.ts`). */
 export type TalkClip = 'talkOpen' | 'talkPoint' | 'talkShrug' | 'talkBeat';
 
+/** The way somebody who faces `yaw` moves over the ground (`AnimatorInput.course`). */
+export function courseOf(vx: number, vz: number, yaw: number): number {
+  return vx === 0 && vz === 0 ? 0 : angleDelta(yaw, Math.atan2(vx, vz));
+}
+
 /** What the animation needs to know about the character each frame. */
 export interface AnimatorInput {
   mode: 'ground' | 'air' | 'swim' | 'climb' | 'dead';
   /** Horizontal speed, m/s. */
   speed: number;
+  /** Way of travel as seen from the body: radians, 0 = straight ahead, + = to the left (see `courseOf`). */
+  course: number;
+  /** Where the body is drawn in the world (m): standing feet keep their place there. Not a number = from speed and course. */
+  x: number;
+  z: number;
   crouched: boolean;
   verticalSpeed: number;
   /** 0..1 while climbing. */
@@ -53,6 +67,10 @@ export interface AnimatorInput {
   handsUp: boolean;
   /** Facing (world yaw, rad): its rate of change leans the body into turns. */
   heading: number;
+  /** What they keep doing meanwhile with their hands or the whole body (a clip), see `GestureLayer`. */
+  gesture: string | null;
+  /** Spares a hurt leg while going forward: 1 = the left one, −1 = the right one, 0 = none. */
+  limp: number;
 }
 
 export const REQUIRED_CLIPS = [
@@ -62,14 +80,7 @@ export const REQUIRED_CLIPS = [
   'idleArmsPockets',
   'idleArmsBehind',
   'idleArmsFolded',
-  'walkSlow',
-  'walk',
-  'walkFast',
-  'jog',
-  'run',
-  'sprint',
   'crouchIdle',
-  'crouchWalk',
   'jump',
   'fall',
   'land',
@@ -138,6 +149,14 @@ const IDLE_ARMS: Record<Exclude<IdleArms, 'hang'>, ClipName> = {
 /** Seconds standing still before the arms settle into the person's habit. */
 const ARMS_SETTLE = 1.2;
 const STANCE_SHIFT = 1.3;
+/** Below this speed (m/s) somebody stands; the first step begins with the left foot under the body at this phase. */
+const STILL = 0.1;
+const PASSING = 0.27;
+/** From a sound gait to a limp and back (s). */
+const LIMP_FADE = 0.3;
+/** How fast the shown way of travel and the turn of the pelvis follow (1/s). */
+const COURSE_EASE = 16;
+const HIP_EASE = 10;
 const GRAVITY = 9.81;
 
 const UPPER_MASK = boneMask(UPPER_BODY_BONES);
@@ -168,6 +187,9 @@ export function emptyAnimatorInput(): AnimatorInput {
   return {
     mode: 'ground',
     speed: 0,
+    course: 0,
+    x: Number.NaN,
+    z: Number.NaN,
     crouched: false,
     verticalSpeed: 0,
     climbProgress: 0,
@@ -180,26 +202,33 @@ export function emptyAnimatorInput(): AnimatorInput {
     carry: 'none',
     handsUp: false,
     heading: 0,
+    gesture: null,
+    limp: 0,
   };
 }
 
 /**
  * Character animation state machine:
- * base state (speed-blended locomotion / crouch / air / climb / swim / death; standing shifts its
- * weight between stances) → the person's style (arm swing, posture, arm carriage) → crossfades →
- * landing overlay → idle arm habit → weapon carry (arms) → upper-body aim per weapon style →
+ * base state (locomotion and crouch blended by speed and direction, air, climb, swim, death; standing
+ * shifts its weight between stances) → the person's style (arm swing, posture, arm carriage) → crossfades →
+ * landing overlay → idle arm habit → gesture → weapon carry (arms) → upper-body aim per weapon style →
  * one-shot moves (strikes, throws, reloads) → hands up → additive hit flinch, directional hit
  * reaction per body zone and gun recoil → collapse (dying) → breathing (faster after exertion),
- * leans into acceleration and turns → procedural aim pitch and head look. Allocation-free per
- * update.
+ * leans into acceleration and turns → procedural aim pitch and head look → the pelvis turned toward the
+ * way of travel. Allocation-free per update.
  */
 export class Animator {
   state: AnimState = 'locomotion';
   /** Seconds in the current state. */
   stateTime = 0;
   private readonly clips: Record<ClipName, Clip>;
-  private readonly loco: Blend1D;
-  private readonly crouch: Blend1D;
+  private readonly upright: GaitWheel;
+  /** Made for those who need it: the left leg hurt, the right one. */
+  private limps: { left: GaitWheel; right: GaitWheel } | null = null;
+  /** Walking and running as they do it now. */
+  private loco: GaitWheel;
+  private limp = 0;
+  private readonly crouch: GaitWheel;
   private readonly swim: Blend1D;
   private readonly statePose = new Pose();
   private readonly from = new Pose();
@@ -234,11 +263,20 @@ export class Animator {
   private carryWeight = 0;
   private carryStyle: CarryStyle = 'none';
   private handsUpWeight = 0;
+  /** Phoning, pointing, sitting on a bench … */
+  readonly gestures: GestureLayer;
 
   /** Body height relative to the 1.8 m reference: scales cadence and pelvis offsets. */
   private readonly scale: number;
   private readonly style: MotionStyle;
   private readonly rng: Rng;
+  /** Way of travel as shown, and how far the pelvis has turned toward it (radians, + = to the left). */
+  private course = 0;
+  private hipTurn = 0;
+  /** Off for people too far away to see their feet. */
+  footwork = true;
+  private readonly feet = new Footwork();
+  private still = true;
   // Standing: the stance pose (blended while shifting weight), its clock and the next shift.
   private readonly idlePose = new Pose();
   private idleClock = 0;
@@ -249,15 +287,18 @@ export class Animator {
   /** Seconds standing still (the idle arm habit settles in after a moment). */
   private stillTime = 0;
   private idleArmsWeight = 0;
-  // Body dynamics: smoothed acceleration and turn rate, exertion and the breath cycle.
-  private lastSpeed = 0;
-  private accel = 0;
-  private lastHeading = Number.NaN;
-  private turnRate = 0;
+  // Body dynamics: smoothed acceleration (m/s², ahead and to the left), exertion and the breath cycle.
+  private lastVx = Number.NaN;
+  private lastVz = Number.NaN;
+  private pushAhead = 0;
+  private pushLeft = 0;
   private exertion = 0;
   private breathPhase: number;
 
-  constructor(library: ClipLibrary, options: { scale?: number; style?: MotionStyle } = {}) {
+  constructor(
+    private readonly library: ClipLibrary,
+    options: { scale?: number; style?: MotionStyle } = {},
+  ) {
     this.scale = options.scale ?? 1;
     this.style = options.style ?? NEUTRAL_STYLE;
     this.rng = new Rng(`anim:${Math.round(this.style.seed * 0xffffffff)}`);
@@ -266,6 +307,7 @@ export class Animator {
     this.stanceTimer = this.rng.range(1, this.style.shiftEvery);
     this.idleClock = this.rng.range(0, 30);
     this.breathPhase = this.rng.next();
+    this.gestures = new GestureLayer(library, this.scale);
     const clips = {} as Record<ClipName, Clip>;
     for (const name of REQUIRED_CLIPS) {
       const clip = library[name];
@@ -273,21 +315,8 @@ export class Animator {
       clips[name] = clip;
     }
     this.clips = clips;
-    // Gaits at the speeds they were synthesised for (the walk ↔ jog blend is brief in play).
-    const gait = (c: Clip): { clip: Clip; at: number } => ({ clip: c, at: c.speed });
-    this.loco = new Blend1D([
-      { clip: clips.idle, at: 0 },
-      gait(clips.walkSlow),
-      gait(clips.walk),
-      gait(clips.walkFast),
-      gait(clips.jog),
-      gait(clips.run),
-      gait(clips.sprint),
-    ]);
-    this.crouch = new Blend1D([
-      { clip: clips.crouchIdle, at: 0 },
-      { clip: clips.crouchWalk, at: 1.8 },
-    ]);
+    this.upright = this.loco = new GaitWheel(library, clips.idle);
+    this.crouch = new GaitWheel(library, clips.crouchIdle, 'crouched');
     this.swim = new Blend1D([
       { clip: clips.swimIdle, at: 0 },
       { clip: clips.swim, at: 1.7 },
@@ -317,9 +346,9 @@ export class Animator {
   get gaitPhase(): number {
     switch (this.state) {
       case 'locomotion':
-        return this.loco.phase;
+        return this.loco.beat;
       case 'crouch':
-        return this.crouch.phase;
+        return this.crouch.beat;
       case 'swim':
         return this.swim.phase;
       case 'air':
@@ -333,7 +362,7 @@ export class Animator {
   /** How much foot IK should apply in the current state (0..1). */
   get footPlanting(): number {
     if (this.state !== 'locomotion' && this.state !== 'crouch') return 0;
-    return this.fade < 1 ? smoothstep(0, 1, this.fade) : 1;
+    return (this.fade < 1 ? smoothstep(0, 1, this.fade) : 1) * (1 - this.gestures.raised);
   }
 
   /** A landing with the given downward impact speed (m/s). */
@@ -421,7 +450,10 @@ export class Animator {
       this.fadeDuration = FADE_IN[next];
     }
     this.stateTime += dt;
+    this.updateCourse(input, dt);
+    this.updateLimp(input);
     this.updateStance(input, dt);
+    this.startWalking(input);
     this.evaluateState(input, dt, this.statePose);
     // Clips move the pelvis in reference metres: scale to this body.
     for (let k = 0; k < 3; k++) this.statePose.hips[k] *= this.scale;
@@ -454,6 +486,7 @@ export class Animator {
         input.carry === 'none' &&
         !input.aiming &&
         !input.handsUp &&
+        input.gesture === null &&
         !this.acting;
       const target = free && this.stillTime > ARMS_SETTLE ? 1 : 0;
       this.idleArmsWeight += clamp(target - this.idleArmsWeight, -dt / 0.35, dt / 0.9);
@@ -463,8 +496,12 @@ export class Animator {
       }
     }
 
-    // Arms carry the weapon while not aiming (the rest of the body keeps its locomotion).
     const upperAllowed = this.state === 'locomotion' || this.state === 'crouch';
+    const handsFree =
+      this.state === 'locomotion' && input.carry === 'none' && !input.aiming && !input.handsUp;
+    this.gestures.update(handsFree ? input.gesture : null, input.speed < STILL, dt, out);
+
+    // Arms carry the weapon while not aiming (the rest of the body keeps its locomotion).
     if (input.carry !== this.carryStyle && this.carryWeight < 0.05) this.carryStyle = input.carry;
     const carryTarget = upperAllowed && input.carry !== 'none' && input.carry === this.carryStyle ? 1 : 0;
     this.carryWeight += clamp(carryTarget - this.carryWeight, -dt * 6, dt * 6);
@@ -537,6 +574,62 @@ export class Animator {
       }
     }
     this.last.copy(out);
+    if (this.hipTurn !== 0) turnHips(out, this.hipTurn);
+    this.placeFeet(input, dt, out);
+  }
+
+  /** Feet that stand stay where they are while somebody starts, stops or turns. */
+  private placeFeet(input: AnimatorInput, dt: number, out: Pose): void {
+    const wheel = this.state === 'locomotion' ? this.loco : this.state === 'crouch' ? this.crouch : null;
+    if (!wheel || !this.footwork || this.collapse > 0 || this.fade < 1 || this.gestures.whole > 0) {
+      this.feet.release();
+      return;
+    }
+    const shifting = this.stanceFade < 1 && this.state === 'locomotion';
+    this.feet.update(out, input, wheel, dt, this.scale, shifting);
+  }
+
+  /** The first step: one foot swings past the other one, which bears the weight. Sideways the foot on that side goes first. */
+  private startWalking(input: AnimatorInput): void {
+    const still = input.speed < STILL;
+    if (this.still && !still) {
+      const sideways = Math.sin(this.course);
+      const left = Math.abs(sideways) > 0.5 ? sideways > 0 : this.stance === 2;
+      this.loco.beat = this.crouch.beat = left ? PASSING + 0.5 : PASSING;
+    }
+    this.still = still;
+  }
+
+  /** The way of travel and the turn of the pelvis toward it follow what the motor does, a moment later. */
+  private updateCourse(input: AnimatorInput, dt: number): void {
+    const walking = this.state === 'locomotion' || this.state === 'crouch';
+    // From standing (and at once after turning round on the spot) the new way counts immediately.
+    this.course =
+      input.speed < 0.3 || !walking ? input.course : dampAngle(this.course, input.course, COURSE_EASE, dt);
+    const target = walking ? hipTurnFor(this.course) * clamp01(input.speed / 0.9) : 0;
+    this.hipTurn += (target - this.hipTurn) * (1 - Math.exp(-HIP_EASE * dt));
+    if (Math.abs(this.hipTurn) < 1e-3 && target === 0) this.hipTurn = 0;
+  }
+
+  /** Changes over to the gaits that spare the hurt leg, or back; they only go ahead. */
+  private updateLimp(input: AnimatorInput): void {
+    const ahead = Math.abs(this.course) < (this.loco === this.upright ? 0.6 : 0.9);
+    this.limp = Math.sign(input.limp);
+    let wheel = this.upright;
+    if (this.limp !== 0 && ahead) {
+      this.limps ??= {
+        left: new GaitWheel(this.library, this.clips.idle, 'limpL'),
+        right: new GaitWheel(this.library, this.clips.idle, 'limpR'),
+      };
+      wheel = this.limp > 0 ? this.limps.left : this.limps.right;
+    }
+    if (wheel === this.loco) return;
+    wheel.beat = this.loco.beat;
+    this.loco = wheel;
+    if (this.state !== 'locomotion' || input.speed < STILL) return;
+    this.from.copy(this.last);
+    this.fade = 0;
+    this.fadeDuration = LIMP_FADE;
   }
 
   private get acting(): boolean {
@@ -548,7 +641,15 @@ export class Animator {
     const standing = this.state === 'locomotion' && input.speed < 0.15;
     this.stillTime = standing ? this.stillTime + dt : 0;
     this.idleClock += dt;
-    if (standing && this.stanceFade >= 1) {
+    if (standing && this.limp !== 0) {
+      // On the good leg, and nowhere else.
+      const good = this.limp > 0 ? 2 : 1;
+      if (this.stance !== good && this.stanceFade >= 1) {
+        this.prevStance = this.stance;
+        this.stance = good;
+        this.stanceFade = 0;
+      }
+    } else if (standing && this.stanceFade >= 1) {
       this.stanceTimer -= dt;
       if (this.stanceTimer <= 0) {
         // People mostly stand on one leg or the other, now and then evenly.
@@ -562,7 +663,7 @@ export class Animator {
     }
     if (this.stanceFade < 1) this.stanceFade = Math.min(1, this.stanceFade + dt / STANCE_SHIFT);
     // Only while the blend can use it (below the slowest gait).
-    if (this.state !== 'locomotion' || input.speed >= this.clips.walkSlow.speed) return;
+    if (this.state !== 'locomotion' || input.speed >= this.loco.slowest) return;
     this.clips[STANCES[this.stance]].sample(this.idleClock, this.idlePose);
     if (this.stanceFade < 1) {
       this.clips[STANCES[this.prevStance]].sample(this.idleClock, this.tmp2);
@@ -712,16 +813,24 @@ export class Animator {
   private applyDynamics(input: AnimatorInput, dt: number, out: Pose): void {
     const B = BONE_INDEX;
     if (dt > 0) {
-      const a = (input.speed - this.lastSpeed) / dt;
-      this.accel += (clamp(a, -8, 8) - this.accel) * Math.min(1, dt * 6);
-      if (Number.isNaN(this.lastHeading)) this.lastHeading = input.heading;
-      let dh = input.heading - this.lastHeading;
-      if (dh > Math.PI) dh -= 2 * Math.PI;
-      else if (dh < -Math.PI) dh += 2 * Math.PI;
-      this.turnRate += (clamp(dh / dt, -6, 6) - this.turnRate) * Math.min(1, dt * 5);
+      // Acceleration over the ground, seen from the body: starting, stopping and turning alike.
+      const way = input.heading + input.course;
+      const vx = Math.sin(way) * input.speed;
+      const vz = Math.cos(way) * input.speed;
+      if (Number.isNaN(this.lastVx)) {
+        this.lastVx = vx;
+        this.lastVz = vz;
+      }
+      const ax = clamp((vx - this.lastVx) / dt, -20, 20);
+      const az = clamp((vz - this.lastVz) / dt, -20, 20);
+      const sin = Math.sin(input.heading);
+      const cos = Math.cos(input.heading);
+      const k = Math.min(1, dt * 7);
+      this.pushAhead += (ax * sin + az * cos - this.pushAhead) * k;
+      this.pushLeft += (ax * cos - az * sin - this.pushLeft) * k;
+      this.lastVx = vx;
+      this.lastVz = vz;
     }
-    this.lastSpeed = input.speed;
-    this.lastHeading = input.heading;
     if (this.state === 'dead') return;
 
     // Exertion builds over a few seconds of running and fades over half a minute.
@@ -741,10 +850,10 @@ export class Animator {
     out.addEuler(B.clavicleR, 0, 0, -depth * 0.9);
 
     if (this.state !== 'locomotion') return;
-    // Lean into acceleration (forward speeding up, back slowing down) …
-    const forward = clamp(Math.atan(this.accel / GRAVITY) * RAD2DEG * 0.6, -6, 8);
-    // … and into turns (turning left, heading increasing, leans left: Z−), the eyes kept level.
-    const side = -clamp(Math.atan((input.speed * this.turnRate) / GRAVITY) * RAD2DEG * 0.7, -12, 12);
+    // Lean into the acceleration, the eyes kept level: forward (back while braking) …
+    const forward = clamp(Math.atan(this.pushAhead / GRAVITY) * RAD2DEG * 0.6, -8, 10);
+    // … and to the side, in a turn as well (to the left: Z−).
+    const side = -clamp(Math.atan(this.pushLeft / GRAVITY) * RAD2DEG * 0.7, -12, 12);
     if (forward !== 0 || side !== 0) {
       out.addEuler(B.hips, 0, 0, side * 0.35);
       out.addEuler(B.spine, forward * 0.45, 0, side * 0.35);
@@ -773,10 +882,10 @@ export class Animator {
     const c = this.clips;
     switch (this.state) {
       case 'locomotion':
-        this.loco.update(input.speed, dt, out, this.scale, this.idlePose);
+        this.loco.update(input.speed, this.course - this.hipTurn, dt, out, this.scale, this.idlePose);
         return;
       case 'crouch':
-        this.crouch.update(input.speed, dt, out);
+        this.crouch.update(input.speed, this.course - this.hipTurn, dt, out, this.scale);
         return;
       case 'swim':
         this.swim.update(input.speed, dt * Math.max(1, input.speed / 1.7), out);

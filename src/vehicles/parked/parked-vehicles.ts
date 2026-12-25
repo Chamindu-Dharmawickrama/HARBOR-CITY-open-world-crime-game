@@ -1,4 +1,4 @@
-import type { NpcManager } from '../../characters/npc/npc-character';
+import type { NpcManager } from '../../characters/npc/npc-manager';
 import type { CharacterAppearance } from '../../characters/rig/appearance';
 import { Arrival, ARRIVAL_PACE } from '../../core/arrival';
 import { Rng } from '../../core/rng';
@@ -6,6 +6,7 @@ import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import type { ParkingKind, ParkingSpot } from '../../world/gen/parking';
 import type { DistrictId } from '../../world/gen/types';
+import type { Onlooker } from '../../world/onlooker';
 import { createExitSpot, type ExitSpots } from '../recovery/exit-spots';
 import { RECOVERY } from '../recovery/vehicle-recovery';
 import type { VehicleDef } from '../vehicle-def';
@@ -31,6 +32,8 @@ export interface ParkedVehiclesOptions {
   solidRadius: number;
   /** Do not pop vehicles into existence closer than this (except on arrival in a place). */
   minSpawnDistance: number;
+  /** What the player sees: nothing comes or goes before their eyes (nobody looks without one). */
+  onlooker?: Onlooker;
 }
 
 const GROUND = interactionGroups(0xffff, Group.WORLD);
@@ -39,12 +42,20 @@ const CELL = 64;
 const SPAWNS_PER_UPDATE = 2;
 /** Let go again only this much closer (m). */
 const HOLD_MARGIN = 12;
+/** Where the player sees it, a vehicle comes only from this share of the spawn radius on, and fades in. */
+const FAR_ENOUGH = 0.8;
+/** A spot in plain view is not looked at again for so long (s); and so many looks at most in one update. */
+const LOOK_AGAIN = 1;
+const LOOKS_PER_UPDATE = 16;
+/** Up to this share of the budget, vehicles that stay only because they are in sight do not count. */
+const LINGERING = 0.25;
 
 /**
  * Keeps the streets furnished: fills parking spots near the player with deterministic vehicles
  * (the same spot always gets the same car, colour, lock state), up to a budget, nearest first,
- * only once the ground collider under the spot has streamed in. Untouched vehicles far away are
- * removed; vehicles the player used are kept until much farther.
+ * only once the ground collider under the spot has streamed in, and where the player does not see them
+ * come. Untouched vehicles far away are removed once they are out of sight; vehicles the player used are
+ * kept until much farther.
  */
 export class ParkedVehicles {
   private readonly grid = new Map<string, ParkingSpot[]>();
@@ -61,6 +72,11 @@ export class ParkedVehicles {
   private readonly held = new Set<VehicleInstance>();
   private readonly exit = createExitSpot();
   private timer = 0;
+  /** Spots in plain view, too close to put something there now. */
+  private readonly inView = new Set<number>();
+  private lookTimer = 0;
+  /** Vehicles beyond the despawn radius that are still in sight. */
+  private lingering = 0;
 
   constructor(
     private readonly spots: readonly ParkingSpot[],
@@ -137,7 +153,7 @@ export class ParkedVehicles {
           if (!v || v.driver === 'player') continue;
           this.bySpot.delete(s.index);
           if (v.occupant) {
-            this.npcs.remove(v.occupant);
+            this.npcs.remove(v.occupant, 'vehicle');
             v.occupant = null;
           }
           this.vehicles.remove(v);
@@ -160,6 +176,7 @@ export class ParkedVehicles {
   /** Call every frame with the streaming centre; does the work a few times a second. */
   update(x: number, z: number, dt: number): void {
     this.timer -= dt;
+    this.lookTimer -= dt;
     // After a jump the ground out there is gone before the next step.
     if (this.arrival.update(x, z, dt)) this.timer = 0;
     if (this.timer > 0) return;
@@ -168,7 +185,17 @@ export class ParkedVehicles {
     this.spawnNear(x, z);
   }
 
+  /** The player would see it if this vehicle were gone now. */
+  private inSight(v: VehicleInstance, at: { x: number; y: number; z: number }): boolean {
+    return this.sees(v.def, at.x, at.y - 0.6, at.z);
+  }
+
+  private sees(def: VehicleDef, x: number, y: number, z: number): boolean {
+    return this.options.onlooker?.sees(x, y, z, def.height, def.length / 2) ?? false;
+  }
+
   private despawnFar(x: number, z: number): void {
+    this.lingering = 0;
     const far2 = this.options.despawnRadius ** 2;
     for (const v of [...this.vehicles.vehicles]) {
       // Traffic and missions manage their own vehicles.
@@ -181,8 +208,13 @@ export class ParkedVehicles {
         this.holdInPlace(v, t, d2);
         continue;
       }
+      if (this.inSight(v, t)) {
+        this.holdInPlace(v, t, d2);
+        if (v.spot >= 0) this.lingering++;
+        continue;
+      }
       if (v.occupant) {
-        this.npcs.remove(v.occupant);
+        this.npcs.remove(v.occupant, 'vehicle');
         v.occupant = null;
       }
       if (v.spot >= 0) this.bySpot.delete(v.spot);
@@ -251,9 +283,17 @@ export class ParkedVehicles {
     }
     this.candidates.sort((a, b) => a.d2 - b.d2);
     let spawned = 0;
+    let looks = 0;
+    if (this.lookTimer <= 0) {
+      this.lookTimer = LOOK_AGAIN;
+      this.inView.clear();
+    }
+    const kept = Math.min(this.lingering, Math.floor(maxVehicles * LINGERING));
+    const far2 = (spawnRadius * FAR_ENOUGH) ** 2;
     const most = this.arrival.active ? 1 : SPAWNS_PER_UPDATE;
-    for (const { spot } of this.candidates) {
-      if (this.bySpot.size >= maxVehicles || spawned >= most) break;
+    for (const { spot, d2 } of this.candidates) {
+      if (this.bySpot.size - kept >= maxVehicles || spawned >= most || looks >= LOOKS_PER_UPDATE) break;
+      if (this.inView.has(spot.index)) continue;
       const plan = this.plan(spot);
       if (!plan) {
         this.vacated.add(spot.index);
@@ -264,6 +304,15 @@ export class ParkedVehicles {
       if (spot.kind !== 'boat') {
         if (!this.physics.castRay(spot.x, spot.y + 4, spot.z, 0, -1, 0, 10, this.hit, GROUND)) continue;
         y = this.hit.y;
+      }
+      let fades = false;
+      if (!this.arrival.active) {
+        looks++;
+        fades = this.sees(plan.def, spot.x, y, spot.z);
+        if (fades && d2 < far2) {
+          this.inView.add(spot.index);
+          continue;
+        }
       }
       const v = this.vehicles.spawn(
         plan.def,
@@ -281,6 +330,10 @@ export class ParkedVehicles {
       );
       if (plan.occupied) this.seatDriver(v, spot);
       this.bySpot.set(spot.index, v);
+      if (fades) {
+        v.view.fadeIn();
+        if (v.occupant) this.npcs.fadeIn(v.occupant);
+      }
       spawned++;
     }
   }
