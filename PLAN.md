@@ -484,7 +484,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - The rooms seen through windows are an interior-mapping effect in the facade shader: one box room per window cell with a few layouts per building type (office, home, shop, lobby), no people or moving objects; Low leaves them out (with road cracks, patches and manholes).
 - Buildings can't be destroyed; props can be knocked over.
 - Vehicle deformation is visual only; the collider stays convex.
-- Ragdoll shoulders and hips use spherical joints with damping instead of cone limits.
+- Passers-by who call for help or tell somebody off do it with gestures, without a voice; nobody steps out of a door; the player does not limp.
 - SSR is on High only.
 - Physics runs on the main thread.
 - LOD changes pop (no cross-fade); rings and hysteresis keep them at a distance.

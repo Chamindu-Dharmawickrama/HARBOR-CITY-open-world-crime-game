@@ -1,7 +1,7 @@
 # Master development roadmap
 
-State of the code: commit `68aca9c`, audited on 2026-12-23. **Approved by the owner on 2026-12-23. Phase 1 is under way;
-finished tasks are marked in section 3.**
+State of the code: commit `68aca9c`, audited on 2026-12-23. **Approved by the owner on 2026-12-23. Phase 1 is finished
+(2026-12-24). Phase 2 is built (2026-12-25) and waits for the owner's hand test.** Finished tasks are marked in sections 3 and 4.
 
 This document says what to build, in which order, and how to tell that it is done. The reasons are in
 `BUGS_AND_TECHNICAL_DEBT.md` (findings such as K-02), the target in `NEXT_GENERATION_GAME_VISION.md`, the technical
@@ -544,8 +544,9 @@ order; this is what the code adds to it.
   stretch out they stay as they fell. After 30 to 50 s they get up with a limp.
 - *Help:* a new stimulus `cry` (heard 30 m away) brings passers-by. Every second a helper is at their side takes three more seconds off the time they lie there.
 - *Figures* (`anim/figure.ts`): clips given by where hands and feet are. P2-09 builds its gestures the same way.
-- *Decided:* who fights, officers and story characters limp or not at all, but never stay down: fights and missions stay as they
-  were. The player does not limp. Calls are a gesture and a stimulus, there is no voice for them yet.
+- *Decided:* who fights, officers, story characters and the targets of the console command `dummy` limp or not at all, but
+  never stay down: fights and missions stay as they were. The player does not limp. Calls are a gesture and a stimulus, there is
+  no voice for them yet.
 - *Found on the way:* somebody run over who had got up again stood there for ever, on `main` as well. They walk on now.
 - *Result (REG-C05):* shot in the leg they limp off, the hurt foot on the ground less than 0.8 times as long as the good one, at under
   70 % of the pace of an unhurt runaway (before: no difference). Hit at 35 km/h they lie for 20 to 90 s, with helpers less than
@@ -601,6 +602,45 @@ order; this is what the code adds to it.
 - In the benchmark `panic`, the main thread stays below 16 ms; the street scenario rises by at most 0.5 ms.
 - All missions pass. Civilians do not block mission scenes.
 - The owner has watched a crash, a shooting and a quiet street and finds the reactions believable.
+
+### Result of Phase 2
+
+Tasks P2-01 to P2-10 are built. P2-11 (block, dodge, grab) was left out: it is the owner's decision. All tests pass, 1,338 unit and
+physics tests and 82 browser tests; the limits of `crowd.int.test.ts` are the same as before. **Open: the owner's hand test (HT-4).**
+
+*Frame time.* Radeon 780M, Medium, 1080p, no vsync, `main` and this phase in turns on a quiet laptop. Main thread per frame in ms,
+average of the runs:
+
+| Scenario | Runs each | `main` | Phase 2 | Draws `main` | Draws Phase 2 |
+|---|---|---|---|---|---|
+| PT-1 `street` | 3 | 9.3 | 9.7 | 163 | 174 |
+| PT-2 `traffic` | 2 | 9.3 | 9.8 | 190 | 187 |
+| PT-3 `combat` | 2 | 4.0 | 3.8 | 56 | 55 |
+| PT-4 `police` | 2 | 11.4 | 13.1 | 260 | 278 |
+| PT-5 `flythrough` | 2 | 7.0 | 7.1 | 146 | 144 |
+| PT-6 `crash` | 2 | 11.0 | 11.9 | 266 | 262 |
+| PT-7 `panic` | 2 | 8.9 | 9.8 | 168 | 190 |
+
+- *Limits:* `panic` stays far below 16 ms, `street` rises by 0.4 ms (0.5 allowed).
+- *Read the small differences with care:* the first run after a pause is 10 to 15 % faster because the laptop is still cool, and
+  in most rows that was a run of `main`. Warm, the street needs 9.7 ms in both builds; cool, 8.4 against 7.8 to 8.3 ms.
+- *Where the time goes:* more people and cars are near the camera, because people stop on their way and new ones come ahead of
+  it (street, a sample of 900 pictures: 14 people drawn instead of 10, with their shadows). Animating people costs 0.1 ms more and the crowd 0.1 ms.
+- *Police* rises most, 1.6 ms: 0.4 for drawing, 0.4 for a crowd that now reacts to the chase, and 0.3 for officers, who in one
+  of the two runs searched for ways to the player all the time (S-10). That code is the same as in `main`.
+- *Found with this benchmark:* each bone looked through up to 48 key times on its own although all bones of a clip share them. Now
+  the place is found once, which takes 0.2 ms off the animation of people. All poses are the same as before.
+- *With vsync,* street, two runs each: 88.2 fps in `main` and 87.3 now, frames above 50 ms 0 and 1 before, none now.
+
+*Missions in the real build.* The script of Phase 1 played all ten, this time with pedestrians on the streets and with the police:
+ten of ten passed, no console error, no contained fault, and no scene got stuck. The change to the reading of clips came after
+that; it alters no pose.
+
+| Missions | Result |
+|---|---|
+| 4, 5, 6, 7, 8 and 10 | Passed without a retry |
+| 2, 3 and 9 | Passed with one retry each: the script was arrested, lost the van it escorts, and wrecked its car on the bridge |
+| 1, Fresh Off the Ferry | Passed with three retries, all on the last drive. The script runs somebody over at 70 km/h, a witness reports it, and the police box it in. Seven more runs: four without a retry, two with one, and one given up after four attempts. `main` does the same: of seven runs, five without a retry, one with one and one with three |
 
 ## 5 Phase 3: Vehicles
 

@@ -205,13 +205,21 @@ removes the mark. When a test starts to pass by accident, Vitest reports that as
 | `falls.int.test.ts` | REG-K04, REG-C01 |
 | `display-rate.int.test.ts` | REG-R01, REG-R02, PV-7 |
 | `city.int.test.ts` | REG-K08, REG-K10, REG-N06, REG-W04, REG-S01, REG-S08, REG-S09 |
+| `senses.int.test.ts` | REG-N01, REG-N02 |
+| `city-people.int.test.ts` | REG-N03: walking round things in every district |
+| `city-flight.int.test.ts` | REG-N04 |
+| `feet.int.test.ts`, `joints.int.test.ts`, `injuries.int.test.ts` | REG-C07, REG-C02, REG-C05 |
+| `city-pastimes.int.test.ts` | REG-C06 |
+| `city-drive.int.test.ts` | REG-N09 |
 | `drives.int.test.ts`, `mission-ram.int.test.ts` | Taxi fares and deliveries with real physics (section 9), REG-M01 |
 | `physics-laws.int.test.ts` | PV-2 to PV-6, PV-8 |
 | `rig.int.test.ts` | REG-Q01: order of the systems, PV-1, PV-10, what we rely on in Rapier, and that the check of the rules in section 6 finds planted errors |
 
 Findings that need no rig have their test beside the code: REG-N05 in `traffic-sim.test.ts`, REG-A06 in
 `footsteps.test.ts`, REG-M02 in `mission-runner.test.ts`, REG-R03 in `events.test.ts` and `scheduler-faults.test.ts`,
-REG-R04 in `worker-pool.test.ts`. REG-R10 is `e2e/context-loss.spec.ts`.
+REG-R04 in `worker-pool.test.ts`, REG-C03 in `movement.test.ts`, REG-C04 in `transitions.test.ts`, REG-C09 in
+`character-motor.int.test.ts`, REG-W03 in `walking-line.test.ts`. The choices behind REG-N01 and REG-N02 are also tested in
+`mind.test.ts`, the feet of REG-C07 in `slopes.test.ts`. REG-R10 is `e2e/context-loss.spec.ts`.
 
 ### Experiments that become permanent tests
 
