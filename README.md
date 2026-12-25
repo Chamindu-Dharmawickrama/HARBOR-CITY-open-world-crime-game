@@ -802,8 +802,8 @@ gate (typecheck, lint, unit and integration tests, and end-to-end tests on a pro
 finished game was verified against is the Definition of Done in [PLAN.md §9](PLAN.md#9-definition-of-done-verified-at-m12).
 What comes next is in the [master development roadmap](docs/MASTER_DEVELOPMENT_ROADMAP.md): seven phases, based on an
 [audit of the code](docs/PROJECT_ARCHITECTURE_AUDIT.md) and a [list of known faults](docs/BUGS_AND_TECHNICAL_DEBT.md).
-Phase 1 (Stabilise) is finished and tested by hand. Phase 2 (People) is built and waits for the owner's hand test. Vehicles, the
-physical world, connected events, sound and performance follow.
+Phase 1 (Stabilise) and Phase 2 (People) are finished and tested by hand. Vehicles, the physical world, connected events, sound
+and performance follow.
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -826,15 +826,14 @@ physical world, connected events, sound and performance follow.
 | + | Mission 1 rebuilt (after M12) | ✅ Done | Fresh Off the Ferry as a full opening: cutscenes with staged people and camera shots, a fist fight, a bridge chase, a voice in the trunk and a choice with two endings; 110 new spoken lines; the map route plans like a driver, cars climb kerbs, and beaten fighters get up again |
 | + | Overturned and stuck vehicles (after M12) | ✅ Done | Any vehicle in any position can be put back on its wheels, from inside or outside; safe exits for everyone; passengers get out and back in; missions wait for them; stuck cars go back to the road |
 | + | Roadmap Phase 1: Stabilise | ✅ Done | One account of every contact for damage, sound and police; cars no longer stopped by a bin or pushed by people; the same rules for everybody a car hits; crash damage by change of speed; getting up on real ground; smooth motion on any screen; a fault in one system no longer ends the game; solid roofs; roads that meet their junctions without a step; tunnel walls and bridge sides that can be seen; about a fifth less main-thread time at street level |
-| + | Roadmap Phase 2: People | 🟡 Built, waiting for the owner's hand test | People see and hear what happens and decide by character what to do; they walk round everything, flee from the attacker and hide; gaits for every direction, feet that stay where they stand and follow slopes; falls with joints and muscles; limps, wounded people and helpers; gestures; people who sit, talk, phone, read or look at shop windows; nobody appears or vanishes before your eyes |
+| + | Roadmap Phase 2: People | ✅ Done | People see and hear what happens and decide by character what to do; they walk round everything, flee from the attacker and hide; gaits for every direction, feet that stay where they stand and follow slopes; falls with joints and muscles; limps, wounded people and helpers; gestures; people who sit, talk, phone, read or look at shop windows; nobody appears or vanishes before your eyes |
 
 **Tests:** 1338 unit and physics integration tests and 82 Playwright end-to-end tests. Every story mission and every
 side activity is played through headless on each test run, including a retry from every checkpoint. A script also
 played the story in the real build with a virtual gamepad, with police and pedestrians on the streets: all ten missions passed
 without skipping an objective and without console errors, four of them after one or more retries.
 
-**Still to do:** the owner's hand test of Phase 2 and hand playtest of the whole game, and the benchmarks on the RTX 3050 at High
-on an idle machine (see [Performance](#performance)).
+**Still to do:** the owner's own hand playtest of the whole game, and the benchmarks on the RTX 3050 at High on an idle machine (see [Performance](#performance)).
 
 ## Known limitations
 
