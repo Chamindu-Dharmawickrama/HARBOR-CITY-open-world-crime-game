@@ -5,10 +5,11 @@ import type { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import { emptyLocation, type LaneRouter, RouteFollower } from './lane-router';
 
 export const PURSUIT = {
-  /** Cornering acceleration planned for on lane routes (m/s²). */
+  /** Cornering acceleration planned for on lane routes, on a dry road (m/s²). */
   lateralAccel: 7.5,
-  /** Planned braking (m/s²). */
+  /** Planned braking, on a dry road (m/s²), and how far ahead bends are looked for there (m). */
   brakeDecel: 6.5,
+  bendsAhead: 45,
   /** Within this distance and in sight the target is chased directly, off the lanes (m). */
   directRange: 55,
   /** Always direct this close, seen or not. */
@@ -135,6 +136,8 @@ export class PursuitDriver {
     const p = body.translation();
     bodyForward(body.rotation(), fwd);
     const speed = v.telemetry.forwardSpeed;
+    // All distances and speeds are planned with the grip there is.
+    const grip = Math.min(1, v.roadGrip);
     c.handbrake = false;
     this.planTimer -= dt;
     this.pitCool = Math.max(0, this.pitCool - dt);
@@ -159,7 +162,7 @@ export class PursuitDriver {
     this.senseTimer -= dt;
     if (this.senseTimer <= 0) {
       this.senseTimer = 0.1;
-      const reach = 4 + (speed * speed) / (2 * PURSUIT.brakeDecel) + speed * 0.4;
+      const reach = 4 + (speed * speed) / (2 * PURSUIT.brakeDecel * grip) + speed * 0.4;
       const front = v.def.length / 2 - v.def.rearOverhang;
       this.free = this.ahead(
         p.x + fwd.x * front,
@@ -189,7 +192,7 @@ export class PursuitDriver {
         // On foot or stopped: pull up short of it.
         this.state = 'direct';
         const gap = Math.max(0, d - o.stopDistance);
-        desired = o.ram ? o.maxSpeed : Math.sqrt(2 * 4.5 * gap);
+        desired = o.ram ? o.maxSpeed : Math.sqrt(2 * 4.5 * grip * gap);
       } else {
         this.state = 'direct';
         // Right of the target's travel, and where we are relative to it.
@@ -261,20 +264,26 @@ export class PursuitDriver {
         aimZ = this.look.z;
         const remaining = f.remaining + (o.kind === 'chase' ? 30 : 0);
         desired = Math.min(
-          f.cornerSpeed(45, PURSUIT.lateralAccel, o.maxSpeed),
-          Math.sqrt(2 * PURSUIT.brakeDecel * Math.max(0, remaining - 4)) + 2,
+          f.cornerSpeed(
+            PURSUIT.bendsAhead / grip,
+            PURSUIT.lateralAccel * grip,
+            PURSUIT.brakeDecel * grip,
+            o.maxSpeed,
+          ),
+          Math.sqrt(2 * PURSUIT.brakeDecel * grip * Math.max(0, remaining - 4)) + 2,
         );
       } else {
         aimX = o.x;
         aimZ = o.z;
-        desired = Math.min(o.maxSpeed, Math.sqrt(2 * 4 * Math.max(0, d - 4)));
+        desired = Math.min(o.maxSpeed, Math.sqrt(2 * 4 * grip * Math.max(0, d - 4)));
       }
     }
     desired = Math.min(desired, o.maxSpeed);
     // Something in the way (not the target): brake for it.
     if (this.free < Infinity) {
       const room = Math.max(0, this.free - 2.5);
-      if (this.state !== 'pit' && !(direct && o.ram)) desired = Math.min(desired, Math.sqrt(2 * 7 * room));
+      if (this.state !== 'pit' && !(direct && o.ram))
+        desired = Math.min(desired, Math.sqrt(2 * 7 * grip * room));
     }
     this.steerAt(aimX, aimZ, p.x, p.z, speed);
     this.hold(c, speed, desired);
@@ -362,7 +371,7 @@ export class PursuitDriver {
       const d2 = Math.max(1, ahead * ahead + left * left);
       delta = Math.atan((v.def.wheelbase * 2 * left) / d2);
     }
-    const limit = steeringLimit(v.def.steering, Math.abs(speed));
+    const limit = steeringLimit(v.def.steering, Math.abs(speed), v.roadGrip);
     c.steer = clamp(-delta / Math.max(1e-3, limit), -1, 1);
     this.lastSteer = c.steer;
   }

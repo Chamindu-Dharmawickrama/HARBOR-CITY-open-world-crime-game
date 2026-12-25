@@ -16,6 +16,7 @@ import type { Righting } from './recovery/righting';
 import { VehicleView, type VehicleMaterials } from './body/vehicle-view';
 import { BoatSim } from './sim/boat-sim';
 import { RaycastVehicle } from './sim/raycast-vehicle';
+import { PLAIN_ROAD, type Road } from './sim/road';
 import { parkedControls } from './sim/vehicle-controls';
 import type { VehicleSim, WaterQuery } from './sim/vehicle-sim';
 import type { VehicleDef } from './vehicle-def';
@@ -130,6 +131,8 @@ export class VehicleManager {
     private readonly materials: VehicleMaterials,
     /** Open water: boats float on it, cars and bikes flood and sink in it. */
     readonly water: WaterQuery,
+    /** What the wheels roll on, and how wet it is. */
+    private readonly road: Road = PLAIN_ROAD,
   ) {
     this.transforms = world.soa(Transform);
   }
@@ -146,7 +149,7 @@ export class VehicleManager {
     const sim: VehicleSim =
       def.kind === 'boat'
         ? new BoatSim(this.physics, def, this.water, x, y, z, yaw)
-        : new RaycastVehicle(this.physics, def, x, y, z, yaw, this.water);
+        : new RaycastVehicle(this.physics, def, x, y, z, yaw, this.water, this.road);
     sim.engineOn = options.engineOn ?? false;
     if (!sim.engineOn) parkedControls(sim.controls);
     const view = new VehicleView(buildVehicleModel(def), def, this.materials, colour, this.nextId);

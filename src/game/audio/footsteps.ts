@@ -13,20 +13,12 @@ import type { NpcCharacter } from '../../characters/npc/npc-character';
 import type { PlayerCharacter } from '../../characters/player/player-character';
 import type { PlayerPresentation } from '../../characters/player/player-systems';
 import { Rng } from '../../core/rng';
-import { GroundSurface } from '../../world/gen/types';
+import { surfaceOf } from '../road-conditions';
 
 /** Footstep sound for a ground surface code (GroundSurface); rain turns paving `wet`. */
 export function footstepSurface(surface: number, wet: boolean): FootstepSurface {
-  switch (surface) {
-    case GroundSurface.grass:
-      return 'grass';
-    case GroundSurface.gravel:
-      return 'gravel';
-    case GroundSurface.steel:
-      return 'metal';
-    default:
-      return wet ? 'wet' : 'hard';
-  }
+  const { sound } = surfaceOf(surface);
+  return sound === 'hard' && wet ? 'wet' : sound;
 }
 
 /** Left foot (0) or right foot (1). */

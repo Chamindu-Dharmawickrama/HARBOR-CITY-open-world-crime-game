@@ -46,7 +46,7 @@ export function drivePhysicsCar(sim: TrafficSim, car: TrafficCar, vehicle: Rayca
   const left = dx * forward.z - dz * forward.x;
   const d2 = Math.max(1, ahead * ahead + left * left);
   const delta = Math.atan((vehicle.def.wheelbase * 2 * left) / d2); // + = steer left
-  const limit = steeringLimit(vehicle.def.steering, Math.abs(v));
+  const limit = steeringLimit(vehicle.def.steering, Math.abs(v), vehicle.roadGrip);
   const c = vehicle.controls;
   c.allowReverse = false;
   c.handbrake = false;

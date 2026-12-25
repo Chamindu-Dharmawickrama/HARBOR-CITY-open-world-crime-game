@@ -12,6 +12,7 @@ import { generateCity, layoutHash, layoutStageHashes } from '../../world/gen/cit
 import { minAreaRect, area as polygonArea } from '../../world/gen/geometry2d';
 import type { CityDef } from '../../world/gen/types';
 import { ChunkIndex } from '../../world/mesh/chunk-index';
+import { SurfaceIndex } from '../../world/mesh/surface-index';
 import { buildPropLibrary, createPropMaterial } from '../../world/props/prop-library';
 import { Breakaway } from '../../vehicles/damage/breakaway';
 import { PropManager } from '../../world/props/prop-manager';
@@ -43,6 +44,7 @@ import { setupActivities } from './activity-setup';
 import { setupMenus, type MenuHandle } from './menu-setup';
 import { setupSaves, type SaveHandle } from './save-setup';
 import { MenuHost } from '../menu-host';
+import { GameRoad } from '../road-conditions';
 import { SaveService } from '../save-service';
 import { createCombatBench } from './combat-bench';
 import { createCrashBench } from './crash-bench';
@@ -271,7 +273,10 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   engine.flyCamera.baseSpeed = 30;
   // Vehicles (parked cars follow the streaming centre — also during the benchmark).
   const parkingSpots = generateParkingSpots(layout, model.terrain);
-  const vehicleWorld = setupVehicles(engine, water.query, parkingSpots, () => camera.position);
+  const surfaces = new SurfaceIndex(layout, model.graph);
+  const surfaceAt = (x: number, y: number, z: number): number => surfaces.underfoot(x, y, z, model.terrain);
+  const road = new GameRoad(surfaceAt, environment.weather, physics.contacts);
+  const vehicleWorld = setupVehicles(engine, water.query, parkingSpots, () => camera.position, road);
   scheduler.addFixed(new Breakaway(vehicleWorld.manager, props).createFixedSystem());
   environment.attachVehicles(vehicleWorld.manager);
   // People are lit by the street lamps at night like everything else.
@@ -485,6 +490,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   if (params.bench === 'traffic') scheduler.addRender(createTrafficChaseCamera(camera, population.traffic));
   setupAudio(engine, audio, {
     model,
+    surfaceAt,
     environment,
     vehicleWorld,
     player: playerHandle,

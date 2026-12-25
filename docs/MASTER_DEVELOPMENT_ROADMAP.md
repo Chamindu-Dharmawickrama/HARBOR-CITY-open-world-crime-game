@@ -669,6 +669,38 @@ that; it alters no pose.
 | **P3-07 Camera and controller** | Shake from impacts, roll in the bonnet view, vibration; settings for shake and field of view | R-07 | Low | Medium | Can be switched off; no movement of the camera without a cause |
 | **P3-08 AI drivers and recovery** | Traffic and police drivers plan with the real grip; recovery keeps the damage and serves AI cars; wheels press on loose objects and bodies | V-11, V-12 | Medium | Medium | Ten minutes of rain in the traffic test without a crash caused by a bend |
 
+### The tasks, matched to the code
+
+Started on 2026-12-26 on the branch `phase-3-vehicles`. The owner's order: P3-01 and P3-02 first, then the driving test (HT-2)
+before anything else is built. The table above stays the order; this is what the code adds to it.
+
+**P3-01 · Surfaces and grip** · **done**
+- One table for all kinds of ground, `src/content/surfaces.ts`: grip dry and wet, how much soft ground holds a wheel back, bumps,
+  mark, dust, sound. Wheels, footsteps and tyre squeal read it; marks and dust wait for P3-06.
+- `GameRoad` (`src/game/road-conditions.ts`) answers what a wheel touches: the map for the ground, steel on top of another vehicle,
+  the bed of the harbour under water; wetness comes from the weather. Each wheel asks again after 0.8 m, so two wheels on the
+  verge brake less than two on the road.
+- Steering, stability control and the balance of the motorbike know the grip as well (`RaycastVehicle.roadGrip`). Full lock
+  still means "as hard as the tyres allow", in the rain too.
+- *Result (REG-V07), stopping from 100 km/h against dry asphalt:*
+
+  | | Wet asphalt | Gravel | Grass | Wet grass |
+  |---|---|---|---|---|
+  | Sedan | + 34 % | + 57 % | + 76 % | + 122 % |
+  | The other cars, van, ambulance, both trucks | + 29 to 34 % | + 53 to 59 % | + 72 to 80 % | + 119 to 133 % |
+  | Bus and motorbike | + 18 % | + 38 % | + 55 % | + 92 to 97 % |
+
+  Bus and motorbike lose less because on a dry road the tyres are not their limit: the bus has weak brakes, and the motorbike
+  has to ease its front brake before the rear wheel lifts. All 13 also turn, change lane and brake in
+  a bend on every surface without spinning. On dry asphalt nothing has changed.
+- *Taken from P3-08:* the driver of police, mission and racing cars planned bends with dry grip and missed half of the timed drives
+  in the rain. `PursuitDriver` now plans with the real grip; the same drives in the rain are a test (`drives.int.test.ts`). Traffic needed
+  nothing: it drives so gently that it stays on its lane in the rain. Still open in P3-08: slower traffic in the rain and the ten-minute test.
+- *Not done:* the road in the tunnel and under bridges gets as wet as it looks. Dry ground there is P4-08, for look and grip together.
+- *Cost:* about 1 µs per look, 2 to 4 µs per moving car and step.
+- *To look at:* `weather rain 0` and `weather clear 0` on the driving pad; two wheels on the lawn in Linden Heights. `telemetry on` shows the
+  grip per wheel (μ), the probe `vehicle` has `roadGrip` and `wheelGrip`.
+
 ### Acceptance criteria
 
 - REG tests for V-04, V-05, V-07 to V-12 and R-07 pass.
@@ -854,7 +886,7 @@ of damage (P3-03) and injuries (P2-08) are missing.
 |---|---|---|
 | Start with Phase 1 as described? | Now | Yes |
 | People (Phase 2) or vehicles (Phase 3) first? | End of Phase 1 | People |
-| How fragile should cars be, and how much should a crash hurt the player? | P1-08, P3-05 | More forgiving than reality, with a setting |
+| How fragile should cars be, and how much should a crash hurt the player? | P1-08, P3-05 | More forgiving than reality, with a setting. **Decided on 2026-12-26:** injuries milder than in real life, with a setting |
 | How much body roll? | P3-02 | Decide by driving, class by class |
 | Tone of the voices (language, how drastic)? | P6-03 | As in the present dialogue |
 | Hand-made clips only, or converted motion data as well? | End of Phase 2 | Hand-made first, then compare |

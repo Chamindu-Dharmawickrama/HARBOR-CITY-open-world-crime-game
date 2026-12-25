@@ -25,8 +25,15 @@ import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { WaterQuery } from '../../vehicles/sim/vehicle-sim';
 import type { VehicleDef } from '../../vehicles/vehicle-def';
 import type { VehicleInstance } from '../../vehicles/vehicle-manager';
-import type { CityLayout, PropSpec, PropType } from '../../world/gen/types';
+import {
+  GroundSurface,
+  type CityLayout,
+  type GroundSurfaceName,
+  type PropSpec,
+  type PropType,
+} from '../../world/gen/types';
 import { SEA_FLOOR } from '../../world/gen/islands';
+import { SurfaceIndex } from '../../world/mesh/surface-index';
 import { buildPropLibrary } from '../../world/props/prop-library';
 import { Breakaway } from '../../vehicles/damage/breakaway';
 import type { ParkingSpot } from '../../world/gen/parking';
@@ -36,6 +43,7 @@ import { frightenVictims, setupCombatCore, type CombatCore } from '../scenes/com
 import { createPlayerBody, createWaterTest } from '../scenes/player-setup';
 import { setupPopulation, type Population } from '../scenes/population-setup';
 import { setupVehicles, type VehicleWorld } from '../scenes/vehicle-setup';
+import { GameRoad } from '../road-conditions';
 import { createHeadlessEngine, type HeadlessEngine, type HeadlessOptions } from './headless-engine';
 import { CityGround, testCity, type TestCity } from './test-city';
 
@@ -75,6 +83,10 @@ export interface Spot {
 
 export interface RigOptions extends HeadlessOptions {
   ground?: Ground;
+  /** What the ground is made of (the city knows that itself): asphalt. */
+  surface?: GroundSurfaceName;
+  /** How wet the roads are, 0 (dry) … 1 (soaked). */
+  wetness?: number;
   solids?: readonly Solid[];
   props?: readonly { type: PropType; x: number; z: number; rotY?: number }[];
   /** Places at the kerb where the game parks its cars. */
@@ -152,7 +164,20 @@ export class CollisionRig {
     if (ground.kind === 'city') this.city?.around(ground.x, ground.z, ground.radius ?? 160);
     else this.props.addColliders(specs.map((p) => p.id));
     engine.scheduler.addFixed(this.props.createSystem());
-    this.vehicles = setupVehicles(engine, water, options.parking ?? [], () => engine.gfx.camera.position);
+    const map = site && new SurfaceIndex(site.model.layout, site.model.graph);
+    const plain = GroundSurface[options.surface ?? 'asphalt'];
+    const road = new GameRoad(
+      (x, y, z) => map?.underfoot(x, y, z, site!.model.terrain) ?? plain,
+      { wetness: options.wetness ?? 0 },
+      engine.physics.contacts,
+    );
+    this.vehicles = setupVehicles(
+      engine,
+      water,
+      options.parking ?? [],
+      () => engine.gfx.camera.position,
+      road,
+    );
     engine.scheduler.addFixed(new Breakaway(this.vehicles.manager, this.props).createFixedSystem());
     const body = options.player ? this.createPlayer(engine, water, options.player) : null;
     this.player = body?.player ?? null;

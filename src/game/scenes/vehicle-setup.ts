@@ -28,6 +28,7 @@ import { enterable, PlayerVehicleController } from '../../vehicles/player/player
 import { ExitSpots } from '../../vehicles/recovery/exit-spots';
 import { rightable, troubleOf, VehicleRecovery } from '../../vehicles/recovery/vehicle-recovery';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
+import type { Road } from '../../vehicles/sim/road';
 import type { WaterQuery } from '../../vehicles/sim/vehicle-sim';
 import { VehicleManager, type VehicleInstance } from '../../vehicles/vehicle-manager';
 import type { ParkingSpot } from '../../world/gen/parking';
@@ -80,11 +81,12 @@ export function setupVehicles(
   water: WaterQuery,
   spots: readonly ParkingSpot[],
   centre: () => { x: number; z: number },
+  road: Road,
 ): VehicleWorld {
   const { gfx, physics, world, scheduler, bus, rngs, params } = engine;
   const clips = buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION);
   const materials = createVehicleMaterials();
-  const manager = new VehicleManager(physics, world, gfx.scene, materials, water);
+  const manager = new VehicleManager(physics, world, gfx.scene, materials, water, road);
   const exits = new ExitSpots(physics, water);
   const recovery = new VehicleRecovery(physics, manager, water, bus);
   const npcs = new NpcManager(physics, water, world, gfx.scene, clips, createCharacterMaterial());
@@ -520,7 +522,7 @@ export function setupDriving(
         ? v.sim.wheels
             .map(
               (w) =>
-                `${w.grounded ? 'G' : '-'}${(w.load / 1000).toFixed(1)}k κ${w.slipRatio.toFixed(2)} α${w.slipAngle.toFixed(2)}`,
+                `${w.grounded ? 'G' : '-'}${(w.load / 1000).toFixed(1)}k κ${w.slipRatio.toFixed(2)} α${w.slipAngle.toFixed(2)} μ${w.roadGrip.toFixed(2)}`,
             )
             .join(' | ')
         : '';
@@ -649,6 +651,9 @@ export function setupDriving(
       trouble: troubleOf(v),
       righting: v.righting?.kind ?? null,
       cameraBlocked: controller.chase.blocked,
+      // Grip of the road under it (1: dry asphalt), and per wheel.
+      roadGrip: v.sim instanceof RaycastVehicle ? v.sim.roadGrip : 1,
+      wheelGrip: v.sim instanceof RaycastVehicle ? v.sim.wheels.map((w) => w.roadGrip) : [],
     };
   });
   probes.register('vehicles', () => {

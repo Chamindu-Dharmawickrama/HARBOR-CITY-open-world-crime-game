@@ -350,10 +350,10 @@ export class RouteFollower {
   }
 
   /**
-   * Speed (m/s) at which the turns within `horizon` metres can be taken with `lateralAccel`, given
-   * the current speed limit `cap`.
+   * Speed (m/s) at which the turns within `horizon` metres can be taken with `lateralAccel`, braking for them
+   * with `decel` (m/s²), given the current speed limit `cap`.
    */
-  cornerSpeed(horizon: number, lateralAccel: number, cap: number): number {
+  cornerSpeed(horizon: number, lateralAccel: number, decel: number, cap: number): number {
     let v = cap;
     this.lookahead(0, this.a);
     let hx = this.a.dx;
@@ -366,7 +366,7 @@ export class RouteFollower {
         // can still brake down to it in the distance left.
         const radius = 6 / turn;
         const vTurn = Math.sqrt(lateralAccel * radius);
-        const vHere = Math.sqrt(vTurn * vTurn + 2 * 6.5 * Math.max(0, d - 6));
+        const vHere = Math.sqrt(vTurn * vTurn + 2 * decel * Math.max(0, d - 6));
         v = Math.min(v, vHere);
       }
       hx = this.b.dx;

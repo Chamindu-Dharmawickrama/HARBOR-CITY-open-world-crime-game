@@ -2,6 +2,7 @@ import { PhysicsWorld } from '../physics/physics-world';
 import type { Rapier } from '../physics/rapier';
 import { steeringLimit } from './physics/chassis';
 import { RaycastVehicle } from './sim/raycast-vehicle';
+import { PLAIN_ROAD, type Road } from './sim/road';
 import type { VehicleDef } from './vehicle-def';
 
 /**
@@ -20,12 +21,17 @@ export interface Pad {
   upY(): number;
 }
 
-export function createPad(rapier: Rapier, def: VehicleDef, extra?: (physics: PhysicsWorld) => void): Pad {
+export function createPad(
+  rapier: Rapier,
+  def: VehicleDef,
+  extra?: (physics: PhysicsWorld) => void,
+  road: Road = PLAIN_ROAD,
+): Pad {
   const physics = new PhysicsWorld(rapier);
   physics.createFixedBox({ halfExtents: [3000, 1, 3000], position: [0, -1, 0], friction: 1 });
   extra?.(physics);
   physics.world.step();
-  const vehicle = new RaycastVehicle(physics, def, 0, 0.05, -2500, 0);
+  const vehicle = new RaycastVehicle(physics, def, 0, 0.05, -2500, 0, null, road);
   vehicle.engineOn = true;
   const step = (seconds = DT): void => {
     const n = Math.max(1, Math.round(seconds / DT));
@@ -83,12 +89,24 @@ export function topSpeed(rapier: Rapier, def: VehicleDef, seconds = 90): number 
   return best * KMH;
 }
 
+/** Rolling at `kmh` from one step to the next: for grounds on which some never get that fast. */
+export function launch(p: Pad, kmh: number): void {
+  const v = p.vehicle;
+  v.body.setLinvel({ x: 0, y: 0, z: kmh / KMH }, true);
+  for (const w of v.wheels) w.omega = kmh / KMH / v.def.wheelRadius;
+  v.drivetrain.matchGear(kmh / KMH / v.def.wheelRadius);
+  p.step(0.25);
+}
+
 /** Stopping distance (m) from 100 km/h with full brakes. */
-export function brake100To0(rapier: Rapier, def: VehicleDef): number {
-  const p = createPad(rapier, def);
+export function brake100To0(rapier: Rapier, def: VehicleDef, road?: Road): number {
+  const p = createPad(rapier, def, undefined, road);
   const c = p.vehicle.controls;
-  c.throttle = 1;
-  for (let t = 0; t < 40 && forward(p) < 100 / KMH; t += DT) p.step();
+  if (road) launch(p, 100);
+  else {
+    c.throttle = 1;
+    for (let t = 0; t < 40 && forward(p) < 100 / KMH; t += DT) p.step();
+  }
   c.throttle = 0;
   c.brake = 1;
   const start = p.vehicle.body.translation();
@@ -163,11 +181,12 @@ export function skidpad(rapier: Rapier, def: VehicleDef, radius = 40): number {
 }
 
 /** J-turn at 70 km/h: full lock + handbrake. Returns the lowest body up.y (rollover if < 0.3). */
-export function jTurn(rapier: Rapier, def: VehicleDef): { minUp: number; recovered: boolean } {
-  const p = createPad(rapier, def);
+export function jTurn(rapier: Rapier, def: VehicleDef, road?: Road): { minUp: number; recovered: boolean } {
+  const p = createPad(rapier, def, undefined, road);
   const c = p.vehicle.controls;
   c.throttle = 1;
-  for (let t = 0; t < 30 && forward(p) < 70 / KMH; t += DT) p.step();
+  if (road) launch(p, 70);
+  else for (let t = 0; t < 30 && forward(p) < 70 / KMH; t += DT) p.step();
   c.throttle = 0;
   c.steer = -1;
   c.handbrake = true;
@@ -180,7 +199,7 @@ export function jTurn(rapier: Rapier, def: VehicleDef): { minUp: number; recover
   c.steer = 0;
   c.brake = 1;
   let stopped = false;
-  for (let t = 0; t < 5 && !stopped; t += DT) {
+  for (let t = 0; t < (road ? 10 : 5) && !stopped; t += DT) {
     p.step();
     minUp = Math.min(minUp, p.upY());
     if (p.vehicle.speed < 1) stopped = true;
@@ -246,9 +265,10 @@ function sideslip(p: Pad): number {
   return Math.atan2(v.x * fz - v.z * fx, Math.abs(v.x * fx + v.z * fz));
 }
 
-/** Accelerates to `kmh`, then lifts off. */
-function reach(p: Pad, kmh: number): void {
+/** Accelerates to `kmh` (on a given road: starts at that speed), then lifts off. */
+function reach(p: Pad, kmh: number, road?: Road): void {
   const c = p.vehicle.controls;
+  if (road) return launch(p, kmh);
   c.throttle = 1;
   for (let t = 0; t < 60 && forward(p) < kmh / KMH; t += DT) p.step();
   c.throttle = 0;
@@ -270,9 +290,10 @@ export function stepSteer(
   kmh: number,
   input = 1,
   ramp = 0.2,
+  road?: Road,
 ): { lateralG: number; yawOvershoot: number; maxSideslip: number } {
-  const p = createPad(rapier, def);
-  reach(p, kmh);
+  const p = createPad(rapier, def, undefined, road);
+  reach(p, kmh, road);
   let peak = 0;
   let yawSum = 0;
   let latSum = 0;
@@ -296,29 +317,34 @@ export function stepSteer(
 
 /**
  * Lane change at `kmh` with digital steering (full right 0.45 s, full left 0.45 s, straight):
- * the car must change lane and carry on straight, not spin. Heading change in rad at the end.
+ * the car must change lane and carry on straight, not spin. Heading change in rad and offset (m) at the
+ * end; `farthest`: the greatest offset on the way.
  */
 export function laneChange(
   rapier: Rapier,
   def: VehicleDef,
   kmh: number,
-): { maxSideslip: number; heading: number; offset: number } {
-  const p = createPad(rapier, def);
-  reach(p, kmh);
+  road?: Road,
+): { maxSideslip: number; heading: number; offset: number; farthest: number } {
+  const p = createPad(rapier, def, undefined, road);
+  reach(p, kmh, road);
   const h0 = p.heading();
   const x0 = p.vehicle.body.translation().x;
   let maxSideslip = 0;
+  let farthest = 0;
   for (let t = 0; t < 3.4; t += DT) {
     p.vehicle.controls.steer = t < 0.45 ? 1 : t < 0.9 ? -1 : 0;
     holdSpeed(p, kmh);
     p.step();
     maxSideslip = Math.max(maxSideslip, Math.abs(sideslip(p)));
+    farthest = Math.max(farthest, Math.abs(p.vehicle.body.translation().x - x0));
   }
   const dh = p.heading() - h0;
   return {
     maxSideslip,
     heading: Math.atan2(Math.sin(dh), Math.cos(dh)),
     offset: Math.abs(p.vehicle.body.translation().x - x0),
+    farthest,
   };
 }
 
@@ -330,9 +356,10 @@ export function brakeInTurn(
   rapier: Rapier,
   def: VehicleDef,
   kmh: number,
+  road?: Road,
 ): { maxSideslip: number; decelG: number } {
-  const p = createPad(rapier, def);
-  reach(p, kmh);
+  const p = createPad(rapier, def, undefined, road);
+  reach(p, kmh, road);
   const c = p.vehicle.controls;
   for (let t = 0; t < 1.5; t += DT) {
     c.steer = 0.5;

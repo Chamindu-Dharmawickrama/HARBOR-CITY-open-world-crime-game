@@ -50,7 +50,7 @@ finding is fixed; its text below still describes the state at the audit.
 | V-04 | One health value for the whole vehicle | Medium | code | P3-03 |
 | V-05 | Dents show only up close and with wrong shading | Medium | code | P3-04 |
 | V-06 | Damage is placed with the drawn pose and one arbitrary contact point | Medium | code | P1-08, done |
-| V-07 | Surface and weather do not change grip | High | code | P3-01 |
+| V-07 | Surface and weather do not change grip | High | code | P3-01, done |
 | V-08 | Bodies hardly roll or dive | Medium | test | P3-02 |
 | V-09 | Crashes never hurt the people inside | Medium | code | P3-05 |
 | V-10 | No tyre marks, tyre smoke, dust, spray or scrape sparks | Medium | code | P3-06 |
@@ -85,7 +85,7 @@ finding is fixed; its text below still describes the state at the audit.
 | W-01 | Blasts and bullets move only vehicles and people | High | code | P4-02 |
 | W-02 | Twelve kinds of props, five can be knocked over, none breaks | Medium | code | P4-01, P4-03 to P4-05 |
 | W-03 | Trees and lamps stand in the walking line | Medium | test, play | P2-03, done; P4-04 |
-| W-04 | The surface lookup returns grass or plaza on roads | Medium | test | P1-12, done; P3-01 |
+| W-04 | The surface lookup returns grass or plaza on roads | Medium | test | P1-12, P3-01, done |
 | W-05 | Weather and time of day change only looks and sound | Medium | code | P4-08 |
 | W-06 | It rains under bridges and in the tunnel | Low | code | P4-06 |
 | W-07 | Junctions on slopes meet their roads with a step of up to 2.5 m | High | test, play | P1-16, done |

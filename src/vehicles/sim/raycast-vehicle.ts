@@ -1,6 +1,7 @@
 import type { Collider, RigidBody, Rotation, Vector } from '@dimforge/rapier3d-compat';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld, type RayHit } from '../../physics/physics-world';
+import { gripOn, type SurfaceDef } from '../../world/surface-def';
 import {
   absModulate,
   antiRollForce,
@@ -19,6 +20,7 @@ import { Drivetrain, RAD_S_TO_RPM, splitAxleTorque } from '../physics/drivetrain
 import { computeTireForces, createTireForces, effectiveMu } from '../physics/tire';
 import type { VehicleDef } from '../vehicle-def';
 import { HullWater, type HullShape } from './hull-water';
+import { PLAIN, PLAIN_ROAD, type Road } from './road';
 import { emptyControls, type VehicleControls } from './vehicle-controls';
 import {
   createTelemetry,
@@ -63,6 +65,10 @@ const TURN_DAMP_MAX = 0.7;
  */
 const KNOCK_YAW = 0.03;
 const KNOCK_HOLD = 1.5;
+/** A wheel looks at the ground again after this way (m). */
+const LOOK_AGAIN = 0.8;
+/** How fast steering and driving aids get used to the grip of the road (1/s). */
+const GRIP_FELT = 8;
 
 /** Yaw inertia of the body: a solid box, slightly reduced (mass sits low and central). */
 function yawInertiaOf(d: VehicleDef): number {
@@ -115,6 +121,11 @@ export interface WheelState {
   nx: number;
   ny: number;
   nz: number;
+  /** What it stands on (in the air: last stood on), its grip (1: dry asphalt) and where it last looked. */
+  surface: SurfaceDef;
+  roadGrip: number;
+  lookedX: number;
+  lookedZ: number;
   /** Detached wheels no longer touch the road. */
   detached: boolean;
   /** Flat tire (lower grip, lower radius) — from damage or spike strips. */
@@ -166,6 +177,8 @@ export class RaycastVehicle implements VehicleSim {
   enginePower = 1;
   /** Steering angle of the front axle (centre), radians. */
   steerAngle = 0;
+  /** Grip of the road under the whole vehicle (1: dry asphalt), as driver and driving aids feel it. */
+  roadGrip = 1;
   /** Two-wheeler visual lean angle (rad, + = left) for the renderer. */
   lean = 0;
   /** The lean before the last step (see `WheelState.was`). */
@@ -212,6 +225,7 @@ export class RaycastVehicle implements VehicleSim {
     z: number,
     yaw: number,
     water: WaterQuery | null = null,
+    readonly road: Road = PLAIN_ROAD,
   ) {
     const { rapier, world } = physics;
     const half = yaw / 2;
@@ -288,6 +302,10 @@ export class RaycastVehicle implements VehicleSim {
         nx: 0,
         ny: 1,
         nz: 0,
+        surface: PLAIN,
+        roadGrip: 1,
+        lookedX: Infinity,
+        lookedZ: Infinity,
         detached: false,
         flat: false,
       };
@@ -481,7 +499,7 @@ export class RaycastVehicle implements VehicleSim {
     }
     if (!this.engineOn) drive = 0;
 
-    const limit = steeringLimit(d.steering, forwardSpeed);
+    const limit = steeringLimit(d.steering, forwardSpeed, this.roadGrip);
     const requested = -c.steer * limit;
     let target = requested;
     if (d.assists.yawAssist > 0 && speed > 5 && !c.handbrake && this.assistHold === 0) {
@@ -502,7 +520,7 @@ export class RaycastVehicle implements VehicleSim {
         const v = Math.abs(forwardSpeed);
         const steady = Math.min(
           (v * Math.abs(Math.tan(requested))) / d.wheelbase,
-          (d.steering.turnReach / d.wheelbase / v) * TURN_DAMP_GRIP,
+          ((d.steering.turnReach * this.roadGrip) / d.wheelbase / v) * TURN_DAMP_GRIP,
         );
         const excess = Math.sign(requested) * yawRate - steady;
         const fade = Math.min(1, Math.max(0, (v - TURN_DAMP_FROM) / TURN_DAMP_RAMP));
@@ -519,6 +537,7 @@ export class RaycastVehicle implements VehicleSim {
     const rayLength = s.restLength + d.wheelRadius;
     const physics = this.physics;
     let grounded = 0;
+    let gripSum = 0;
     let maxDrivenSlip = 0;
     this.complete = true;
     for (const w of this.wheels) {
@@ -554,9 +573,12 @@ export class RaycastVehicle implements VehicleSim {
         w.nx = this.hit.nx;
         w.ny = this.hit.ny;
         w.nz = this.hit.nz;
+        this.look(w);
+        gripSum += w.roadGrip;
+        const bump = w.surface.bumps * bumpAt(this.hit.x, this.hit.z);
         w.compression = Math.max(
           0,
-          Math.min(s.restLength, rayLength - this.hit.distance - (d.wheelRadius - radius)),
+          Math.min(s.restLength, rayLength - this.hit.distance + bump - (d.wheelRadius - radius)),
         );
       } else {
         w.grounded = false;
@@ -567,6 +589,7 @@ export class RaycastVehicle implements VehicleSim {
       if (w.driven && !w.detached) maxDrivenSlip = Math.max(maxDrivenSlip, w.slipRatio);
     }
     this.telemetry.groundedWheels = grounded;
+    if (grounded > 0) this.roadGrip += (gripSum / grounded - this.roadGrip) * Math.min(1, GRIP_FELT * dt);
 
     // Stability control (cars on their wheels, driving forwards, not drifting on the handbrake).
     const bike = d.kind === 'bike';
@@ -579,7 +602,7 @@ export class RaycastVehicle implements VehicleSim {
       requested,
       sideslip,
       d.wheelbase,
-      d.steering.turnReach / d.wheelbase,
+      (d.steering.turnReach * this.roadGrip) / d.wheelbase,
       (d.brakes.maxTorque * d.brakes.frontBias) / 2,
       this.esc,
     );
@@ -704,17 +727,20 @@ export class RaycastVehicle implements VehicleSim {
       const slipAngle = Math.atan2(vLat, Math.max(Math.abs(vLong), 0.5));
       w.slipAngle = slipAngle;
 
-      let grip = (front ? d.frontGrip : d.rearGrip) * (w.detached ? BARE_HUB.grip : w.flat ? 0.45 : 1);
+      let grip =
+        (front ? d.frontGrip : d.rearGrip) * w.roadGrip * (w.detached ? BARE_HUB.grip : w.flat ? 0.45 : 1);
       if (c.handbrake && !front) grip *= 0.62;
       const driveTorque = this.wheelDriveTorque(w, frontAxleTorque, rearAxleTorque, i);
       let brakeTorque = (front ? brakeFront : brakeRear) * (bike ? 1 : esc.release[i]);
       if (c.handbrake && !front) brakeTorque += d.brakes.handbrakeTorque;
       const escBrake = bike ? 0 : esc.brake[i];
+      // Soft ground holds the wheel back by itself.
+      const sink = w.surface.drag * load * radius;
       if (d.assists.abs && !(c.handbrake && !front) && Math.abs(vLong) > 2.5) {
         // ABS + brake-force distribution: never ask for more torque than the tire can turn into
         // braking force (the rears less, beside the side grip they use), then trim on slip. The
         // stability control's brake comes on top, up to the tyre's grip.
-        const frictionTorque = effectiveMu(d.tire, load) * load * grip * radius * 0.98;
+        const frictionTorque = Math.max(0, effectiveMu(d.tire, load) * load * grip * radius * 0.98 - sink);
         const cornering = Math.tan(Math.min(1.45, Math.abs(slipAngle))) / Math.tan(d.tire.peakSlipAngle);
         const allowed = brakeTorqueLimit(frictionTorque, cornering, !front, REAR_BRAKE_SHARE);
         brakeTorque = Math.min(frictionTorque, Math.min(brakeTorque, allowed) + escBrake);
@@ -722,7 +748,7 @@ export class RaycastVehicle implements VehicleSim {
       } else brakeTorque += escBrake;
       if (w.detached) brakeTorque = BARE_HUB.lock;
       // A flat tyre drags like a brake on the rim (spike strips stop a car within a few hundred metres).
-      const rolling = d.aero.rollingResistance * (w.flat ? 9 : 1) * load * radius;
+      const rolling = d.aero.rollingResistance * (w.flat ? 9 : 1) * load * radius + sink;
 
       // Implicit wheel-spin substeps.
       const h = dt / SUBSTEPS;
@@ -844,6 +870,17 @@ export class RaycastVehicle implements VehicleSim {
     this.prevForward = forwardSpeed;
   }
 
+  /** What the wheel stands on (the ray just hit it), and how much grip that has in this weather. */
+  private look(w: WheelState): void {
+    const { x, y, z, collider } = this.hit;
+    if ((x - w.lookedX) ** 2 + (z - w.lookedZ) ** 2 > LOOK_AGAIN * LOOK_AGAIN) {
+      w.lookedX = x;
+      w.lookedZ = z;
+      w.surface = this.road.under(x, y, z, collider);
+    }
+    w.roadGrip = gripOn(w.surface, this.road.wetness);
+  }
+
   /** Radius of what rolls (or slides) at a hub. */
   private radiusOf(w: WheelState): number {
     return this.def.wheelRadius * (w.detached ? BARE_HUB.size : w.flat ? 0.82 : 1);
@@ -897,7 +934,7 @@ export class RaycastVehicle implements VehicleSim {
     let aboutUp = 0;
     if (grounded > 0 && forwardSpeed > 3) {
       const d = this.def;
-      const maxRate = ((d.steering.turnReach / d.wheelbase) * 1.1) / forwardSpeed;
+      const maxRate = (((d.steering.turnReach * this.roadGrip) / d.wheelbase) * 1.1) / forwardSpeed;
       const wanted = Math.max(
         -maxRate,
         Math.min(maxRate, (forwardSpeed * Math.tan(this.steerAngle)) / d.wheelbase),
@@ -1081,6 +1118,13 @@ function bodyHull(halfWidth: number, height: number, length: number): Float32Arr
       points.push(x * halfWidth, h, z * l);
     }
   return new Float32Array(points);
+}
+
+/** The unevenness of soft ground, −1..1: hollows and tufts one to three metres apart, always the same. */
+export function bumpAt(x: number, z: number): number {
+  return (
+    0.5 * Math.sin(x * 2.3 + z * 1.1) + 0.3 * Math.sin(z * 3.7 - x * 1.9) + 0.2 * Math.sin(x * 5.3 + z * 4.1)
+  );
 }
 
 /** Quaternion for a heading (yaw about +Y, 0 = +Z) and a pitch (+ = nose up). */

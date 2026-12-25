@@ -202,8 +202,8 @@ export interface SteeringSpec {
    */
   slipAngle: number;
   /**
-   * Wheelbase × the lateral acceleration the tyres can hold (m²/s²): the geometric angle of the
-   * tightest turn the tyres allow at speed v is atan(turnReach / v²).
+   * Wheelbase × the lateral acceleration the tyres can hold on a dry road (m²/s²): the geometric angle
+   * of the tightest turn the tyres allow at speed v is atan(turnReach / v²).
    */
   turnReach: number;
   /** How fast the wheels turn, rad/s. */
@@ -213,11 +213,12 @@ export interface SteeringSpec {
 /**
  * Available steering lock at `speed` (speed-sensitive steering): the angle of the tightest turn
  * the tyres can hold plus the front tyres' peak slip angle, never more than the full lock. Full
- * input therefore turns the car as hard as its grip allows at every speed.
+ * input therefore turns the car as hard as its grip allows at every speed and on every road (`grip`: 1 on
+ * dry asphalt).
  */
-export function steeringLimit(spec: SteeringSpec, speed: number): number {
+export function steeringLimit(spec: SteeringSpec, speed: number, grip = 1): number {
   const v2 = speed * speed;
-  const geometric = v2 > 1e-6 ? Math.atan(spec.turnReach / v2) : Math.PI / 2;
+  const geometric = v2 > 1e-6 ? Math.atan((spec.turnReach * grip) / v2) : Math.PI / 2;
   return Math.min(spec.maxAngle, spec.slipAngle + geometric);
 }
 
