@@ -304,6 +304,7 @@ section 4.
 | **REG-K09** | A box dropped on every pitched and sawtooth roof | It rests on the drawn roof, ± 10 cm | Sinks in | City | P4-07 |
 | **REG-K10** | Player and car against crane, water tank, air-conditioning unit, billboard | Both are stopped | No resistance | City, Browser | P1-11 |
 | **REG-K11** | Sedan at 40 and 60 km/h along a flat wall, at 10 to 34° | Every push is square to the wall, ± 3° | Up to 20° off, up to 9 m/s against the way of the car | Rig | P3-02 |
+| **REG-K13** | All lanes of three cities, all props | Nothing lower than 3 m within 1.25 m of the middle of a lane | 36 props in the way | City data | P3-08 |
 
 ### Vehicles
 

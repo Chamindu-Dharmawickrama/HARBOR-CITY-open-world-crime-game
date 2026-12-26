@@ -46,6 +46,7 @@ finding is fixed; its text below still describes the state at the audit.
 | K-10 | One walks and drives through dock cranes and roof equipment | Medium | play | P1-11, done |
 | K-11 | A flat wall stops a car that slides along it | High | test | P3-02, done |
 | K-12 | The police cars of a roadblock fly into the air | High | test, play | P3-03, done |
+| K-13 | Traffic lights and bins stand in the way of the traffic | Medium | test | P3-08, done |
 | V-01 | Wheels never come off | Medium | test | P1-08, done |
 | V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08, done |
 | V-03 | Landing on the roof does no damage | High | test | P1-08, done |
@@ -797,6 +798,18 @@ room, not the places of the outer cars. **Responsible.** `PoliceManager.roadbloc
 strips (cars drove round them), the browser test of the spike strip, which failed now and then. **Fix.** `carsAcross()`:
 the same number of cars, side by side at an angle that fits the road. Only one-way lanes of up to 5.5 m get one car
 instead of two: it fills them. Every place is checked for room. **Risk.** Low.
+
+### K-13 · Traffic lights and bins stand in the way of the traffic
+
+Confirmed (test) · Found and fixed in P3-08 · Test: REG-K13
+
+**What happens.** 33 traffic lights, bins, benches and trees of the city stood less than a metre from the middle of a lane, some
+right on it. Cars drove into them again and again. The same in every city (26 and 27 with two other seeds). **Why.** What
+stands at a junction is placed along its kerbs. Where two junctions are close together they reach into each other, and
+the kerb of one lies on the road of the other. **Responsible.** `placeProps()` (it does not know the lanes, which are laid out
+later). **Fix.** `clearLanes()`: once the lanes are known, whatever is closer than 1.7 m to the middle of one moves to
+the nearest clear place, up to 9 m away. The numbers of the props stay, so the lights still show the right signal. **Risk.**
+Low.
 
 ### V-01 · Wheels never come off
 

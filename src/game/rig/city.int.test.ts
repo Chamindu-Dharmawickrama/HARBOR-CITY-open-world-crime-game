@@ -194,6 +194,30 @@ describe('what is solid leaves the ways free', () => {
   const nearest = (p: { x: number; y: number; z: number }, list: readonly PropSpec[]): number =>
     list.reduce((gap, prop) => Math.min(gap, gapTo(prop, p)), Infinity);
 
+  // Junctions close to each other: the lights of one stood in the middle of the other.
+  it('REG-K13: nothing stands in the way of the traffic', () => {
+    for (const seed of [undefined, 1, 7]) {
+      const { model, net } = testCity(seed);
+      const at = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+      const furniture = new Map<string, PropSpec[]>();
+      const cell = (x: number, z: number): string => `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
+      for (const p of model.layout.props)
+        for (let a = -4; a <= 4; a += 4)
+          for (let b = -4; b <= 4; b += 4) {
+            const key = cell(p.x + a, p.z + b);
+            furniture.set(key, [...(furniture.get(key) ?? []), p]);
+          }
+      const inTheWay = new Set<string>();
+      for (const { id } of model.layout.lanes)
+        for (let s = 0; s < net.length[id]; s += 0.5) {
+          net.sample(id, s, at);
+          for (const p of furniture.get(cell(at.x, at.z)) ?? [])
+            if (gapTo(p, at) < 1.25) inTheWay.add(`${p.type} ${p.id}`);
+        }
+      expect([...inTheWay], `seed ${model.layout.seed}`).toEqual([]);
+    }
+  });
+
   it('no crane or roof equipment stands on a lane, a path, a parking spot or a place of the story', () => {
     const props = big();
     given(props.length > 1000, 'the city has them');

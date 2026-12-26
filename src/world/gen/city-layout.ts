@@ -7,6 +7,7 @@ import { islandShape, TerrainModel } from './islands';
 import { buildLaneGraph, buildSidewalkGraph } from './nav';
 import type { GraphEdge, GraphNode, PlanarGraph } from './planar-graph';
 import { placePiers, placeProps } from './props';
+import { clearLanes } from './road-clearance';
 import { buildRoadNetwork } from './road-network';
 import { buildChains, buildJunctions } from './road-topology';
 import type { CityDef, CityLayout, Pier, RoadEdge, RoadNode, SignalHead } from './types';
@@ -54,6 +55,7 @@ export function generateCity(city: CityDef, seed: number): CityModel {
     signalHeads,
   );
   const { lanes, laneNodes } = buildLaneGraph(graph, chains, junctions);
+  clearLanes(props, lanes, laneNodes, buildings, terrain);
   const { nodes: sidewalks, crosswalks } = buildSidewalkGraph(graph, blocks, junctions, terrain);
 
   const nodes: RoadNode[] = graph.nodes.map((n: GraphNode, id) => ({
