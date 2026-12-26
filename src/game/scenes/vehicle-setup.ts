@@ -30,6 +30,7 @@ import { rightable, troubleOf, VehicleRecovery } from '../../vehicles/recovery/v
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { Road } from '../../vehicles/sim/road';
 import type { WaterQuery } from '../../vehicles/sim/vehicle-sim';
+import { seatDriver } from '../../vehicles/seats';
 import { VehicleManager, type VehicleInstance } from '../../vehicles/vehicle-manager';
 import type { ParkingSpot } from '../../world/gen/parking';
 import { Onlooker } from '../../world/onlooker';
@@ -196,6 +197,14 @@ function warmUpShaders(
 /** The parts of a vehicle that are damaged each on its own. */
 const PARTS = ['front', 'rear', 'left', 'right', 'roof'] as const;
 const isPart = (word: string): word is (typeof PARTS)[number] => (PARTS as readonly string[]).includes(word);
+/** The way a vehicle is pushed when it is hit there, in its own axes. */
+const PUSHED = {
+  front: [0, 0, -1],
+  rear: [0, 0, 1],
+  left: [-1, 0, 0],
+  right: [1, 0, 0],
+  roof: [0, -1, 0],
+} as const;
 
 /** The player's driving: controller, chase camera, HUD, explosion damage, debug commands, probes. */
 export function setupDriving(
@@ -384,21 +393,7 @@ export function setupDriving(
       v.persistent = !args.includes('parked');
       if (args.includes('driver')) {
         const npc = vw.npcs.spawn(randomAppearance(engine.rngs.get('spawned-drivers')), x, y + 1, z);
-        npc.sit(
-          {
-            anchor: v.view.mesh,
-            body: v.sim.body,
-            seat: v.view.model.seat.clone(),
-            door: (v.view.model.doors[0]?.stand ?? v.view.model.seat).clone(),
-            blend: 1,
-            clip: 'sitDrive',
-            steer: 0,
-            hidden: false,
-          },
-          v.id,
-        );
-        v.occupant = npc;
-        v.driver = 'npc';
+        seatDriver(v, npc);
       }
       if (args.includes('enter')) controller.enterImmediately(v);
       return `Spawned ${def.name} (#${v.id}).`;
@@ -506,6 +501,24 @@ export function setupDriving(
         `coolant ${harm.coolant.toFixed(2)}  heat ${harm.heat.toFixed(2)}  fuel ${harm.fuel.toFixed(2)}  lamps broken ${harm.lamps.join('')}`,
         `wheels ${wheels.map((w) => (w.detached ? 'lost' : `${w.bend.toFixed(2)}${w.flat ? ' flat' : ''}`)).join(', ')}`,
       ].join('\n');
+    },
+  });
+  commands.register({
+    name: 'jolt',
+    usage: `jolt <km/h> [${PARTS.join('|')}] [nearest|#id]`,
+    help: 'The people in a vehicle feel a crash of this many km/h (the vehicle itself takes no harm)',
+    run: (args) => {
+      const kmh = numberArg(args, 0, 'km/h');
+      const part = args[1] !== undefined && isPart(args[1]) ? args[1] : 'front';
+      const v = target(args, 2);
+      const { x, y, z } = v.sim.body.translation();
+      const [nx, ny, nz] = PUSHED[part];
+      const n = new THREE.Vector3(nx, ny, nz).applyQuaternion(v.view.root.quaternion);
+      bus.emit('vehicle:impact', {
+        ...{ vehicle: v.id, other: 'structure', otherId: -1, material: 'stone' },
+        ...{ speed: kmh / 3.6, slide: 0, dv: kmh / 3.6, x, y, z, nx: n.x, ny: n.y, nz: n.z },
+      });
+      return `${v.def.name}: a blow of ${kmh} km/h.`;
     },
   });
   commands.register({
@@ -758,6 +771,11 @@ export function setupDriving(
           driver: v.driver,
           locked: v.locked,
           occupied: v.occupant !== null,
+          occupant: v.occupant && {
+            health: v.occupant.health,
+            awake: v.occupant.awake,
+            limp: v.occupant.injury.limp,
+          },
           wrecked: v.wrecked,
           onFire: v.onFire,
           engineHealth: v.engineHealth,

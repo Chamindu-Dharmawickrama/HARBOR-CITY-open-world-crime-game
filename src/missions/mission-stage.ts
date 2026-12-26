@@ -29,6 +29,7 @@ import { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import { parkedControls } from '../vehicles/sim/vehicle-controls';
 import type { VehicleDef } from '../vehicles/vehicle-def';
 import { toVehicle, toWorld } from '../vehicles/vehicle-frame';
+import { seatDriver } from '../vehicles/seats';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
 import { pilotBoat } from './boat-pilot';
 import { SceneryView } from './scenery-view';
@@ -971,23 +972,7 @@ export class MissionStage implements MissionWorld {
             spot.y + 1,
             spot.z,
           );
-          npc.sit(
-            {
-              anchor: v.view.mesh,
-              body: v.sim.body,
-              seat: v.view.model.seat.clone(),
-              door: (
-                v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat
-              ).clone(),
-              blend: 1,
-              clip: 'sitDrive',
-              steer: 0,
-              hidden: false,
-            },
-            v.id,
-          );
-          v.occupant = npc;
-          v.driver = 'npc';
+          seatDriver(v, npc);
           a.npc = npc;
         }
         break;

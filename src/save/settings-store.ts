@@ -2,7 +2,7 @@ import { cloneBindings, DEFAULT_BINDINGS, parseBindings, type BindingMap } from 
 import { DEFAULT_INPUT_SETTINGS } from '../core/input/input-system';
 
 /** Bump when the stored shape changes; add a migration step below. */
-export const SETTINGS_VERSION = 5;
+export const SETTINGS_VERSION = 6;
 export const SETTINGS_KEY = 'harbor-city:settings';
 
 export interface ControlSettings {
@@ -53,6 +53,10 @@ export type GraphicsPreset = (typeof GRAPHICS_PRESETS)[number];
 export const SCREEN_MODES = ['fullscreen', 'window'] as const;
 export type ScreenMode = (typeof SCREEN_MODES)[number];
 
+/** How badly crashes hurt the player (`vehicles/damage/occupant-injury`). */
+export const CRASH_INJURIES = ['off', 'mild', 'real'] as const;
+export type CrashInjuries = (typeof CRASH_INJURIES)[number];
+
 export interface GraphicsSettings {
   /** Full screen (from the first click or key press) or window; applies at once. */
   screenMode: ScreenMode;
@@ -77,7 +81,14 @@ export interface GameplaySettings {
   subtitles: boolean;
   /** Tutorial hints at the top of the screen. */
   hints: boolean;
+  /** What a crash does to the player in the vehicle. */
+  crashInjuries: CrashInjuries;
 }
+
+/** The gameplay options that are on or off. */
+export type GameplaySwitch = {
+  [K in keyof GameplaySettings]: GameplaySettings[K] extends boolean ? K : never;
+}[keyof GameplaySettings];
 
 export interface GameSettings {
   version: typeof SETTINGS_VERSION;
@@ -125,6 +136,7 @@ export function defaultGameplaySettings(): GameplaySettings {
     minimapRotates: true,
     subtitles: true,
     hints: true,
+    crashInjuries: 'mild',
   };
 }
 
@@ -185,10 +197,12 @@ function readGraphics(data: unknown, out: GraphicsSettings): void {
 function readGameplay(data: unknown, out: GameplaySettings): void {
   if (typeof data !== 'object' || data === null) return;
   const g = data as Record<string, unknown>;
-  for (const key of Object.keys(out) as (keyof GameplaySettings)[]) {
+  const { crashInjuries, ...switches } = out;
+  for (const key of Object.keys(switches) as GameplaySwitch[]) {
     const value = g[key];
     if (typeof value === 'boolean') out[key] = value;
   }
+  out.crashInjuries = CRASH_INJURIES.find((c) => c === g['crashInjuries']) ?? crashInjuries;
 }
 
 /**
@@ -200,6 +214,7 @@ function readGameplay(data: unknown, out: GameplaySettings): void {
  * v3 → v4: the radio's songs moved to their own `music` channel; it starts at the old radio
  * level and mute (that slider was mostly music), the radio channel keeps the talk.
  * v4 → v5: the screen mode starts at full screen.
+ * v5 → v6: injuries in crashes start at mild.
  */
 export function migrateSettings(data: unknown): GameSettings {
   const result = defaultSettings();

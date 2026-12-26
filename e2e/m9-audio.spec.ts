@@ -209,7 +209,7 @@ test.describe('M9 — audio and radio', () => {
     await audio(page, (x) => x.buses['music'] < 0.001, 10_000);
     await screenshot(page, 'M9', 'audio-panel');
     const settings = await probe<SettingsProbe>(page, 'settings');
-    expect(settings.version).toBe(5);
+    expect(settings.version).toBe(6);
     expect(settings.audio.volumes['radio']).toBeCloseTo(0.4, 5);
     expect(settings.audio.volumes['music']).toBeCloseTo(0.3, 5);
     expect(settings.audio.muted['music']).toBe(true);

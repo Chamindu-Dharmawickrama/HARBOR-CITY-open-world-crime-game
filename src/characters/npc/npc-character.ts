@@ -27,7 +27,7 @@ import type { ClipLibrary } from '../anim/clip';
 import { motionStyleFor } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
 import { placeInSeat, type SeatOverride } from '../anim/seat';
-import { slumpSeated } from '../anim/seated-slump';
+import { slumpToward } from '../anim/seated-slump';
 import {
   CharacterMotor,
   emptyCommand,
@@ -111,6 +111,8 @@ export const DYING_PUSH = 0.45;
  */
 const SINK_TIME = 0.5;
 const SINK_PUSH = 0.25;
+/** Pulled out of the seat while still dazed they stagger this much longer at most (s). */
+const LONGEST_STAGGER = 2;
 /** A dead driver pulled out of the seat falls away from the car at this speed (m/s). */
 const PULLED_OUT = 1.5;
 /** The reaction zone of a bone (where on the body a blow landed). */
@@ -173,6 +175,9 @@ export class NpcCharacter {
   readonly interpolated: PoseOut = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
   health = 100;
   maxHealth = 100;
+  /** Stunned at the wheel for so long (s). */
+  dazed = 0;
+  private slumped = 0;
   /** Hits never take the health below this (someone the story still needs). */
   healthFloor = 0;
   readonly injury = new Injury();
@@ -430,8 +435,7 @@ export class NpcCharacter {
    */
   sinkDown(vx: number, vz: number): void {
     if (this.knockedDown) return;
-    this.seat = null;
-    this.vehicleId = -1;
+    this.leaveSeat();
     const push = Math.hypot(vx, vz);
     this.die('spine', vx, vz, push * SINK_PUSH);
     this.timer = this.dyingTime = SINK_TIME;
@@ -448,6 +452,22 @@ export class NpcCharacter {
     this.timer = Math.min(this.timer, 0.06);
   }
 
+  /** Stunned by a crash: slumped in the seat for so long (s), whatever goes on around them. */
+  daze(seconds: number): void {
+    if (this.seat && this.alive) this.dazed = Math.max(this.dazed, seconds);
+  }
+
+  /** Awake: can drive, get out, look round. */
+  get awake(): boolean {
+    return this.alive && this.dazed <= 0;
+  }
+
+  private leaveSeat(): void {
+    this.seat = null;
+    this.vehicleId = -1;
+    this.dazed = this.slumped = 0;
+  }
+
   /** Sits in a vehicle seat (collider off). */
   sit(seat: SeatOverride, vehicleId = -1): void {
     this.seat = seat;
@@ -459,9 +479,8 @@ export class NpcCharacter {
 
   /** Gets out calmly and stands at (x, y, z) facing `yaw` (a passenger at the end of a ride). */
   standUp(x: number, y: number, z: number, yaw: number): void {
-    this.seat = null;
+    this.leaveSeat();
     this.driven = false;
-    this.vehicleId = -1;
     this.state = 'idle';
     this.motor.collider.setEnabled(true);
     this.motor.teleport(x, y, z);
@@ -470,15 +489,15 @@ export class NpcCharacter {
   }
 
   /**
-   * Leaves the seat at (x, y, z) facing `yaw`, staggering for a moment, then flees from the threat.
-   * A dead occupant is pulled out instead and falls as a ragdoll.
+   * Leaves the seat at (x, y, z) facing `yaw`, staggering for a moment (longer when still dazed), then flees from
+   * the threat. The dead and the badly hurt are pulled out instead and fall.
    */
   ejectAndFlee(x: number, y: number, z: number, yaw: number, threatX: number, threatZ: number): void {
-    this.seat = null;
+    const stunned = Math.min(this.dazed, LONGEST_STAGGER);
+    this.leaveSeat();
     this.driven = false;
-    this.vehicleId = -1;
     this.handTo('nobody');
-    if (!this.alive) {
+    if (!this.alive || this.injury.severe) {
       this.motor.teleport(x, y, z);
       this.motor.yaw = yaw;
       this.rootY = y;
@@ -493,7 +512,7 @@ export class NpcCharacter {
     this.threat.x = threatX;
     this.threat.z = threatZ;
     this.state = 'stumble';
-    this.timer = 0.9;
+    this.timer = 0.9 + stunned;
     this.animator.flinch(1);
   }
 
@@ -533,8 +552,7 @@ export class NpcCharacter {
     }
     this.poseNow();
     this.groundY = this.state === 'dying' ? this.downRoot.y : this.motor.position.y;
-    this.seat = null;
-    this.vehicleId = -1;
+    this.leaveSeat();
     this.pendingKnock = null;
     this.motor.collider.setEnabled(false);
     this.ragdoll = new Ragdoll(physics, this.view, this.appearance.body.height, vx, vy, vz, this.thing);
@@ -591,7 +609,11 @@ export class NpcCharacter {
     cmd.crouchToggle = false;
     cmd.faceYaw = null;
     cmd.speed = 'run';
-    if (this.state === 'seated') return;
+    if (this.state === 'seated') {
+      // Coming round after a crash.
+      if (this.alive && this.dazed > 0 && (this.dazed -= dt) <= 0) this.injury.recover();
+      return;
+    }
     if (this.ragdoll) {
       this.ragdoll.tone = toneOf(this.health);
       this.ragdoll.step(dt);
@@ -708,8 +730,8 @@ export class NpcCharacter {
       this.view.setTransformQuat(local.x, local.y, local.z, quat);
       input.seatedClip = seat.blend > 0.2 ? seat.clip : null;
       input.steer = seat.steer;
-      if (!this.alive) {
-        // Killed at the wheel: slumped, no more animation.
+      if (!this.alive && this.slumped >= 1) {
+        // Killed at the wheel: no more animation.
         this.view.applyPose(this.pose);
         this.animated = time;
         return;
@@ -752,6 +774,7 @@ export class NpcCharacter {
     if (this.state !== 'dying') input.gesture = this.knockedDown ? null : this.gesture;
     input.limp = seat ? 0 : this.injury.limp;
     this.animator.update(input, due, this.pose);
+    if (seat) this.slumped = slumpToward(this.slumped, !this.awake, due, this.pose);
     this.view.applyPose(this.pose);
     if (this.view.near && !seat) this.plantFeet(due);
   }
@@ -811,11 +834,6 @@ export class NpcCharacter {
     this.staggerDir.z = dz / len;
     this.staggerTime = seconds;
     this.animator.flinch(1);
-  }
-
-  /** Slumps the seated pose (killed at the wheel). */
-  slump(): void {
-    slumpSeated(this.pose);
   }
 }
 

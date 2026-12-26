@@ -20,6 +20,7 @@ import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
 import { createExitSpot, type ExitSpots } from '../vehicles/recovery/exit-spots';
 import { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import type { VehicleDef } from '../vehicles/vehicle-def';
+import { seatDriver } from '../vehicles/seats';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
 import { ArrestMeter, emptyArrestInput } from './arrest';
 import type { CrimeDef } from './crime-def';
@@ -122,6 +123,9 @@ export interface PoliceDeps {
 
 /** Officers climb out of an overturned car after it has lain still this long (s). */
 const CREW_CLIMBS_OUT = 0.8;
+/** With nobody awake at the wheel a car rolls out like this (brake); the others wait for the driver this long (s). */
+const ROLLS_OUT = 0.25;
+const CREW_WAITS = 6;
 
 type CarState = 'respond' | 'deployed' | 'roadblock';
 
@@ -410,7 +414,7 @@ export class PoliceManager {
   // ---- sight --------------------------------------------------------------------------------------
 
   private carLooks(c: CarUnit, p: PolicePlayer, dt: number): boolean {
-    if (!c.seated || c.state !== 'respond') {
+    if (!c.seated?.awake || c.state !== 'respond') {
       c.sees = false;
       return false;
     }
@@ -515,6 +519,15 @@ export class PoliceManager {
         }
         continue;
       }
+      if (c.seated?.awake === false) {
+        // Dazed, unconscious or dead at the wheel: it rolls to a stop. If that lasts, the others go on on foot.
+        const controls = c.sim.controls;
+        controls.throttle = controls.steer = 0;
+        controls.brake = ROLLS_OUT;
+        const lasts = !c.seated.alive || c.seated.dazed > CREW_WAITS;
+        if (lasts && c.sim.speed < 1 && level > 0) this.deploy(c, p);
+        continue;
+      }
       if (!c.sim.complete) {
         // Lost a wheel: on foot from here, once it stands.
         o.kind = 'stop';
@@ -580,17 +593,21 @@ export class PoliceManager {
     c.driver.reset();
   }
 
-  /** The crew gets out next to the car; the car stays as cover with its lights on. */
+  /**
+   * The crew gets out next to the car; the car stays as cover with its lights on. A driver who cannot move stays
+   * in it.
+   */
   private deploy(c: CarUnit, p: PolicePlayer): boolean {
     const room = this.deps.caps.officers - this.liveOfficers();
     if (room <= 0) return false;
     const v = c.vehicle;
     c.state = 'deployed';
     v.aiDriven = false;
-    v.driver = 'none';
     v.siren = true;
-    if (c.seated) {
-      this.deps.npcs.remove(c.seated, 'crew');
+    const driverless = c.seated?.awake === false;
+    if (!driverless) {
+      v.driver = 'none';
+      if (c.seated) this.deps.npcs.remove(c.seated, 'crew');
       c.seated = null;
       v.occupant = null;
     }
@@ -605,6 +622,7 @@ export class PoliceManager {
     const crew = c.crew.slice(0, room);
     const squad = this.policeSquad();
     crew.forEach((id, i) => {
+      if (driverless && i === 0) return;
       const odef = this.deps.officerDef(id);
       if (!odef) return;
       let x: number;
@@ -707,7 +725,7 @@ export class PoliceManager {
     let best: VehicleInstance | null = null;
     let bestD = 140 * 140;
     for (const v of this.deps.patrolCars()) {
-      if (!v.occupant || v.wrecked || !(v.sim instanceof RaycastVehicle) || v.sim.kinematic) continue;
+      if (!v.occupant?.awake || v.wrecked || !(v.sim instanceof RaycastVehicle) || v.sim.kinematic) continue;
       const t = v.sim.body.translation();
       const d = (t.x - p.x) ** 2 + (t.z - p.z) ** 2;
       if (d < bestD) {
@@ -767,20 +785,7 @@ export class PoliceManager {
           t.y + 1,
           t.z,
         );
-        npc.sit(
-          {
-            anchor: v.view.mesh,
-            body: v.sim.body,
-            seat: v.view.model.seat.clone(),
-            door: (v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat).clone(),
-            blend: 1,
-            clip: 'sitDrive',
-            steer: 0,
-            hidden: false,
-          },
-          v.id,
-        );
-        v.occupant = npc;
+        seatDriver(v, npc);
         unit.seated = npc;
         deps.markOfficer(npc);
       }
@@ -822,7 +827,7 @@ export class PoliceManager {
     const npc = c.seated;
     this.forgetCar(c);
     // The officer pulled out of a jacked car fights back.
-    if (npc && npc.alive && !npc.seat && this.deps.npcs.npcs.includes(npc)) {
+    if (npc && npc.alive && !npc.injury.severe && !npc.seat && this.deps.npcs.npcs.includes(npc)) {
       const def = this.deps.officerDef(c.crew[0] ?? 'patrol');
       if (def) {
         const p = this.deps.player();

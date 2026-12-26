@@ -33,6 +33,8 @@ const SAMPLES: readonly string[] = [
   // FLATLINED / CUFFED cards (radial gradients, large glowing text).
   '<div class="hc-status"><h2>FLATLINED</h2></div>',
   '<div class="hc-status" data-tone="arrest"><h2>CUFFED</h2></div>',
+  // Dazed by a crash.
+  '<div class="hc-dazed hc-dazed-on"></div>',
   // Cutscenes: the view out of a car trunk (elliptic gradient) and the choice cards.
   '<div class="hc-cut-mask" data-mask="trunk"></div>',
   '<div class="hc-choice"><div class="hc-choice-question">Question?</div><div class="hc-choice-cards"><div class="hc-choice-card"><kbd>1</kbd><div class="hc-choice-text"><strong>One</strong><span>Detail</span></div></div></div></div>',

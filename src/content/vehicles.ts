@@ -99,6 +99,25 @@ interface Headline {
   targets: HandlingTargets;
 }
 
+/** How well each class protects the people inside (`VehicleDef.protection`); on a motorbike it is only the helmet. */
+const PROTECTION: Readonly<Record<VehicleDef['class'], number>> = {
+  compact: 0.93,
+  sedan: 1,
+  taxi: 1,
+  sports: 0.96,
+  muscle: 0.96,
+  pickup: 1.05,
+  van: 1.03,
+  bus: 1.15,
+  motorbike: 0.55,
+  police: 1.1,
+  ambulance: 1.1,
+  swat: 1.25,
+  armored: 1.35,
+  speedboat: 0.85,
+  policeBoat: 0.9,
+};
+
 /** Torque curve with peak power at 85 % of the redline. */
 function torqueCurve(powerKw: number, idle: number, redline: number): [number, number][] {
   const peakRpm = 0.85 * redline;
@@ -284,6 +303,7 @@ function build(h: Headline): VehicleDef {
     doors: h.doors,
     seats: h.seats,
     durability: h.durability,
+    protection: PROTECTION[h.class],
     tyreToughness: h.tyreToughness ?? 10,
     lightBar: h.lightBar ?? false,
     targets: h.targets,
@@ -873,6 +893,7 @@ function boat(
     doors: 0,
     seats: 4,
     durability: 1200,
+    protection: PROTECTION[cls],
     lightBar: cls === 'policeBoat',
     boat: spec,
     targets: {

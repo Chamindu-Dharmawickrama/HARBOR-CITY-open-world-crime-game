@@ -67,6 +67,7 @@ export function setupMenus(engine: Engine, deps: MenuSceneDeps): MenuHandle {
   settings.onChange((s) => {
     const g = s.gameplay;
     driving.manualGearbox = g.manualGearbox;
+    driving.crashInjuries = g.crashInjuries;
     combat.player.options.lockOn = g.lockOn;
     combat.player.options.softAssist = g.aimAssist;
     map.rotates = g.minimapRotates;

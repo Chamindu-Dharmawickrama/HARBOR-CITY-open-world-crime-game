@@ -22,7 +22,7 @@ import type { ClipLibrary } from '../anim/clip';
 import { NEUTRAL_STYLE, type MotionStyle } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
 import { placeInSeat, type SeatOverride } from '../anim/seat';
-import { slumpSeated } from '../anim/seated-slump';
+import { slumpToward } from '../anim/seated-slump';
 import type { CharacterView, GroundQuery } from '../rig/character-view';
 import {
   CameraClip,
@@ -99,6 +99,8 @@ export class PlayerPresentation implements RenderSystem {
   /** Hands up (CUFFED). */
   handsUp = false;
   private lastGetUps = 0;
+  /** How far they have sunk forward in the seat (dazed or dead), 0 … 1. */
+  private slumped = 0;
   private readonly pelvis = { x: 0, y: 0, z: 0 };
 
   constructor(
@@ -157,10 +159,11 @@ export class PlayerPresentation implements RenderSystem {
       input.aiming = false;
       input.lookYaw = 0;
       this.animator.update(input, dt, this.pose);
-      if (player.dead) slumpSeated(this.pose);
+      this.slumped = slumpToward(this.slumped, player.dead || player.dazed > 0, dt, this.pose);
       this.view.applyPose(this.pose);
       return;
     }
+    this.slumped = 0;
     this.input.seatedClip = null;
     // Knocked down: the ragdoll drives the skeleton, then the lying pose, then a blend back up.
     const ragdoll = player.ragdoll;

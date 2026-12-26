@@ -10,6 +10,7 @@ import type { Onlooker } from '../../world/onlooker';
 import { createExitSpot, type ExitSpots } from '../recovery/exit-spots';
 import { RECOVERY } from '../recovery/vehicle-recovery';
 import type { VehicleDef } from '../vehicle-def';
+import { seatDriver } from '../seats';
 import type { VehicleInstance, VehicleManager } from '../vehicle-manager';
 
 /** Which models park where, and how often spots are taken (content data). */
@@ -240,7 +241,7 @@ export class ParkedVehicles {
   /** Whoever waited at the wheel gets out and away. */
   private climbOut(v: VehicleInstance): void {
     const npc = v.occupant;
-    if (!npc?.alive || v.driver !== 'npc') return;
+    if (!npc?.awake || v.driver !== 'npc') return;
     const at = this.exits.fromWheel(v, this.exit);
     const { x, z } = v.sim.body.translation();
     npc.ejectAndFlee(at.x, at.y + 0.05, at.z, at.yaw, x, z);
@@ -341,20 +342,6 @@ export class ParkedVehicles {
   private seatDriver(v: VehicleInstance, spot: ParkingSpot): void {
     const rng = new Rng(`${this.seed}:driver:${spot.index}`);
     const npc = this.npcs.spawn(this.appearance(rng), spot.x, spot.y + 1, spot.z);
-    npc.sit(
-      {
-        anchor: v.view.mesh,
-        body: v.sim.body,
-        seat: v.view.model.seat.clone(),
-        door: (v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat).clone(),
-        blend: 1,
-        clip: 'sitDrive',
-        steer: 0,
-        hidden: false,
-      },
-      v.id,
-    );
-    v.occupant = npc;
-    v.driver = 'npc';
+    seatDriver(v, npc);
   }
 }

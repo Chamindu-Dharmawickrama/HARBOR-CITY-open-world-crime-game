@@ -379,7 +379,7 @@ export function setupPolice(
       }
       for (const v of vw.manager.vehicles) {
         if (v.def.class !== 'police' && v.def.class !== 'swat' && v.def.class !== 'armored') continue;
-        if (!v.occupant) continue;
+        if (!v.occupant?.awake) continue;
         const t = v.sim.body.translation();
         if ((t.x - x) ** 2 + (t.z - z) ** 2 > r2) continue;
         put(-1000 - v.id, 'police', t.x, t.y + v.def.height + 0.2, t.z, 0, Math.PI);
@@ -489,6 +489,16 @@ export function setupPolice(
     if (combat.world.targets.get(person)?.faction === 'police') {
       if (killed) police.provoke(40);
       else police.provoke();
+      commit(killed ? 'officerDown' : 'assaultOfficer', person);
+    } else commit(killed ? 'vehicularHomicide' : 'hitAndRun', person);
+  });
+  // The people in a car that the player's car ran into, or pushed into something.
+  bus.on('occupant:hurt', ({ person, vehicle, cause, result }) => {
+    if ((result !== 'out' && result !== 'killed') || playerVehicle()?.id !== cause || vehicle === cause)
+      return;
+    const killed = result === 'killed';
+    if (combat.world.targets.get(person)?.faction === 'police') {
+      police.provoke(killed ? 40 : undefined);
       commit(killed ? 'officerDown' : 'assaultOfficer', person);
     } else commit(killed ? 'vehicularHomicide' : 'hitAndRun', person);
   });

@@ -102,6 +102,8 @@ export interface VehicleDef {
   seats: number;
   /** Engine health (hit points before it catches fire and then explodes). */
   durability: number;
+  /** How well it protects the people inside in a crash: 1 = a sedan, 2 = a blow is half as hard for them. */
+  protection: number;
   /** Bullet damage that a tyre takes before it bursts. */
   tyreToughness: number;
   /** Police / emergency light bar on the roof. */

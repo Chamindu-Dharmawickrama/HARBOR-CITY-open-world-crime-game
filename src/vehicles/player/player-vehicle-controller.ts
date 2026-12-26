@@ -8,6 +8,8 @@ import type { InputSystem } from '../../core/input/input-system';
 import type { FixedContext, RenderContext } from '../../ecs/scheduler';
 import { ChaseCamera, type ChaseTarget } from '../../rendering/camera/chase-camera';
 import type { CameraCollision } from '../../rendering/camera/orbit-camera';
+import type { CrashInjuries } from '../../save/settings-store';
+import { CrashBlows, dazedFor, injuryFrom, PLAYER_INJURIES } from '../damage/occupant-injury';
 import { createExitSpot, type ExitSpots } from '../recovery/exit-spots';
 import { RECOVERY, rightable, troubleOf, type VehicleRecovery } from '../recovery/vehicle-recovery';
 import { RaycastVehicle } from '../sim/raycast-vehicle';
@@ -55,6 +57,11 @@ export const DRIVE = {
   eyeBike: 1.45,
 } as const;
 
+/** Killed by one of these, the player stays in the seat. */
+const STAYS_IN_SEAT: ReadonlySet<string> = new Set(['drowned', 'crash']);
+/** Dazed at least this long (s). */
+const SHORTEST_DAZE = 0.8;
+
 const tmpV = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 
@@ -97,6 +104,9 @@ export class PlayerVehicleController {
   entries = 0;
   /** Manual gearbox for cars and bikes the player drives (E/Q shift). */
   manualGearbox = false;
+  /** How badly crashes hurt the player (a setting). */
+  crashInjuries: CrashInjuries = 'mild';
+  private readonly blows = new CrashBlows(() => this.player.simulated);
   /** Keyboard/stick → smooth steering, throttle and brake. */
   readonly driveInput = new DriveInputShaper();
   private readonly rawDrive: DriveInputRaw = { steer: 0, throttle: 0, brake: 0 };
@@ -114,7 +124,7 @@ export class PlayerVehicleController {
     private readonly collision: CameraCollision,
   ) {
     this.chase = new ChaseCamera(camera, collision);
-    bus.on('vehicle:impact', ({ vehicle, dv }) => this.onImpact(vehicle, dv));
+    bus.on('vehicle:impact', (e) => this.onImpact(e));
     vehicles.listeners.removed.push((v) => {
       if (v === this.vehicle) this.leave(false, true);
     });
@@ -165,8 +175,8 @@ export class PlayerVehicleController {
     const player = this.player;
     const input = this.input;
     if (player.dead && this.vehicle) {
-      // Drowned at the wheel: stays in the seat, slumped, until the respawn takes over.
-      if (player.seated && player.deathCause === 'drowned') this.holdDrowned();
+      // Drowned or killed in a crash at the wheel: stays in the seat, slumped, until the respawn takes over.
+      if (player.seated && STAYS_IN_SEAT.has(player.deathCause)) this.handsOff();
       else this.leave(false, true);
       return;
     }
@@ -492,6 +502,10 @@ export class PlayerVehicleController {
   private stepDriving(dt: number): void {
     const v = this.current();
     const input = this.input;
+    if (this.player.dazed > 0) {
+      this.handsOff();
+      return;
+    }
     this.keepPlayerAtSeat();
     const c = v.sim.controls;
     if (v.righting) {
@@ -559,8 +573,8 @@ export class PlayerVehicleController {
     this.leave(true, true, at, lv.x * 0.3, 0, lv.z * 0.3);
   }
 
-  /** Dead in a flooded seat: hands off, carried down with the vehicle. */
-  private holdDrowned(): void {
+  /** Dead or dazed in the seat: the vehicle rolls on by itself. */
+  private handsOff(): void {
     const v = this.current();
     const c = v.sim.controls;
     c.throttle = 0;
@@ -599,16 +613,28 @@ export class PlayerVehicleController {
     this.player.damage(Math.min(45, speed * 1.3), 'bail', false);
   }
 
-  private onImpact(vehicleId: number, dv: number): void {
+  /** A crash hurts whoever sits in the vehicle; a motorbike throws them off as well. */
+  private onImpact({ vehicle, dv, nx, ny, nz }: GameEvents['vehicle:impact']): void {
     const v = this.vehicle;
-    if (!v || v.id !== vehicleId || this.phase !== 'driving' || v.def.kind !== 'bike') return;
-    if (dv < DRIVE.bikeThrow) return;
-    // Thrown over the bars.
+    if (!v || v.id !== vehicle || !this.player.seated) return;
+    const thrown = v.def.kind === 'bike' && this.phase === 'driving' && dv >= DRIVE.bikeThrow;
+    if (thrown) this.throwOff(v);
+    const { scale, most, daze } = PLAYER_INJURIES[this.crashInjuries];
+    const { x, y, z, w } = v.sim.body.rotation();
+    tmpV.set(nx, ny, nz).applyQuaternion(tmpQ.set(-x, -y, -z, w));
+    const injury = scale * injuryFrom(v.def, v.harm, dv * 3.6, tmpV.x, tmpV.y, tmpV.z, this.seat.seat.x);
+    const share = this.blows.add(0, Math.min(most, injury));
+    if (share <= 0) return;
+    this.player.damage(share * this.player.vitals.maxHealth, thrown ? 'thrown' : 'crash', true);
+    this.player.daze(dazedFor(share, SHORTEST_DAZE, daze));
+  }
+
+  /** Over the bars. */
+  private throwOff(v: VehicleInstance): void {
     const lv = v.sim.body.linvel();
     const front = this.localToWorld(v, this.scratchLocal.set(0, 1.4, 1.2), new THREE.Vector3());
     if (v.sim instanceof RaycastVehicle) v.sim.balanced = false;
     this.leave(true, true, front, lv.x * 0.8, 4, lv.z * 0.8);
-    this.player.damage(Math.min(60, dv * 10), 'thrown', false);
   }
 
   /**

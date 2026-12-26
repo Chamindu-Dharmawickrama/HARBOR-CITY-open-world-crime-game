@@ -1,7 +1,10 @@
 import {
+  CRASH_INJURIES,
+  type CrashInjuries,
   GRAPHICS_LIMITS,
   GRAPHICS_PRESETS,
   type GameplaySettings,
+  type GameplaySwitch,
   type GraphicsPreset,
   type GraphicsSettings,
   SCREEN_MODES,
@@ -20,7 +23,7 @@ export interface SettingsModel {
   presetPinned(): boolean;
 }
 
-const GAMEPLAY_ROWS: readonly { key: keyof GameplaySettings; label: string; help: string }[] = [
+const GAMEPLAY_ROWS: readonly { key: GameplaySwitch; label: string; help: string }[] = [
   { key: 'manualGearbox', label: 'Manual gearbox', help: 'Shift up and down yourself' },
   { key: 'lockOn', label: 'Gamepad lock-on', help: 'Aiming locks on to the nearest threat' },
   { key: 'aimAssist', label: 'Mouse aim assist', help: 'Slows the crosshair over targets' },
@@ -28,6 +31,12 @@ const GAMEPLAY_ROWS: readonly { key: keyof GameplaySettings; label: string; help
   { key: 'subtitles', label: 'Subtitles', help: 'Mission dialogue and radio lines' },
   { key: 'hints', label: 'Tutorial hints', help: 'Key hints at the top of the screen' },
 ];
+
+const INJURY_LABELS: Readonly<Record<CrashInjuries, string>> = {
+  off: 'Off',
+  mild: 'Mild',
+  real: 'Realistic',
+};
 
 const PRESET_LABELS: Readonly<Record<GraphicsPreset, string>> = {
   low: 'Low',
@@ -44,11 +53,37 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
-/** Gameplay options (checkboxes) and graphics (screen mode, preset, resolution, view distance). */
+/** A row with a list to pick one of `values` from. */
+function choice<T extends string>(
+  label: string,
+  testid: string,
+  values: readonly T[],
+  names: Readonly<Record<T, string>>,
+  apply: (value: T) => void,
+): [HTMLLabelElement, HTMLSelectElement] {
+  const row = document.createElement('label');
+  row.className = 'hc-option hc-option-wide';
+  const text = document.createElement('span');
+  text.textContent = label;
+  const select = document.createElement('select');
+  select.dataset['testid'] = testid;
+  for (const value of values) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = names[value];
+    select.appendChild(option);
+  }
+  select.addEventListener('change', () => apply(select.value as T));
+  row.append(text, select);
+  return [row, select];
+}
+
+/** Gameplay options (checkboxes, injuries in crashes) and graphics (screen mode, preset, resolution, view distance). */
 export class SettingsPanel {
   readonly gameplay: HTMLDivElement;
   readonly graphics: HTMLDivElement;
-  private readonly checks = new Map<keyof GameplaySettings, HTMLInputElement>();
+  private readonly checks = new Map<GameplaySwitch, HTMLInputElement>();
+  private readonly injuries: HTMLSelectElement;
   private readonly screen: HTMLSelectElement;
   private readonly preset: HTMLSelectElement;
   private readonly presetNote: HTMLParagraphElement;
@@ -79,44 +114,37 @@ export class SettingsPanel {
       this.gameplay.appendChild(label);
     }
 
+    const [injuryRow, injuries] = choice(
+      'Injuries in crashes',
+      'option-crashInjuries',
+      CRASH_INJURIES,
+      INJURY_LABELS,
+      (crashInjuries) => this.model.setGameplay({ ...this.model.getGameplay(), crashInjuries }),
+    );
+    this.injuries = injuries;
+    const injuryNote = document.createElement('p');
+    injuryNote.className = 'hc-option-note';
+    injuryNote.textContent = 'What a crash does to you at the wheel. Realistic: a wall at full speed kills.';
+    this.gameplay.append(injuryRow, injuryNote);
+
     this.graphics = document.createElement('div');
     this.graphics.className = 'hc-options';
     this.graphics.dataset['testid'] = 'graphics-panel';
-    const screenRow = document.createElement('label');
-    screenRow.className = 'hc-option hc-option-wide';
-    const screenText = document.createElement('span');
-    screenText.textContent = 'Screen';
-    this.screen = document.createElement('select');
-    this.screen.dataset['testid'] = 'option-screen';
-    for (const mode of SCREEN_MODES) {
-      const option = document.createElement('option');
-      option.value = mode;
-      option.textContent = SCREEN_LABELS[mode];
-      this.screen.appendChild(option);
-    }
-    this.screen.addEventListener('change', () => {
-      const screenMode = this.screen.value as ScreenMode;
-      this.model.setGraphics({ ...this.model.getGraphics(), screenMode });
-    });
-    screenRow.append(screenText, this.screen);
-    const presetRow = document.createElement('label');
-    presetRow.className = 'hc-option hc-option-wide';
-    const presetText = document.createElement('span');
-    presetText.textContent = 'Quality preset';
-    this.preset = document.createElement('select');
-    this.preset.dataset['testid'] = 'option-preset';
-    for (const name of GRAPHICS_PRESETS) {
-      const option = document.createElement('option');
-      option.value = name;
-      option.textContent = PRESET_LABELS[name];
-      this.preset.appendChild(option);
-    }
-    this.preset.addEventListener('change', () => {
-      const preset = this.preset.value as GraphicsPreset;
-      this.model.setGraphics({ ...this.model.getGraphics(), preset });
-      this.refresh();
-    });
-    presetRow.append(presetText, this.preset);
+    const [screenRow, screen] = choice('Screen', 'option-screen', SCREEN_MODES, SCREEN_LABELS, (screenMode) =>
+      this.model.setGraphics({ ...this.model.getGraphics(), screenMode }),
+    );
+    this.screen = screen;
+    const [presetRow, preset] = choice(
+      'Quality preset',
+      'option-preset',
+      GRAPHICS_PRESETS,
+      PRESET_LABELS,
+      (value) => {
+        this.model.setGraphics({ ...this.model.getGraphics(), preset: value });
+        this.refresh();
+      },
+    );
+    this.preset = preset;
     this.presetNote = document.createElement('p');
     this.presetNote.className = 'hc-option-note';
 
@@ -168,6 +196,7 @@ export class SettingsPanel {
   refresh(): void {
     const g = this.model.getGameplay();
     for (const [key, input] of this.checks) input.checked = g[key];
+    this.injuries.value = g.crashInjuries;
     const gfx = this.model.getGraphics();
     this.screen.value = gfx.screenMode;
     this.preset.value = gfx.preset;

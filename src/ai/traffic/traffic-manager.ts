@@ -10,6 +10,7 @@ import { createExitSpot, type ExitSpots } from '../../vehicles/recovery/exit-spo
 import { RECOVERY } from '../../vehicles/recovery/vehicle-recovery';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { VehicleDef } from '../../vehicles/vehicle-def';
+import { seatDriver } from '../../vehicles/seats';
 import type { VehicleInstance, VehicleManager } from '../../vehicles/vehicle-manager';
 import type { DistrictId } from '../../world/gen/types';
 import type { IdmParams } from './idm';
@@ -80,6 +81,8 @@ interface Entry {
   mode: Mode;
   /** Seconds left standing still after a knock (hazards on). */
   shaken: number;
+  /** The driver leaves the car for good, as soon as they can. */
+  quits: boolean;
   /** Seconds left driving away from gunfire. */
   fleeing: number;
   honkTimer: number;
@@ -103,9 +106,8 @@ const GROUND = interactionGroups(0xffff, Group.WORLD);
 const BLOCKERS = interactionGroups(0xffff, Group.VEHICLE | Group.CHARACTER | Group.RAGDOLL);
 /** A hit that changes a car's speed by this much shakes its driver (m/s). */
 const KNOCK = 0.5;
-/** From this change of speed on (m/s) it hurts a leg; it counts like a blow of this share of it. */
-const HURTS = 8;
-const HURT_SHARE = 0.02;
+/** After a daze they need this long before they do anything (s). */
+const COMES_ROUND = 1.5;
 
 /**
  * City traffic: keeps a density-driven number of AI cars around the camera, driven by the
@@ -157,6 +159,11 @@ export class TrafficManager {
       if (e) this.forget(e);
     });
     deps.bus.on('vehicle:impact', ({ vehicle, dv }) => this.onImpact(vehicle, dv));
+    // Knocked out: once they come round they have had enough.
+    deps.bus.on('occupant:hurt', ({ vehicle, result }) => {
+      const e = this.entries.find((c) => c.vehicle.id === vehicle);
+      if (e && result === 'out') e.quits = true;
+    });
     deps.bus.on('combat:shot', ({ x, z }) => this.onShot(x, z));
     deps.bus.on('vehicle:exploded', ({ x, z }) => this.onShot(x, z));
   }
@@ -210,11 +217,21 @@ export class TrafficManager {
         // Knocked far off its lane, or (once it stands or lies still) out of order or on its side or roof:
         // the driver gives up.
         const lame = this.outOfOrder(e) && e.sim.speed < 1;
-        if (v.attitude === 'wheels' ? e.deviation > 7 || lame : v.overturned > RECOVERY.climbOutAfter) {
-          this.release(e, true);
-          continue;
-        }
+        if (v.attitude === 'wheels' ? e.deviation > 7 || lame : v.overturned > RECOVERY.climbOutAfter)
+          e.quits = true;
       }
+      const driver = v.occupant;
+      if (driver && !driver.alive) {
+        // Killed at the wheel: it rolls to a stop.
+        this.release(e, false);
+        continue;
+      }
+      const dazed = driver?.awake === false;
+      if (e.quits && !dazed) {
+        this.release(e, true);
+        continue;
+      }
+      if (dazed) e.shaken = Math.max(e.shaken, COMES_ROUND);
       if (e.shaken > 0) e.shaken -= dt;
       if (e.fleeing > 0) {
         e.fleeing -= dt;
@@ -452,6 +469,7 @@ export class TrafficManager {
       sim: v.sim,
       mode: 'kinematic',
       shaken: 0,
+      quits: false,
       fleeing: 0,
       honkTimer: 0,
       deviation: 0,
@@ -523,14 +541,6 @@ export class TrafficManager {
     return true;
   }
 
-  /** Its driver was killed at the wheel: the car leaves traffic and rolls to a stop. */
-  driverKilled(vehicle: VehicleInstance): boolean {
-    const e = this.byVehicle.get(vehicle);
-    if (!e) return false;
-    this.release(e, false);
-    return true;
-  }
-
   /**
    * The car is no longer traffic: taken by the player, or abandoned after a crash or gunfire
    * (`abandon`: the driver gets out and runs). It stays where it is as an ordinary vehicle.
@@ -579,20 +589,7 @@ export class TrafficManager {
     const rng = new Rng(`${this.deps.seed}:traffic-driver:${v.id}`);
     const npc = this.deps.npcs.spawn(this.deps.appearance(rng, v.def), t.x, t.y + 1, t.z);
     npc.handTo('traffic');
-    npc.sit(
-      {
-        anchor: v.view.mesh,
-        body: v.sim.body,
-        seat: v.view.model.seat.clone(),
-        door: (v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat).clone(),
-        blend: 1,
-        clip: 'sitDrive',
-        steer: 0,
-        hidden: false,
-      },
-      v.id,
-    );
-    v.occupant = npc;
+    seatDriver(v, npc);
   }
 
   private inView(view: TrafficView, dx: number, dz: number, d: number): boolean {
@@ -612,9 +609,8 @@ export class TrafficManager {
       if (e.vehicle.id !== vehicleId) continue;
       if (dv < KNOCK) return;
       const v = e.vehicle;
-      if (dv > HURTS) v.occupant?.injury.blow(this.rng.chance(0.5) ? 'legL' : 'legR', dv * HURT_SHARE);
-      // Badly hurt or burning: the driver bails out. Otherwise stop for a moment, hazards on.
-      if (v.onFire || v.engineHealth < v.def.durability * 0.35) this.release(e, true);
+      // Badly damaged or burning: the driver bails out. Otherwise stop for a moment, hazards on.
+      if (v.onFire || v.engineHealth < v.def.durability * 0.35) e.quits = true;
       else e.shaken = Math.max(e.shaken, 2.5 + Math.min(3, dv * 1.5));
       return;
     }
@@ -628,7 +624,7 @@ export class TrafficManager {
       const d2 = (t.x - x) ** 2 + (t.z - z) ** 2;
       if (d2 > 50 * 50) continue;
       if (d2 < 14 * 14 && e.car.v < 3 && e.mode === 'physics') {
-        this.release(e, true);
+        e.quits = true;
         continue;
       }
       e.fleeing = 12;

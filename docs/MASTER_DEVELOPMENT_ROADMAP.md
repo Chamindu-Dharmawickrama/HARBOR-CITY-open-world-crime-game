@@ -672,7 +672,7 @@ that; it alters no pose.
 ### The tasks, matched to the code
 
 Started on 2026-12-26 on the branch `phase-3-vehicles`. The owner's order: P3-01 and P3-02 first, then the driving test (HT-2)
-before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 followed. The table above stays the order; this is what the code adds to it.
+before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 followed. The crash test (HT-3) was passed the same day, which opened P3-05 and P3-06. The table above stays the order; this is what the code adds to it.
 
 **P3-01 · Surfaces and grip** · **done**
 - One table for all kinds of ground, `src/content/surfaces.ts`: grip dry and wet, how much soft ground holds a wheel back, bumps,
@@ -741,7 +741,7 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
   | Beside a wheel | From 20 km/h its suspension is bent: the car pulls to that side, sits lower there, grips less, drags. From 46 the tyre bursts, from 55 the wheel comes off (P1-08) |
   | A corner | Its lamps break: dark at night, and its beam is gone |
 
-  Damage to the sides and the roof is counted, and will matter for the people inside (P3-05). The condition of the engine is as before: every
+  Damage to the sides and the roof matters for the people inside (P3-05). The condition of the engine is as before: every
   blow costs the same, whichever side it hits, so smoke, fire and the ramming missions stay as they were. New is that a worn engine
   loses power little by little, down to 65 % before it burns.
 - *Tyres can be shot.* A bullet that meets a wheel bursts the tyre (one hit of any weapon; the SWAT truck and the armoured truck need several).
@@ -788,7 +788,7 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
 - *Result (REG-V05).* Front against a wall, corner against a tree, fall on the roof. The far mesh was up to 25 cm off, now less than 5 cm. The light was
   wrong (by more than 5°) at 43 to 54 % of the dented corners, now at 0 to 0.6 %.
 - *Done when:* at 60 m a wreck can be told from a sound car by its open engine bay, its dark nose and its missing windows. Judged in enlarged pictures of
-  a compact car by day (1920 × 1080); whether it is clear enough in play is for the hand test (HT-3).
+  a compact car by day (1920 × 1080). The owner passed the hand test (HT-3) on 2026-12-26.
 - *Cost:* the work of one crash is spread over some frames: 0.2 to 1 ms in each, in all 1 to 3 ms. The very first crash after the start takes about 3 ms in one
   frame. No shader is compiled during a crash. A near car has 2,000 to 3,400 triangles more (now 12,400 to 15,700), because panels as wide as
   the car could not crumple on one side only. Loading takes about 0.25 s longer (models and one rehearsed crash). The frame rate is measured at
@@ -796,6 +796,40 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
 - *Not done:* motorbikes and boats have dents but no loose parts; broken glass is as before (all windows at once).
 - *To look at:* `tpplayer barrier`, `spawncar <model> enter`, drive into the wall. Or without a crash: `harm bonnet 0.5`, `harm bumper 0.7`, `harm door 0.6`
   bend a part, the same with 1 takes it off. `viewcar 40 5` and `viewcar 90 60` show it from near and far.
+
+**P3-05 · Injured occupants** · **done**
+- What counts is the change of speed that the vehicle feels, as for its own damage. The rules are in `src/vehicles/damage/occupant-injury.ts`: nothing
+  up to 40 km/h, then more and more. The owner asked for injuries that are milder than in real life: a wall at 100 km/h costs half of the health.
+- *Protection* belongs to the class (`PROTECTION` in `src/content/vehicles.ts`). Backrests help when the blow comes from behind; a side or a roof that is
+  pushed in helps less, and most on the side where somebody sits. Several blows within half a second count as one crash.
+- *Result (REG-V09).* Health lost by a driver in a crash against a wall:
+
+  | km/h | 30 | 45 | 60 | 80 | 100 | 115 | 130 |
+  |---|---|---|---|---|---|---|---|
+  | Compact | 0 | 5 | 17 | 36 | 58 | 77 | 96 |
+  | Sedan, taxi | 0 | 3 | 13 | 30 | 51 | 67 | 85 |
+  | Sports, muscle | 0 | 3 to 4 | 14 to 15 | 32 to 33 | 53 to 54 | 70 to 71 | 89 to 90 |
+  | Pickup, van | 0 | 2 | 11 to 12 | 26 to 28 | 45 to 47 | 60 to 64 | 77 to 81 |
+  | Police car, ambulance | 0 | 0 to 1 | 9 | 18 to 24 | 40 to 41 | 55 to 56 | 70 to 71 |
+  | Bus | 0 | 0 | 8 | 21 | 38 | 52 | 66 |
+  | SWAT truck, armoured truck | 0 | 0 | 3 to 5 | 13 to 17 | 25 to 31 | 36 to 43 | 47 to 55 |
+
+  Against another car it takes more speed, because both give way.
+- *From about 60 km/h on they are dazed:* they hang over the wheel for 4 to 12 seconds. *From about 95 km/h on* they are unconscious for 35 to 55 seconds, and spare a
+  leg afterwards. Whoever is pulled out of the car in that state falls and lies there.
+- *Traffic:* a dazed driver stands with the hazard lights on and drives on later. After waking up from unconsciousness they get out and limp away. A dead driver stays in the seat.
+- *Police:* a car whose driver cannot drive rolls to a stop; the others get out and go on on foot. Before, a patrol car drove on with a dead driver.
+- *The player:* the same table, but one crash never takes more than 85 of 100. From about 60 km/h on they let go of the wheel for 0.8 to 2.2 seconds: the picture darkens
+  at the edges and everything sounds dull. Killed in a crash, they stay in the seat.
+- *The setting:* Settings → Gameplay → "Injuries in crashes": Off, Mild (as above, the default) or Realistic (1.7 times as much; a wall at about 115 km/h kills).
+- *Motorbikes* still throw the player off at any hard touch. That costs less than before in small crashes (nothing below 21 km/h; before, 20 of 100 at 7 km/h) and
+  as much as before at 60.
+- *Missions stay winnable:* the people of a story, and whoever sits in a car of a story, are thrown about but never hurt. The player survives five crashes at 60 km/h in a row.
+- Whoever knocks out or kills somebody by ramming their car has committed a crime, if there are witnesses.
+- *Not done:* people in cars do not bleed or cry out; nobody calls an ambulance (Phase 5).
+- *Cost:* nothing per step; a few microseconds per crash.
+- *To look at:* `tpplayer barrier`, `spawncar <model> enter`, drive into the wall. Without a crash: `spawncar meridian driver`, then `jolt 70 front nearest` (dazed) or
+  `jolt 110 front nearest` (unconscious). `jolt 80` is for the player at the wheel.
 
 **K-12 · Roadblocks** · **done** (own commit)
 - The police cars of a roadblock were set up inside each other and flew 2.5 to 5 m into the air. They now stand side by side across the road. The

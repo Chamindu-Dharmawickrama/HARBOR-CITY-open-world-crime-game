@@ -54,7 +54,7 @@ finding is fixed; its text below still describes the state at the audit.
 | V-06 | Damage is placed with the drawn pose and one arbitrary contact point | Medium | code | P1-08, done |
 | V-07 | Surface and weather do not change grip | High | code | P3-01, done |
 | V-08 | Bodies hardly roll or dive | Medium | test | P3-02, done |
-| V-09 | Crashes never hurt the people inside | Medium | code | P3-05 |
+| V-09 | Crashes never hurt the people inside | Medium | code | P3-05, done |
 | V-10 | No tyre marks, tyre smoke, dust, spray or scrape sparks | Medium | code | P3-06 |
 | V-11 | Recovery repairs wheels; only the player's car can be "stuck" | Low | code | P3-08 |
 | V-12 | Wheels push nothing and do not feel props | Low | code | P3-08 |

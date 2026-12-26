@@ -724,6 +724,7 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
 
       // Under water (the eye, not the player): everything muffled.
       parts.mixer.setUnderwater(environment.underwater);
+      parts.mixer.setDazed((player?.player.dazed ?? 0) > 0);
 
       // Radio: on in a vehicle (or when forced by the console / benchmarks); a flooded car's is dead.
       const inVehicle = driving?.driving === true && driving.vehicle?.sim.water.drowned !== true;

@@ -151,6 +151,15 @@ describe('SettingsStore', () => {
     expect(s.gameplay).toEqual(defaultGameplaySettings());
   });
 
+  it('migrates v5 settings to v6: injuries in crashes start mild, and only known levels are read', () => {
+    const v5 = migrateSettings({ version: 5, gameplay: { manualGearbox: true, hints: false } });
+    expect(v5.gameplay).toEqual({ ...defaultGameplaySettings(), manualGearbox: true, hints: false });
+    expect(v5.gameplay.crashInjuries).toBe('mild');
+    const read = (crashInjuries: unknown): string =>
+      migrateSettings({ version: SETTINGS_VERSION, gameplay: { crashInjuries } }).gameplay.crashInjuries;
+    expect([read('off'), read('real'), read('deadly'), read(true)]).toEqual(['off', 'real', 'mild', 'mild']);
+  });
+
   it('migrates v3 settings to v4: the music channel starts at the old radio level and mute', () => {
     const turnedDown = migrateSettings({
       version: 3,

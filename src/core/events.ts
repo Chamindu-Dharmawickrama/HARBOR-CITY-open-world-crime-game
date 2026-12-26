@@ -122,6 +122,20 @@ export interface GameEvents {
     y: number;
     z: number;
   };
+  /**
+   * Somebody (not the player) is hurt by a crash of the vehicle they sit in: `share` of their full health. Dazed they can
+   * do nothing for a few seconds, out for most of a minute. `cause`: the vehicle that began it.
+   */
+  'occupant:hurt': {
+    person: number;
+    vehicle: number;
+    cause: number;
+    share: number;
+    result: 'hurt' | 'dazed' | 'out' | 'killed';
+    x: number;
+    y: number;
+    z: number;
+  };
   'ped:panicked': { count: number; x: number; z: number };
   /** The player broke the law (`crime` is a crime id from content/crimes.ts), witnessed or not. */
   'crime:committed': { crime: string; x: number; z: number };

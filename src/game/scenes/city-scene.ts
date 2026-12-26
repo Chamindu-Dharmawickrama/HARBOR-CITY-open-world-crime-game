@@ -353,15 +353,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   if (playerHandle && driving) {
     const host = new MenuHost(engine, playerHandle);
     scheduler.addRender(host.createSystem());
-    const combat = setupCombat(
-      engine,
-      vehicleWorld,
-      playerHandle,
-      driving,
-      waterQuery,
-      population.traffic,
-      population.crowd,
-    );
+    const combat = setupCombat(engine, vehicleWorld, playerHandle, driving, waterQuery, population.crowd);
     combatHandle = combat;
     const enemies = setupEnemies(
       engine,

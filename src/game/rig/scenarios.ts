@@ -71,6 +71,8 @@ export interface CrashSpec extends Pick<RigOptions, 'hz' | 'timeScale' | 'seed'>
   offset?: number;
   /** Simulated seconds after the vehicle has reached the obstacle. */
   seconds?: number;
+  /** Somebody sits at the wheel. */
+  driver?: boolean;
 }
 
 /** What happened to the person in the way. */
@@ -96,6 +98,8 @@ export interface CrashReport {
   readonly otherEnd: VehicleState | null;
   /** The person in the way (`into`: person or player). */
   readonly struck: Struck | null;
+  /** Whoever sits at the wheel (`driver`). */
+  readonly driver: NpcCharacter | null;
   /** Step of the first contact, or of reaching the obstacle when nothing was felt. */
   readonly contactStep: number;
   /** The change of speed was a contact, not only the moment of arrival. */
@@ -143,6 +147,7 @@ export function crash(rapier: Rapier, spec: CrashSpec): CrashReport {
 
   const lead = 0.35 * speed + 0.6;
   const vehicle = rig.roll(model, { x, z: FACE - noseOf(model) - lead }, speed);
+  const driver = spec.driver ? rig.driver(vehicle) : null;
   const arrival = rig.step + Math.ceil((lead / speed) * 60) + 2;
   const states: VehicleState[] = [];
   const others: VehicleState[] = [];
@@ -183,6 +188,7 @@ export function crash(rapier: Rapier, spec: CrashSpec): CrashReport {
         fell,
         moved: Math.hypot(place.x - stood.x, place.z - stood.z),
       },
+    driver,
     contactStep: first + 1 + index,
     felt,
     events: rig.events.filter((e) => e.step > first),

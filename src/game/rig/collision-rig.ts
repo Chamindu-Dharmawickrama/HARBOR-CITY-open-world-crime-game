@@ -24,6 +24,7 @@ import { RenderObject } from '../../rendering/render-sync';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { WaterQuery } from '../../vehicles/sim/vehicle-sim';
 import type { VehicleDef } from '../../vehicles/vehicle-def';
+import { seatDriver } from '../../vehicles/seats';
 import type { VehicleInstance } from '../../vehicles/vehicle-manager';
 import {
   GroundSurface,
@@ -289,6 +290,14 @@ export class CollisionRig {
       ped.state = 'dwell';
       ped.timer = Infinity;
     }
+    return npc;
+  }
+
+  /** Somebody at the wheel of `v`, unhurt. */
+  driver(v: VehicleInstance): NpcCharacter {
+    const { x, y, z } = v.sim.body.translation();
+    const npc = this.vehicles.npcs.spawn(randomAppearance(this.rng), x, y + 1, z);
+    seatDriver(v, npc);
     return npc;
   }
 

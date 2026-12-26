@@ -273,6 +273,37 @@ test.describe('M3 — vehicles', () => {
     expect(errors).toEqual([]);
   });
 
+  test('REG-V09: a crash hurts and dazes the driver, unless the menu says otherwise', async ({ page }) => {
+    const errors = await bootGame(page, BOOT);
+    await toPad(page, 'barrier');
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    const health = async (): Promise<number> => (await probe<{ health: number }>(page, 'player')).health;
+    const choose = async (injuries: string): Promise<void> => {
+      await page.keyboard.press('Escape');
+      await page.getByTestId('menu-settings').click();
+      await page.getByTestId('option-crashInjuries').selectOption(injuries);
+      await page.getByTestId('menu-back').click();
+      await page.getByTestId('menu-resume').click();
+      await expect(page.getByTestId('pause-menu')).toBeHidden();
+    };
+    await choose('off');
+    await command(page, 'jolt 100');
+    await waitTicks(page, 5);
+    expect(await health()).toBe(100);
+    await choose('mild');
+    // Into the wall, foot down.
+    await key(page, 'KeyW', true);
+    await waitProbe<{ health: number }>(page, 'player', (p) => p.health < 100, 30);
+    await expect(page.getByTestId('dazed')).toHaveClass(/hc-dazed-on/);
+    await screenshot(page, 'M3', 'dazed');
+    await key(page, 'KeyW', false);
+    expect(await health()).toBeGreaterThan(40);
+    await waitTicks(page, 180);
+    await expect(page.getByTestId('dazed')).not.toHaveClass(/hc-dazed-on/);
+    expect(errors).toEqual([]);
+  });
+
   test('ride a motorbike and pilot a boat', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
     await toPad(page);

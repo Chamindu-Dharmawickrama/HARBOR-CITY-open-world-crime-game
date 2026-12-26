@@ -6,7 +6,8 @@ import type { HitZone } from './weapons/weapon-def';
 /** Sides in a fight. Civilians are everyone's bystanders; gangs and the police fight the player. */
 export type Faction = 'player' | 'civilian' | 'enemy' | 'police';
 
-export type HitKind = 'bullet' | 'melee' | 'blast' | 'fire' | 'vehicle';
+/** `vehicle`: run over by one; `crash`: inside one. */
+export type HitKind = 'bullet' | 'melee' | 'blast' | 'fire' | 'vehicle' | 'crash';
 
 /** One hit on a character, in world space. */
 export interface CombatHit {
