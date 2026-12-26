@@ -204,6 +204,7 @@ removes the mark. When a test starts to pass by accident, Vitest reports that as
 | `vehicle-damage.int.test.ts` | REG-V04, REG-F05 (tyres) |
 | `vehicle-wrecks.int.test.ts` | REG-V05 |
 | `occupants.int.test.ts` | REG-V09 |
+| `traces.int.test.ts` | REG-V10 |
 | `people-and-cars.int.test.ts` | REG-K03, REG-K05 to REG-K07, REG-S02 |
 | `falls.int.test.ts` | REG-K04, REG-C01 |
 | `display-rate.int.test.ts` | REG-R01, REG-R02, PV-7 |
@@ -316,7 +317,7 @@ section 4.
 | **REG-V07** | Braking from 100 km/h on dry and wet asphalt, grass, gravel | Wet + 35 % (± 10), grass + 80 % (± 20) | No difference | Rig | P3-01 |
 | **REG-V08** | Steady bend, braking and a swerve from side to side, per class | Roll 2 to 6° per g by class, sedan 3 to 4°; dive by class; level again within 1.6 s; at most 14° from upright; all other targets unchanged | 0.5 to 1.2° | Rig | P3-02 |
 | **REG-V09** | Driver in a wall crash at 30, 60, 100 and 130 km/h | None at 30, severe above 100, never less with more speed | No injury | Rig, Browser | P3-05 |
-| **REG-V10** | Full braking from 80 km/h; sliding along a wall; driving on grass | A mark of at least 10 m, sparks, dust; one draw for all marks | Nothing | Browser | P3-06 |
+| **REG-V10** | Full braking from 80 km/h; sliding along a wall; driving on grass | A mark of at least 10 m, sparks, dust; one draw for all marks | Nothing | Rig, Browser | P3-06 |
 | **REG-V11** | A damaged car is righted; an AI car is jammed | Damage and missing wheel stay; the AI car is free within 30 s | Repaired; AI cars not covered | Rig | P3-08 |
 | **REG-V12** | A car on top of a car and of a body; a wheel over a bin | The lower one feels the weight, the wheel is lifted; the stack rests after 10 s | No force | Rig | P3-08 |
 | **REG-S09** | The player leaves a car with a running engine, or one on its roof, by 330 m and comes back | It stands where it was, ± 10 cm | Fell out of the world | City | P1-15 |

@@ -37,6 +37,7 @@ import { Onlooker } from '../../world/onlooker';
 import type { Engine } from '../engine';
 import type { PlayerHandle } from './player-setup';
 import { setupStimuli } from './stimuli-setup';
+import { VehicleTraces } from '../../vehicles/effects/vehicle-traces';
 import { createVehicleWaterSystems } from './vehicle-water';
 
 /** The `flip` command: local axis (x, z) and angle that lay a vehicle down. */
@@ -66,6 +67,8 @@ export interface VehicleWorld {
   readonly exits: ExitSpots;
   /** Puts overturned and stranded vehicles back on their wheels. */
   readonly recovery: VehicleRecovery;
+  /** Tyre marks, dust, spray and sparks. */
+  readonly traces: VehicleTraces;
   /** Shared particle pools (normal and additive). */
   readonly smoke: ParticleSystem;
   readonly glow: ParticleSystem;
@@ -75,6 +78,13 @@ export interface VehicleWorld {
 function parkedBudget(quality: QualitySettings): number {
   return quality.name === 'low' ? 14 : quality.name === 'medium' ? 24 : 36;
 }
+
+/** Pieces of tyre marks that are kept (30 to 60 cm each), and the share of puffs and sparks shown, per quality preset. */
+const TRACE_BUDGET = {
+  low: { pieces: 1500, amount: 0.5 },
+  medium: { pieces: 4000, amount: 0.8 },
+  high: { pieces: 8000, amount: 1 },
+} as const;
 
 /** Vehicles, NPC drivers, damage/effects and parked cars (shared by the player and the bench). */
 export function setupVehicles(
@@ -99,6 +109,20 @@ export function setupVehicles(
   engine.gfx.addWarmUp(() => warmUpShaders(engine, materials, smoke, glow));
   const damage = new VehicleDamage(physics, manager, gfx.scene, smoke, glow, bus, rngs.get('vehicleFx'));
   gfx.addWarmUp(() => damage.warmUp(gfx.camera.position));
+  const { pieces, amount } = TRACE_BUDGET[gfx.settings.name];
+  const traces = new VehicleTraces(
+    physics,
+    manager,
+    road,
+    gfx.camera,
+    smoke,
+    glow,
+    rngs.get('vehicleTraces'),
+    pieces,
+    amount,
+  );
+  gfx.scene.add(traces.marks.mesh);
+  gfx.addWarmUp(() => traces.warmUp());
   gfx.addWarmUp(() => npcs.warmUp(randomAppearance(new Rng('warmUp')), gfx.camera.position));
   const parked = new ParkedVehicles(
     spots,
@@ -125,12 +149,14 @@ export function setupVehicles(
   scheduler.addFixed(recovery.createFixedSystem());
   scheduler.addFixed(manager.createFixedSystem());
   scheduler.addFixed(damage.createFixedSystem());
+  scheduler.addFixed(traces.createFixedSystem());
   const waterFx = createVehicleWaterSystems(manager, npcs, smoke, bus, rngs.get('vehicleWater'));
   scheduler.addFixed(waterFx.fixed);
   scheduler.addRender(waterFx.render);
   scheduler.addRender(manager.createRenderSystem());
   scheduler.addRender(npcs.createRenderSystem());
   scheduler.addRender(damage.createRenderSystem(gfx.camera, () => gfx.drawingBufferSize.height));
+  scheduler.addRender(traces.createRenderSystem());
   let cullTimer = 0;
   const parkedSystem: RenderSystem = {
     name: 'parkedVehicles',
@@ -152,7 +178,7 @@ export function setupVehicles(
   );
   const stimuli = setupStimuli(engine, npcs, manager);
   const nearby = new Nearby(npcs, manager);
-  return { manager, materials, npcs, stimuli, nearby, damage, parked, exits, recovery, smoke, glow };
+  return { manager, materials, npcs, stimuli, nearby, damage, traces, parked, exits, recovery, smoke, glow };
 }
 
 /**
@@ -504,6 +530,17 @@ export function setupDriving(
     },
   });
   commands.register({
+    name: 'traces',
+    usage: 'traces [on|off|clear]',
+    help: 'Tyre marks, smoke, dust, spray and sparks: how many there are; stop them; wipe the marks away',
+    run: ([word]) => {
+      const { traces } = vw;
+      if (word === 'on' || word === 'off') traces.enabled = traces.marks.mesh.visible = word === 'on';
+      else if (word === 'clear') traces.clear();
+      return JSON.stringify(traces.probe());
+    },
+  });
+  commands.register({
     name: 'jolt',
     usage: `jolt <km/h> [${PARTS.join('|')}] [nearest|#id]`,
     help: 'The people in a vehicle feel a crash of this many km/h (the vehicle itself takes no harm)',
@@ -677,6 +714,7 @@ export function setupDriving(
       return `${v.def.name} into the water at ${at.x.toFixed(0)} ${at.z.toFixed(0)} (${speed} m/s).`;
     },
   });
+  probes.register('traces', () => vw.traces.probe());
   probes.register('water', () => {
     const v = controller.vehicle;
     const w = v?.sim.water;

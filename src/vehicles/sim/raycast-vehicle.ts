@@ -127,9 +127,12 @@ export interface WheelState {
   slipRatio: number;
   slipAngle: number;
   slip: number;
+  /** Speed at which the tyre slides over the ground (m/s). */
+  slide: number;
   fx: number;
   fy: number;
-  /** Ground normal at the contact (world). */
+  /** Where it touches the ground (in the air: last touched it), and the normal there (world). */
+  readonly at: Vector;
   nx: number;
   ny: number;
   nz: number;
@@ -325,6 +328,8 @@ export class RaycastVehicle implements VehicleSim {
         slipRatio: 0,
         slipAngle: 0,
         slip: 0,
+        slide: 0,
+        at: vec(),
         fx: 0,
         fy: 0,
         nx: 0,
@@ -697,7 +702,7 @@ export class RaycastVehicle implements VehicleSim {
         w.load = 0;
         w.fx = 0;
         w.fy = 0;
-        w.slip = 0;
+        w.slip = w.slide = 0;
         // Free wheel: brakes and drive still act on the spin.
         const freeTorque = this.wheelDriveTorque(w, frontAxleTorque, rearAxleTorque, i);
         w.omega += (freeTorque / this.wheelInertia) * dt;
@@ -828,6 +833,7 @@ export class RaycastVehicle implements VehicleSim {
       w.omega = omega;
       w.rotation += omega * dt;
       w.slipRatio = (omega * radius - vLong) / denom;
+      w.slide = Math.hypot(omega * radius - vLong, vLat);
       // (Nothing that could squeal is left without a tyre.)
       w.slip = w.detached ? 0 : tmpTire.slip;
       let tireFx = accFx / SUBSTEPS;
@@ -916,6 +922,9 @@ export class RaycastVehicle implements VehicleSim {
   /** What the wheel stands on (the ray just hit it), and how much grip that has in this weather. */
   private look(w: WheelState): void {
     const { x, y, z, collider } = this.hit;
+    w.at.x = x;
+    w.at.y = y;
+    w.at.z = z;
     if ((x - w.lookedX) ** 2 + (z - w.lookedZ) ** 2 > LOOK_AGAIN * LOOK_AGAIN) {
       w.lookedX = x;
       w.lookedZ = z;
@@ -1055,6 +1064,8 @@ export class RaycastVehicle implements VehicleSim {
     this.body.setNextKinematicRotation(q);
     this.steerAngle = steer;
     const d = this.def;
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i];
       if (w.detached) continue;
@@ -1064,7 +1075,10 @@ export class RaycastVehicle implements VehicleSim {
       w.steer = (w.front ? steer : 0) + this.bentBy(w);
       w.omega = speed / d.wheelRadius;
       w.rotation += w.omega * dt;
-      w.slip = 0;
+      w.slip = w.slide = 0;
+      w.at.x = x + w.hx * cos + w.hz * sin;
+      w.at.y = y + w.hz * pitch;
+      w.at.z = z - w.hx * sin + w.hz * cos;
     }
     const tel = this.telemetry;
     tel.longitudinalG = (speed - this.prevForward) / Math.max(dt, 1e-3) / GRAVITY;

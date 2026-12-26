@@ -831,6 +831,33 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
 - *To look at:* `tpplayer barrier`, `spawncar <model> enter`, drive into the wall. Without a crash: `spawncar meridian driver`, then `jolt 70 front nearest` (dazed) or
   `jolt 110 front nearest` (unconscious). `jolt 80` is for the player at the wheel.
 
+**P3-06 · Traces and particles** · **done**
+- What a wheel leaves behind follows from its slip, its speed, the kind of ground and how wet it is (`src/vehicles/effects/wheel-traces.ts`). Ordinary
+  driving leaves nothing on asphalt.
+
+  | What | When |
+  |---|---|
+  | Tyre marks | The tyre slides beyond its best grip: full braking (mainly the rear tyres, because the ABS holds back the front), handbrake turns, hard cornering, hard starts |
+  | Tyre smoke | The tyre slides faster than 5 m/s: locked or spinning wheels. With the ABS working only a few puffs, at high speed |
+  | Furrows | Any wheel on grass or gravel, deeper when it slides; then bits of soil fly too |
+  | Dust | Grass (little) and gravel (much) while they are dry |
+  | Spray | Wet roads from about 20 km/h on, more with speed, mainly behind the rear wheels |
+  | Sparks | Metal that slides along something hard faster than 11 km/h: a wall, another car, the road under the roof; also the rim of a burst tyre and a hub without a wheel |
+
+- Traffic and police leave the same traces as the player.
+- On a wet road marks are faint and smoke is gone. In dense traffic the vehicles nearest to the camera come first.
+- *Marks* are one mesh and one draw, however many there are (`src/rendering/effects/ground-marks.ts`). About 550 m (Low), 1,500 m (Medium) or 3,000 m (High)
+  are kept, counted per tyre; then the oldest fade. They can be seen up to about 100 m away.
+- *Sparks are short lines now* instead of dots, also those of bullets and explosions.
+- *Result (REG-V10).* A sedan that brakes fully from 80 km/h stops after 25 m and leaves about 20 m per tyre, dark at the rear and pale in front; the test asks for at least 10 m
+  from each rear tyre, within 2 cm of the road. No shader is compiled while driving.
+- *Cost:* 0.02 ms per step for 40 vehicles together. With 330 m of marks in view the graphics card (Medium, 1920 × 1080) needs as long as without them: 6.5 ms,
+  the difference is smaller than what can be measured. Smoke and spray share the particles that were there before, and leave a third of them to
+  fires and explosions. The whole phase is measured at its end.
+- *Not done:* marks are not saved, and rain does not wash away old ones. There is no sound for scraping (Phase 6).
+- *To look at:* `tpplayer pad`, `spawncar brakker enter`, then brake hard or turn with the handbrake; `viewcar rear 14 11` shows it from above. `weather rain 0` for the
+  spray, `harm flat 0` for a rim on the road. `traces off` and `traces on` compare, `traces clear` wipes the marks away.
+
 **K-12 · Roadblocks** · **done** (own commit)
 - The police cars of a roadblock were set up inside each other and flew 2.5 to 5 m into the air. They now stand side by side across the road. The
   fault is older than this phase; a browser test that failed now and then led to it.

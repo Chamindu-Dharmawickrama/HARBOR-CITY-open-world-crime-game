@@ -9,7 +9,14 @@ export const SIMULATION_ORDER = {
   gameplay: [],
   prePhysics: ['npcs', 'vehicleRecovery', 'vehicles', 'breakaway', 'player', 'peopleAndVehicles'],
   physics: ['physicsStep'],
-  postPhysics: ['rigidBodySync', 'propKnock', 'vehicleDamage', 'vehicleWater', 'combatWorld'],
+  postPhysics: [
+    'rigidBodySync',
+    'propKnock',
+    'vehicleDamage',
+    'vehicleTraces',
+    'vehicleWater',
+    'combatWorld',
+  ],
   late: [],
 } as const;
 

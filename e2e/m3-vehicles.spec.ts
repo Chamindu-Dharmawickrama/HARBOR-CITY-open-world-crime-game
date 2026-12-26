@@ -304,6 +304,79 @@ test.describe('M3 — vehicles', () => {
     expect(errors).toEqual([]);
   });
 
+  test('REG-V10: marks on the road, sparks along a wall, dust and furrows on grass', async ({ page }) => {
+    interface Traces {
+      pieces: number;
+      metres: number;
+      dust: number;
+      soil: number;
+      sparks: number;
+    }
+    const errors = await bootGame(page, BOOT);
+    const traces = (): Promise<Traces> => probe<Traces>(page, 'traces');
+    const programs = async (): Promise<string[]> =>
+      (await probe<{ name: string }[]>(page, 'programs')).map(({ name }) => name).sort();
+    const before = await programs();
+
+    // Full braking from 80 km/h: both rear tyres leave their mark.
+    await toPad(page);
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    await waitTicks(page, 30);
+    await key(page, 'KeyW', true);
+    await vehicleOver(page, 'speedKmh', 80);
+    await key(page, 'KeyW', false);
+    const { metres } = await traces();
+    await key(page, 'KeyS', true);
+    await waitProbe<VehicleProbe>(page, 'vehicle', (v) => (v.speedKmh ?? 99) < 15, 10);
+    await key(page, 'KeyS', false);
+    expect((await traces()).metres - metres).toBeGreaterThan(20);
+    await command(page, 'viewcar rear 9 4');
+    await waitTicks(page, 10);
+    await screenshot(page, 'M3', 'tyre-marks');
+    await command(page, 'fly off');
+
+    // Beside the crash barrier, facing along it, then steered against it.
+    await toPad(page, 'barrier');
+    const { x, z } = await probe<{ x: number; z: number }>(page, 'player');
+    await command(page, 'camlook 180');
+    await key(page, 'KeyW', true);
+    await waitTicks(page, 30);
+    await key(page, 'KeyW', false);
+    await command(page, `tpplayer ${x + 58.2} ${z - 42}`);
+    await settle(page);
+    expect((await traces()).sparks).toBe(0);
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    await waitTicks(page, 30);
+    await key(page, 'KeyW', true);
+    await vehicleOver(page, 'speedKmh', 40);
+    await key(page, 'KeyA', true);
+    await waitProbe<Traces>(page, 'traces', (t) => t.sparks > 30, 10);
+    await screenshot(page, 'M3', 'sparks');
+    await key(page, 'KeyA', false);
+    await key(page, 'KeyW', false);
+
+    // A lawn in Linden.
+    await command(page, 'tpplayer 120 -596');
+    await settle(page);
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    await waitTicks(page, 30);
+    const road = await traces();
+    await key(page, 'KeyW', true);
+    await vehicleOver(page, 'speedKmh', 40);
+    await waitTicks(page, 60);
+    const lawn = await traces();
+    await screenshot(page, 'M3', 'furrows');
+    await key(page, 'KeyW', false);
+    expect(lawn.dust).toBeGreaterThan(road.dust);
+    expect(lawn.soil).toBeGreaterThan(road.soil);
+    expect(lawn.pieces).toBeGreaterThan(road.pieces);
+    expect(await programs()).toEqual(before);
+    expect(errors).toEqual([]);
+  });
+
   test('ride a motorbike and pilot a boat', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
     await toPad(page);
