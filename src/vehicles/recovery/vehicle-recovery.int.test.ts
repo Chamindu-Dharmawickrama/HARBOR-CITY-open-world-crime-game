@@ -282,7 +282,7 @@ describe('overturned vehicles', () => {
     expect(troubleOf(v)).toBeNull();
   });
 
-  it('a wheel that came off is back on; a thrown rider can hold the bike up again', () => {
+  it('a wheel that came off stays off, and it drives away on three; a thrown rider can hold the bike up again', () => {
     const yard = recoveryYard(rapier);
     const car = yard.lay(def('meridian'), 'roof');
     const bike = yard.lay(
@@ -299,7 +299,7 @@ describe('overturned vehicles', () => {
     yard.recovery.right(car);
     yard.recovery.right(bike);
     yard.step(2);
-    expect(car.sim.wheels.some((w) => w.detached)).toBe(false);
+    expect(car.sim.wheels.map((w) => w.detached)).toEqual([false, true, false, false]);
     expect(bike.sim.balanced).toBe(true);
     expect(drivesOff(yard, car)).toBeGreaterThan(5);
   });
