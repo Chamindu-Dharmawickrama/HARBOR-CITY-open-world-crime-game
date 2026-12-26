@@ -45,6 +45,7 @@ finding is fixed; its text below still describes the state at the audit.
 | K-09 | Pitched and sawtooth roofs have no collider | Low | test | P4-07 |
 | K-10 | One walks and drives through dock cranes and roof equipment | Medium | play | P1-11, done |
 | K-11 | A flat wall stops a car that slides along it | High | test | P3-02, done |
+| K-12 | The police cars of a roadblock fly into the air | High | test, play | P3-03, done |
 | V-01 | Wheels never come off | Medium | test | P1-08, done |
 | V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08, done |
 | V-03 | Landing on the roof does no damage | High | test | P1-08, done |
@@ -784,6 +785,18 @@ the push goes against the car's way. It happens with the convex hull only, not w
 `RaycastVehicle.createColliders()`. **Also affected.** Any car that slides along walls, barriers or other cars, also the
 AI's. **Fix.** The hull keeps 5 mm away from what it touches (contact skin): no such blow in 28 different slides. **Risk.** Low:
 the hull is 5 mm larger all round.
+
+### K-12 · The police cars of a roadblock fly into the air
+
+Confirmed (test, play) · Found and fixed in P3-03 · Test: REG-K12
+
+**What happens.** The cars of a roadblock jumped 2.5 to 5 m into the air as soon as they were set up and landed anywhere, so
+the road was often open. **Why.** One car was set up per 4.4 m of road at most, nose to tail, and a police car is 5 m
+long: they stood inside each other and the solver pushed them apart. Also only the middle of the road was checked for
+room, not the places of the outer cars. **Responsible.** `PoliceManager.roadblockAhead()`. **Also affected.** Spike
+strips (cars drove round them), the browser test of the spike strip, which failed now and then. **Fix.** `carsAcross()`:
+the same number of cars, side by side at an angle that fits the road. Only one-way lanes of up to 5.5 m get one car
+instead of two: it fills them. Every place is checked for room. **Risk.** Low.
 
 ### V-01 · Wheels never come off
 

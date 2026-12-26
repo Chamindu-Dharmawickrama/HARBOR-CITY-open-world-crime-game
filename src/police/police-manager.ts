@@ -27,7 +27,7 @@ import { NO_RESPONSE, officersShoot, responseFor, type PoliceResponse } from './
 import { HELI, HeliFlight, HeliView, type HeliMaterials, type Skyline } from './helicopter';
 import { emptyLocation, type LaneRouter } from './lane-router';
 import { emptyOrders, PursuitDriver, type PursuitOrders } from './pursuit-driver';
-import { emptyPlan, planRoadblock, type RoadblockPlan } from './roadblocks';
+import { carsAcross, emptyPlan, planRoadblock, type BlockPlace, type RoadblockPlan } from './roadblocks';
 import type { SpikeStrip, SpikeStrips } from './spike-strips';
 import type { WantedState } from './wanted';
 
@@ -1069,11 +1069,13 @@ export class PoliceManager {
     if (!def) return false;
     // The first usable site at about that distance (not in a junction, on streamed ground, clear).
     let groundY: number | null = null;
+    let places: BlockPlace[] = [];
     for (const extra of ROADBLOCK_TRIES) {
       if (!planRoadblock(deps.net, this.loc.lane, this.loc.s, distance + extra, this.plan)) continue;
       const y = this.groundY(this.plan.x, this.plan.y + 3, this.plan.z);
       if (y === null) continue;
-      if (deps.physics.overlapsSphere(this.plan.x, y + 1.2, this.plan.z, 2.2, ROADBLOCK_CLEAR)) continue;
+      places = carsAcross(this.plan.left + this.plan.right, def.length, def.width);
+      if (!places.every((place) => this.roomFor(place, y, def))) continue;
       groundY = y;
       break;
     }
@@ -1082,8 +1084,6 @@ export class PoliceManager {
     const rx = -plan.dz;
     const rz = plan.dx;
     const width = plan.left + plan.right;
-    const n = Math.max(1, Math.min(4, Math.ceil(width / 4.4)));
-    const step = width / n;
     const block: Roadblock = {
       plan: { ...plan },
       cars: [],
@@ -1091,13 +1091,9 @@ export class PoliceManager {
       officers: [],
       age: 0,
     };
-    for (let i = 0; i < n; i++) {
-      const lat = -plan.left + step * (i + 0.5);
-      const x = plan.x + rx * lat;
-      const z = plan.z + rz * lat;
+    for (const place of places) {
+      const { x, z, yaw } = this.onBlock(place);
       const y = this.groundY(x, groundY + 3, z) ?? groundY;
-      // Across the road, alternating angles (a chevron of cars).
-      const yaw = Math.atan2(rx, rz) + (i % 2 === 0 ? 0.3 : -0.3);
       const v = deps.vehicles.spawn(def, x, y + 0.05, z, yaw, { engineOn: false, owner: 'free' });
       v.siren = true;
       v.spawnGrace = 3;
@@ -1131,6 +1127,30 @@ export class PoliceManager {
     this.roadblocks.push(block);
     this.totals.roadblocks++;
     return true;
+  }
+
+  /** A place of the planned roadblock in the world. */
+  private onBlock({ lat, yaw }: BlockPlace): { x: number; z: number; yaw: number } {
+    const { x, z, dx, dz, left, right } = this.plan;
+    const across = (right - left) / 2 + lat;
+    return { x: x - dz * across, z: z + dx * across, yaw: Math.atan2(-dz, dx) + yaw };
+  }
+
+  /** Nobody and no vehicle stands where this car of the block would go. */
+  private roomFor(place: BlockPlace, y: number, def: VehicleDef): boolean {
+    const { x, z, yaw } = this.onBlock(place);
+    const turned = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+    const half = def.height / 2;
+    return !this.deps.physics.overlapsBox(
+      x,
+      y + 0.2 + half,
+      z,
+      turned,
+      def.width / 2,
+      half,
+      def.length / 2,
+      ROADBLOCK_CLEAR,
+    );
   }
 
   private stepRoadblocks(dt: number, p: PolicePlayer, view: TrafficView): void {
