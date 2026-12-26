@@ -14,6 +14,7 @@ import { RigidBodyRef } from '../physics/rigid-body-sync';
 import { buildVehicleModel } from './body/vehicle-mesh';
 import type { Righting } from './recovery/righting';
 import { VehicleView, type VehicleMaterials } from './body/vehicle-view';
+import { createHarm, type Harm } from './damage/harm';
 import { BoatSim } from './sim/boat-sim';
 import { RaycastVehicle } from './sim/raycast-vehicle';
 import { PLAIN_ROAD, type Road } from './sim/road';
@@ -40,8 +41,10 @@ export interface VehicleInstance {
   /** Locked parked cars need a window smash and a hotwire. */
   locked: boolean;
   driver: DriverKind;
-  /** Engine damage (0 = destroyed) out of def.durability; body damage counts dents. */
+  /** What is left of the engine (0 = destroyed) out of def.durability. */
   engineHealth: number;
+  /** Damage to its parts, and what follows from it (cooling, fuel, lamps). */
+  readonly harm: Harm;
   /** Share of every knock the engine feels (1: all of it; story cars take less). */
   frailty: number;
   onFire: boolean;
@@ -169,6 +172,7 @@ export class VehicleManager {
       locked: options.locked ?? false,
       driver: 'none',
       engineHealth: def.durability,
+      harm: createHarm(),
       frailty: 1,
       onFire: false,
       fireTime: 0,
@@ -409,7 +413,16 @@ export class VehicleManager {
     lampRot.set(pose.qx, pose.qy, pose.qz, pose.qw);
     lampPose.compose(lampPos, lampRot, lampScale);
     const d = v.def;
-    this.headlights!.add(lampPose, d.length, d.width, d.clearance + 0.42, d.kind === 'bike');
+    const [left, right] = v.harm.lamps;
+    this.headlights!.add(
+      lampPose,
+      d.length,
+      d.width,
+      d.clearance + 0.42,
+      d.kind === 'bike',
+      left === 0,
+      right === 0,
+    );
   }
 
   dispose(): void {

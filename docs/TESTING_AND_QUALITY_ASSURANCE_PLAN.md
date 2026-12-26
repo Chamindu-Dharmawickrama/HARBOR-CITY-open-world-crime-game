@@ -201,6 +201,7 @@ removes the mark. When a test starts to pass by accident, Vitest reports that as
 | File in `src/game/rig` | Covers |
 |---|---|
 | `vehicle-crash.int.test.ts` | REG-K01, REG-K02, REG-K11, REG-V01 to REG-V03, REG-V06, REG-A04 (glass) |
+| `vehicle-damage.int.test.ts` | REG-V04, REG-F05 (tyres) |
 | `people-and-cars.int.test.ts` | REG-K03, REG-K05 to REG-K07, REG-S02 |
 | `falls.int.test.ts` | REG-K04, REG-C01 |
 | `display-rate.int.test.ts` | REG-R01, REG-R02, PV-7 |
@@ -633,7 +634,7 @@ what you see, then compare it with the last phase.
 |---|---|---|---|
 | HT-1 | Walk through two districts, up a hill, along a wall; aim and move sideways | `tpplayer spawn`, `viewplayer 90 4` | Do feet slide? Does anything shake? Do people walk through things? |
 | HT-2 | Drive five classes on the driving pad, dry and wet | `course`, `tpplayer pad`, `spawncar <model> enter`, `weather rain 0`, `bodymotion old` and `new` | Does each one feel different? Can you catch a slide? |
-| HT-3 | Crash into wall, bin, lamp, car, each at three speeds | `course`, `tpplayer barrier`, `viewcar front` | Does the damage match the speed? Is anything too fragile? |
+| HT-3 | Crash into wall, bin, lamp, car, each at three speeds; drive on with the damaged car | `course`, `tpplayer barrier`, `viewcar front`, `harm` | Does the damage match the speed? Is anything too fragile? Is it still fun to drive on? |
 | HT-4 | Stand in a busy street for three minutes, then cause a bump, a crash, a shot | `time 12:00`, `gunshot` | How many different reactions? Too much, too little? |
 | HT-5 | Escape from heat 2, 3 and 4; get arrested once | `heat 3`, `roadblock` | Fair? Do officers do silly things? |
 | HT-6 | Drive into the harbour, swim, take a boat | `dunk`, `course`, `tpplayer mooring` | Is it clear what happens? |
@@ -642,7 +643,7 @@ what you see, then compare it with the last phase.
 | HT-9 | Missions 1, 3 and 5, one race, one taxi fare | `mission start <n>`, `job taxi` | Harder or easier than before? Any dead end? |
 | HT-10 | The start and ten minutes of play on another machine and in another browser | – | Does it start, look and sound the same? |
 
-Two of them are **gates**: HT-2 for Phase 3, and HT-4 for Phases 2 and 5. Without the owner's approval the phase is not
+Two of them are **gates**: HT-2 for Phase 3 (passed on 2026-12-26), and HT-4 for Phases 2 and 5. Without the owner's approval the phase is not
 merged.
 
 ## 13 When what runs

@@ -93,6 +93,8 @@ interface Headline {
   doors: 0 | 2 | 4;
   seats: number;
   durability: number;
+  /** Bullet damage that a tyre takes before it bursts (any one bullet is enough for an ordinary one). */
+  tyreToughness?: number;
   lightBar?: boolean;
   targets: HandlingTargets;
 }
@@ -282,6 +284,7 @@ function build(h: Headline): VehicleDef {
     doors: h.doors,
     seats: h.seats,
     durability: h.durability,
+    tyreToughness: h.tyreToughness ?? 10,
     lightBar: h.lightBar ?? false,
     targets: h.targets,
   };
@@ -768,6 +771,7 @@ export const VEHICLES: readonly VehicleDef[] = [
     doors: 4,
     seats: 4,
     durability: 3200,
+    tyreToughness: 180,
     lightBar: true,
     targets: {
       zeroTo100: [12, 17],
@@ -811,6 +815,7 @@ export const VEHICLES: readonly VehicleDef[] = [
     doors: 2,
     seats: 2,
     durability: 6000,
+    tyreToughness: 180,
     targets: {
       zeroTo100: [15, 22],
       topSpeedKmh: [120, 140],

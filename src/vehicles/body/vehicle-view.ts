@@ -267,6 +267,11 @@ export class VehicleView {
     l.uBar.value = barPhase;
   }
 
+  /** Which corners have lost their lamps (1: broken; front left, front right, rear left, rear right). */
+  setLamps(broken: readonly [number, number, number, number]): void {
+    this.lights.uBroken.value.set(...broken);
+  }
+
   setGlass(state: GlassState): void {
     if (this.burnt) return;
     this.endFade();

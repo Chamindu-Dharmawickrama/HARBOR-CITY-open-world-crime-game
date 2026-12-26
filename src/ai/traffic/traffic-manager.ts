@@ -207,9 +207,9 @@ export class TrafficManager {
       if (e.mode === 'physics') {
         const t = e.sim.body.translation();
         e.deviation = this.sim.track(e.car, t.x, t.z, e.sim.telemetry.forwardSpeed, dt);
-        // Knocked far off its lane, or (once it stands or lies still) short of a wheel or on its side or roof:
+        // Knocked far off its lane, or (once it stands or lies still) out of order or on its side or roof:
         // the driver gives up.
-        const lame = !e.sim.complete && e.sim.speed < 1;
+        const lame = this.outOfOrder(e) && e.sim.speed < 1;
         if (v.attitude === 'wheels' ? e.deviation > 7 || lame : v.overturned > RECOVERY.climbOutAfter) {
           this.release(e, true);
           continue;
@@ -220,8 +220,8 @@ export class TrafficManager {
         e.fleeing -= dt;
         if (e.fleeing <= 0) e.car.urgency = 1;
       }
-      e.car.hold = v.held || e.shaken > 0 || v.attitude !== 'wheels' || !e.sim.complete;
-      v.hazard = e.shaken > 0;
+      e.car.hold = v.held || e.shaken > 0 || v.attitude !== 'wheels' || this.outOfOrder(e);
+      v.hazard = e.shaken > 0 || (e.sim.flats > 0 && e.fleeing <= 0);
     }
     this.sirens();
     // 2) Plan.
@@ -601,6 +601,11 @@ export class TrafficManager {
   }
 
   // ---- reactions ------------------------------------------------------------------------------
+
+  /** Nobody drives on without a wheel or fuel, and with a flat tyre only as long as they run from something. */
+  private outOfOrder({ sim, vehicle, fleeing }: Entry): boolean {
+    return !sim.complete || vehicle.harm.fuel <= 0 || (sim.flats > 0 && fleeing <= 0);
+  }
 
   private onImpact(vehicleId: number, dv: number): void {
     for (const e of this.entries) {

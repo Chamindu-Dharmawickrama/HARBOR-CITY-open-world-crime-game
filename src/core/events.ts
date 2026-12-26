@@ -138,6 +138,7 @@ export interface GameEvents {
   /** Money taken from (negative) or given to the player. */
   'player:money': { amount: number; balance: number; reason: string };
   'vehicle:resprayed': { vehicle: number; colour: number; heatCleared: boolean };
+  /** A tyre goes flat: a bullet, a crash, spikes (`byPlayer`: shot by the player, or on the car they drive). */
   'vehicle:tyreBurst': { vehicle: number; wheel: number; byPlayer: boolean };
   /**
    * A story mission started (or restarted from its first step). `job`: a side-activity job run by

@@ -102,6 +102,8 @@ export interface VehicleDef {
   seats: number;
   /** Engine health (hit points before it catches fire and then explodes). */
   durability: number;
+  /** Bullet damage that a tyre takes before it bursts. */
+  tyreToughness: number;
   /** Police / emergency light bar on the roof. */
   lightBar: boolean;
   boat?: BoatSpec;

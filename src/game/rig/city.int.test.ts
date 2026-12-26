@@ -273,6 +273,22 @@ describe('REG-V01: a car of the traffic loses a wheel', () => {
   });
 });
 
+describe('REG-V04: a car of the traffic gets a flat tyre', () => {
+  it('while somebody shoots, the driver drives on; then they stop, and leave the car', () => {
+    const { rig, traffic, entry } = carOnFreeRoad();
+    entry.sim.wheels[1].flat = true;
+    entry.fleeing = 4;
+    const from = { ...entry.sim.body.translation() };
+    rig.run(3);
+    const t = entry.sim.body.translation();
+    expect(Math.hypot(t.x - from.x, t.z - from.z), 'gets away').toBeGreaterThan(8);
+    rig.run(9);
+    expect(entry.sim.speed).toBeLessThan(0.5);
+    expect(traffic.entries).not.toContain(entry);
+    expect(entry.vehicle.occupant).toBeNull();
+  });
+});
+
 describe('REG-N06: traffic stops for everybody on foot', () => {
   /** Someone stands in the lane 32 m ahead of a car. Returns the smallest distance the car keeps. */
   const gapInFrontOf = (

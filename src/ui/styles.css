@@ -726,11 +726,14 @@ body {
 }
 
 .hc-lamp-esc.hc-lamp-on,
+.hc-lamp-tyre.hc-lamp-on,
+.hc-lamp-fuel.hc-lamp-on,
 .hc-lamp-engine.hc-lamp-on {
   color: #ffae2b;
 }
 
 .hc-lamp-brake.hc-lamp-on,
+.hc-lamp-hot.hc-lamp-on,
 .hc-lamp-engine.hc-lamp-critical {
   color: #ff4a3d;
 }

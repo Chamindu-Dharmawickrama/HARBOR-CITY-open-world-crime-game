@@ -30,7 +30,6 @@ import { Witnesses, type CrimeEvent, type Observer, type WitnessWorld } from '..
 import { HeatHud, type HeatHudState } from '../../ui/hud/heat-hud';
 import { createRayHit } from '../../physics/physics-world';
 import { Group, interactionGroups } from '../../physics/collision-groups';
-import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { VehicleInstance } from '../../vehicles/vehicle-manager';
 import type { CityModel } from '../../world/gen/city-layout';
 import type { TrafficView } from '../../ai/traffic/traffic-manager';
@@ -624,7 +623,7 @@ export function setupPolice(
       const options = palette.filter((c) => c !== v.colour);
       const colour = options[rng.int(0, options.length)] ?? palette[0];
       vw.manager.repaint(v, colour);
-      if (v.sim instanceof RaycastVehicle) for (const w of v.sim.wheels) w.flat = w.detached = false;
+      vw.damage.mend(v);
       resprays++;
       if (outcome === 'cleared') {
         wanted.clear('freshCoat');

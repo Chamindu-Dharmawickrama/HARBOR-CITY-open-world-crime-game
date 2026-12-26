@@ -82,6 +82,47 @@ export function rayCapsule(
   return best;
 }
 
+/**
+ * Distance along a ray to a wheel: a cylinder about the x axis at the origin, with radius `r` and half its width `w`;
+ * −1 if it misses. A ray that starts inside meets it at once.
+ */
+export function rayWheel(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  r: number,
+  w: number,
+): number {
+  // Between the two sides of the wheel …
+  let enter = 0;
+  let leave = Infinity;
+  if (Math.abs(dx) < 1e-9) {
+    if (Math.abs(ox) > w) return -1;
+  } else {
+    const a = (-w - ox) / dx;
+    const b = (w - ox) / dx;
+    enter = Math.max(0, Math.min(a, b));
+    leave = Math.max(a, b);
+  }
+  // … and inside its rim.
+  const a = dy * dy + dz * dz;
+  const b = oy * dy + oz * dz;
+  const c = oy * oy + oz * oz - r * r;
+  if (a < 1e-12) {
+    if (c > 0) return -1;
+  } else {
+    const h = b * b - a * c;
+    if (h < 0) return -1;
+    const root = Math.sqrt(h);
+    enter = Math.max(enter, (-b - root) / a);
+    leave = Math.min(leave, (-b + root) / a);
+  }
+  return leave >= enter ? enter : -1;
+}
+
 /** Squared distance from point p to segment a–b. */
 export function pointSegmentDistanceSq(
   px: number,

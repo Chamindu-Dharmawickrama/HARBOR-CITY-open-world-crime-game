@@ -32,6 +32,8 @@ export interface LightUniforms {
   /** Light bar phase 0..1 (0 = off); red and blue alternate. */
   uBar: { value: number };
   uBarOn: { value: number };
+  /** 1 where the lamps of a corner are broken: front left, front right, rear left, rear right. */
+  uBroken: { value: THREE.Vector4 };
 }
 
 /** Per-vehicle paint: colour, how metallic it is, and how dirty the vehicle is. */
@@ -297,6 +299,8 @@ export function createLightMaterial(like?: LightUniforms): {
     uIndicatorRight: { value: 0 },
     uBar: { value: 0 },
     uBarOn: { value: 0 },
+    // (Without numbers its fourth one is 1.)
+    uBroken: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
   const material = new THREE.MeshStandardMaterial({
     name: 'vehicleLights',
@@ -315,6 +319,8 @@ export function createLightMaterial(like?: LightUniforms): {
         '#include <common>',
         `#include <common>
 varying float vLight;
+varying vec3 vVehLocal;
+uniform vec4 uBroken;
 uniform float uHead; uniform float uBrake; uniform float uReverse;
 uniform float uIndicatorLeft; uniform float uIndicatorRight; uniform float uBar; uniform float uBarOn;
 float lightLevel(float code) {
@@ -326,14 +332,28 @@ float lightLevel(float code) {
   if (code < 5.5) return 0.08 + 5.0 * uBarOn * step(0.5, fract(uBar));
   if (code < 6.5) return 0.08 + 5.0 * uBarOn * (1.0 - step(0.5, fract(uBar)));
   return 1.2;
+}
+/** 1 in a broken lamp: dark, dull remains. The light bar and the markers are not at the corners. */
+float brokenLamp() {
+  if (vLight > 4.5) return 0.0;
+  vec2 side = vVehLocal.z > 0.0 ? uBroken.xy : uBroken.zw;
+  return vVehLocal.x > 0.0 ? side.x : side.y;
 }`,
       )
       .replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\nfloat hcBroken = brokenLamp();\ndiffuseColor.rgb *= 1.0 - 0.88 * hcBroken;',
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.9, hcBroken );',
+      )
+      .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * lightLevel(vLight);',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * lightLevel(vLight) * (1.0 - hcBroken);',
       );
   };
-  material.customProgramCacheKey = () => 'vehicle-lights-v2';
+  material.customProgramCacheKey = () => 'vehicle-lights-v3';
   return { material, uniforms };
 }
 

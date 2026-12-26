@@ -672,7 +672,7 @@ that; it alters no pose.
 ### The tasks, matched to the code
 
 Started on 2026-12-26 on the branch `phase-3-vehicles`. The owner's order: P3-01 and P3-02 first, then the driving test (HT-2)
-before anything else is built. The table above stays the order; this is what the code adds to it.
+before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 followed. The table above stays the order; this is what the code adds to it.
 
 **P3-01 · Surfaces and grip** · **done**
 - One table for all kinds of ground, `src/content/surfaces.ts`: grip dry and wet, how much soft ground holds a wheel back, bumps,
@@ -701,7 +701,7 @@ before anything else is built. The table above stays the order; this is what the
 - *To look at:* `weather rain 0` and `weather clear 0` on the driving pad; two wheels on the lawn in Linden Heights. `telemetry on` shows the
   grip per wheel (μ), the probe `vehicle` has `roadGrip` and `wheelGrip`.
 
-**P3-02 · Body motion per class** · **done, waits for the driving test**
+**P3-02 · Body motion per class** · **done, approved in the driving test on 2026-12-26**
 - Every model has four numbers (`motion` in `src/content/vehicles.ts`): ride frequency front and rear, lean per g, damping, height of the
   roll centre. Springs, dampers and anti-roll bars are worked out from them. The lean that is written there is the lean that is measured.
 - *Result (REG-V08), before → now.* Swaying: how long the body takes to be level again after a bend.
@@ -730,6 +730,41 @@ before anything else is built. The table above stays the order; this is what the
 - *Not done:* the camera still follows the car as before (P3-07).
 - *Cost:* none; the same calculation with other numbers.
 - *To look at:* `tpplayer pad`, `spawncar <model> enter`, then `bodymotion old` and `bodymotion new` in the same bend.
+
+**P3-03 · Zones of damage** · **done**
+- What is hit decides what goes wrong. The rules and all numbers are in `src/vehicles/damage/harm.ts`:
+
+  | Hit | What follows |
+  |---|---|
+  | Front | The radiator leaks (from a blow of about 30 km/h), the engine gets hot, steams, and keeps half of its power |
+  | Rear | The tank leaks (from about 50 km/h); when it is empty the engine stops |
+  | Beside a wheel | From 20 km/h its suspension is bent: the car pulls to that side, sits lower there, grips less, drags. From 46 the tyre bursts, from 55 the wheel comes off (P1-08) |
+  | A corner | Its lamps break: dark at night, and its beam is gone |
+
+  Damage to the sides and the roof is counted, and will matter for the people inside (P3-05). The condition of the engine is as before: every
+  blow costs the same, whichever side it hits, so smoke, fire and the ramming missions stay as they were. New is that a worn engine
+  loses power little by little, down to 65 % before it burns.
+- *Tyres can be shot.* A bullet that meets a wheel bursts the tyre (one hit of any weapon; the SWAT truck and the armoured truck need several).
+  Bullets elsewhere damage the front, the rear or a lamp besides the engine. The tyres of a story car can be burst only by the player.
+- Traffic drivers with a flat tyre or no fuel stop, get out and leave. While they flee from shots they drive on, on the rim.
+- *Story cars* keep their coolant, fuel and tyres, and bend less, so no drive against the clock is lost to a repair.
+- The dashboard has three more lamps (heat, tyre, fuel), and a few words say what has just happened. Fresh Coat and a repair mend all of it.
+- *Result (REG-V04).* Sedan against a tree with its left front corner, then driven at 50 km/h with the hands off the wheel:
+
+  | Blow | Drifts to the left in 100 m | Engine boils after | 0 to 60 km/h |
+  |---|---|---|---|
+  | None | 0 m | never | 3.9 s |
+  | 30 km/h | 5 m | never | 3.9 s |
+  | 45 km/h | 11 m | 3½ minutes | 3.9 s, boiling 8 s |
+  | 60 km/h | wheel lost, 5 m | 2 minutes | 7 s, boiling 10 s |
+
+  4 % of the steering holds the 45 km/h car straight in town, 7 % at 100 km/h. **Stated severity:** after any one crash at 50 km/h, wall or corner,
+  every car still reaches 60 km/h, with a boiling engine as well.
+- *Found on the way:* smoke and dust were as bright at night as by day. They are darker now.
+- *Not done:* bent axles of motorbikes (no zone for them yet); police cars drive on with flat tyres, as they do over spikes (P3-08).
+- *Cost:* 1 µs per step for 40 vehicles together, 2.5 µs per bullet.
+- *To look at:* `harm` tells what is wrong with the car. `harm front`, `harm bend 0 1`, `harm flat 2`, `harm coolant`, `harm fuel 0.1`, `harm lamps` each damage
+  one thing; `fix` mends all.
 
 ### Acceptance criteria
 

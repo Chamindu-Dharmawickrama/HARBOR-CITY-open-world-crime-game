@@ -11,6 +11,18 @@ import { PARTICLES, type ParticleSystem } from '../../rendering/particles/partic
 import type { VehicleModel } from '../body/vehicle-mesh';
 import { RaycastVehicle, type WheelState } from '../sim/raycast-vehicle';
 import type { VehicleInstance, VehicleManager } from '../vehicle-manager';
+import {
+  HARM,
+  harmFrom,
+  lampPlace,
+  LAMPS,
+  mendHarm,
+  powerLeft,
+  share,
+  stepHarm,
+  wheelBend,
+  zoneDamage,
+} from './harm';
 
 /**
  * A crash is as hard as the change it makes to the vehicle's speed (km/h): a wall at 50 km/h changes it by
@@ -43,6 +55,8 @@ export const DAMAGE = {
   explosionImpulse: 9,
   /** Chain reaction: engine damage (× durability) to vehicles at the centre of a blast. */
   chainDamage: 1.15,
+  /** Engine damage per point of bullet damage. */
+  bullets: 1.5,
   looseWheelLifetime: 30,
   /** Share of the hull under water that puts a fire out (and stops engine smoke). */
   dousedAt: 0.45,
@@ -59,6 +73,13 @@ interface LooseWheel {
   mesh: THREE.Mesh;
   age: number;
 }
+
+/** How much darker smoke, steam and dust are at night. */
+const SMOKE_AT_NIGHT = 0.92;
+/** Above this heat a boiling engine steams. */
+const STEAM_FROM = 0.25;
+/** A blast this strong (0 … 1) breaks all lamps, or bursts the tyres that are not tougher than this. */
+const BLAST = { lamps: 0.3, tyres: 0.55, toughest: 100 } as const;
 
 const point = new THREE.Vector3();
 const inward = new THREE.Vector3();
@@ -81,18 +102,18 @@ function rigidBones(model: VehicleModel): Uint8Array {
   return mask;
 }
 
-/** Where `blow` lies between `from` (0) and `full` (1). */
-const share = (blow: number, from: number, full: number): number =>
-  Math.min(1, Math.max(0, (blow - from) / (full - from)));
-
 /** Share of the durability that one crash costs (`blow` in km/h). */
 export const engineDamage = (blow: number): number =>
   DAMAGE.maxCrash * share(blow, DAMAGE.engineFrom, DAMAGE.engineFull);
 
+/** A car that a story is about: it must still be driven afterwards. */
+const isStory = (v: VehicleInstance): boolean => v.owner === 'mission';
+
 /**
  * Turns crashes into vehicle damage: dents (vertices pushed in where the vehicle is hit, copy-on-write),
- * cracked then shattered glass, wheels torn off, engine damage → smoke → fire → explosion with a radial
- * impulse, chain reactions and a burnt-out wreck.
+ * cracked then shattered glass, damage to the part that is hit (`harm.ts`: cooling, tank, lamps), bent, flat and
+ * lost wheels, engine damage → smoke → fire → explosion with a radial impulse, chain reactions and a burnt-out
+ * wreck.
  */
 export class VehicleDamage {
   /** Per vehicle: hardest blow (km/h) of the current crash, and seconds left in its window. */
@@ -138,7 +159,7 @@ export class VehicleDamage {
           this.feel(touch, touch.b, touch.a, 1);
         }
         const list = this.vehicles.vehicles;
-        for (let i = 0; i < list.length; i++) this.stepEngine(list[i], ctx.dt);
+        for (let i = 0; i < list.length; i++) this.stepVehicle(list[i], ctx.dt);
         for (let i = this.looseWheels.length - 1; i >= 0; i--) {
           const w = this.looseWheels[i];
           w.age += ctx.dt;
@@ -164,7 +185,8 @@ export class VehicleDamage {
         if (emitNow) this.emitTimer = 0;
         for (const v of this.vehicles.vehicles) {
           const health = v.engineHealth / v.def.durability;
-          if (!emitNow || (health > DAMAGE.smokeAt && !v.onFire && !v.wrecked)) continue;
+          const steams = v.harm.heat > STEAM_FROM && v.sim.engineOn;
+          if (!emitNow || (health > DAMAGE.smokeAt && !steams && !v.onFire && !v.wrecked)) continue;
           if (v.sim.water.submerged > DAMAGE.dousedAt) continue;
           const root = v.view.root;
           point.set(
@@ -180,7 +202,11 @@ export class VehicleDamage {
             this.smoke.emit(point.x, point.y + 0.6, point.z, j(), 1.5, j(), PARTICLES.blackSmoke);
           } else if (v.wrecked) {
             this.smoke.emit(point.x, point.y, point.z, j(), 0.8, j(), PARTICLES.blackSmoke);
-          } else {
+          } else if (steams) {
+            const up = 0.6 + 1.2 * v.harm.heat;
+            this.smoke.emit(point.x + 2 * j(), point.y, point.z + 2 * j(), j(), up, j(), PARTICLES.steam);
+          }
+          if (!v.onFire && !v.wrecked && health <= DAMAGE.smokeAt) {
             this.smoke.emit(
               point.x + j(),
               point.y,
@@ -200,6 +226,7 @@ export class VehicleDamage {
           this.flashTime = Math.max(0, this.flashTime - dt);
           this.flash.intensity = 250 * (this.flashTime / 0.5) ** 2;
         }
+        this.smoke.light = 1 - SMOKE_AT_NIGHT * this.vehicles.night;
         this.smoke.update(dt, camera, viewportHeight());
         this.glow.update(dt, camera, viewportHeight());
       },
@@ -227,7 +254,20 @@ export class VehicleDamage {
     if (v.engineHealth <= v.def.durability * DAMAGE.fireAt && !v.onFire) this.ignite(v);
   }
 
+  /** Mends everything but the engine: what a body shop does. */
+  mend(v: VehicleInstance): void {
+    mendHarm(v.harm);
+    v.view.setLamps(v.harm.lamps);
+    if (v.sim instanceof RaycastVehicle) {
+      for (const w of v.sim.wheels) {
+        w.detached = w.flat = false;
+        w.bend = 0;
+      }
+    }
+  }
+
   repair(v: VehicleInstance): void {
+    this.mend(v);
     v.engineHealth = v.def.durability;
     v.onFire = false;
     v.fireTime = 0;
@@ -237,11 +277,52 @@ export class VehicleDamage {
       (position.array as Float32Array).set(v.view.model.geometry.getAttribute('position').array);
       position.needsUpdate = true;
     }
-    if (v.sim instanceof RaycastVehicle) {
-      for (const w of v.sim.wheels) w.detached = false;
-      v.sim.balanced = true;
-    }
+    if (v.sim instanceof RaycastVehicle) v.sim.balanced = true;
     v.sim.enginePower = 1;
+  }
+
+  /**
+   * A bullet hits a vehicle at `at` (in its axes), or one of its wheels (else −1). The cars of a story keep their
+   * tyres, unless the player shoots at them.
+   */
+  shot(v: VehicleInstance, at: THREE.Vector3, damage: number, wheel: number, byPlayer: boolean): void {
+    const { harm, def, sim } = v;
+    if (wheel >= 0 && sim instanceof RaycastVehicle && !sim.wheels[wheel].flat) {
+      if (isStory(v) && !byPlayer) return;
+      harm.tyres[wheel] += damage;
+      if (harm.tyres[wheel] >= def.tyreToughness) this.burst(v, sim, wheel, byPlayer);
+      return;
+    }
+    this.damage(v, damage * DAMAGE.bullets);
+    if (def.kind === 'boat' || v.wrecked) return;
+    const ruin = (damage * v.frailty) / HARM.bulletsToRuin;
+    const nose = def.length - def.rearOverhang - def.wheelbase / 2;
+    if (at.z > nose - def.length * 0.25) harm.front = Math.min(1, harm.front + ruin);
+    else if (at.z < nose - def.length * 0.75) harm.rear = Math.min(1, harm.rear + ruin);
+    area.set(at, at);
+    this.breakLamps(v, HARM.bulletLamp);
+  }
+
+  /** The tyre loses its air. */
+  private burst(v: VehicleInstance, sim: RaycastVehicle, wheel: number, byPlayer: boolean): void {
+    const w = sim.wheels[wheel];
+    if (w.flat || w.detached) return;
+    w.flat = true;
+    this.bus.emit('vehicle:tyreBurst', { vehicle: v.id, wheel, byPlayer });
+  }
+
+  /** Breaks the lamps within `reach` (m) of the place that is hit (`area`). */
+  private breakLamps(v: VehicleInstance, reach: number): void {
+    const { lamps } = v.harm;
+    let broken = false;
+    for (let i = 0; i < LAMPS; i++) {
+      if (lamps[i] === 1) continue;
+      lampPlace(v.def, i, point);
+      if (area.distanceToPoint(point) > reach) continue;
+      lamps[i] = 1;
+      broken = true;
+    }
+    if (broken) v.view.setLamps(lamps);
   }
 
   /** Blows a vehicle up now (debug, chain reactions, weapons). */
@@ -344,17 +425,46 @@ export class VehicleDamage {
       );
       this.damage(other, other.def.durability * DAMAGE.chainDamage * falloff * falloff * strength);
       if (falloff > 0.3) this.breakGlass(other, 'shattered');
+      this.batter(
+        other,
+        dx / Math.max(1, dist),
+        dy / Math.max(1, dist),
+        dz / Math.max(1, dist),
+        falloff * strength,
+      );
     }
+  }
+
+  /** A blast from the side opposite to (dx, dy, dz), 0 … 1 strong: the parts facing it, lamps, tyres. */
+  private batter(v: VehicleInstance, dx: number, dy: number, dz: number, force: number): void {
+    const { sim, harm } = v;
+    if (!(sim instanceof RaycastVehicle)) return;
+    inward.set(dx, dy, dz).applyQuaternion(quat.copy(sim.body.rotation()).invert());
+    harmFrom(harm, inward.x, inward.y, inward.z, force * v.frailty);
+    if (force <= BLAST.lamps) return;
+    harm.lamps.fill(1);
+    v.view.setLamps(harm.lamps);
+    if (force <= BLAST.tyres || isStory(v)) return;
+    for (let i = 0; i < sim.wheels.length; i++)
+      if (v.def.tyreToughness < BLAST.toughest) this.burst(v, sim, i, false);
   }
 
   private ignite(v: VehicleInstance): void {
     v.onFire = true;
     v.fireTime = 0;
-    v.sim.enginePower = 0.4;
     this.bus.emit('vehicle:onFire', { vehicle: v.id });
   }
 
-  private stepEngine(v: VehicleInstance, dt: number): void {
+  /** Leaks, heat, what is left of the engine's power, and fire. */
+  private stepVehicle(v: VehicleInstance, dt: number): void {
+    const { harm, sim } = v;
+    stepHarm(harm, sim.engineOn, isStory(v), dt);
+    if (harm.fuel <= 0) sim.engineOn = false;
+    sim.enginePower = v.wrecked
+      ? 0
+      : v.onFire
+        ? HARM.burningPower
+        : powerLeft(v.engineHealth / v.def.durability, harm.heat, DAMAGE.smokeAt, DAMAGE.fireAt);
     if (!v.onFire) return;
     if (v.sim.water.submerged > DAMAGE.dousedAt) {
       // The water puts the fire out (a drowned engine cannot burn or blow up any more).
@@ -420,7 +530,20 @@ export class VehicleDamage {
     inward.set(touch.nx, touch.ny, touch.nz).multiplyScalar(push).applyQuaternion(quat);
     const depth = DAMAGE.dentMax * share(blow, DAMAGE.dentFrom, DAMAGE.dentFull);
     if (depth > 0 && touch.points > 0) this.dent(v, self.at, touch.points, inward, depth);
-    if (blow >= DAMAGE.wheelFrom) this.tearWheels(v, self.at, touch.points, blow);
+    if (v.def.kind === 'boat') return;
+    harmFrom(v.harm, inward.x, inward.y, inward.z, (zoneDamage(blow) - zoneDamage(before)) * v.frailty);
+    if (touch.points === 0) return;
+    if (blow >= HARM.lampFrom) {
+      this.touchedArea(self.at, touch.points);
+      this.breakLamps(v, HARM.lampReach);
+    }
+    if (blow >= HARM.bendFrom) this.hitWheels(v, self.at, touch.points, blow);
+  }
+
+  /** The box around the points where the vehicle is touched, in `area`. */
+  private touchedArea(at: Float32Array, count: number): void {
+    area.makeEmpty();
+    for (let i = 0; i < count; i++) area.expandByPoint(point.fromArray(at, i * 3));
   }
 
   /** Cracks or shatters the windows, if they are not worse already. */
@@ -450,8 +573,7 @@ export class VehicleDamage {
    * of the mesh; nothing moves farther than `dentMax` in all.
    */
   private dent(v: VehicleInstance, at: Float32Array, count: number, way: THREE.Vector3, depth: number): void {
-    area.makeEmpty();
-    for (let i = 0; i < count; i++) area.expandByPoint(point.fromArray(at, i * 3));
+    this.touchedArea(at, count);
     const geometry = v.view.ownGeometry();
     const position = geometry.getAttribute('position') as THREE.BufferAttribute;
     const array = position.array as Float32Array;
@@ -491,13 +613,15 @@ export class VehicleDamage {
   }
 
   /**
-   * Tears off the wheels next to where the vehicle is hit. A blow that is spread over the whole front
-   * reaches each wheel with its share of the points only. The cars of a story keep theirs: nobody could
-   * finish a drive against the clock on three.
+   * Bends the suspension next to where the vehicle is hit; a harder blow bursts the tyre, or tears the wheel off. A
+   * blow that is spread over the whole front reaches each wheel with its share of the points only. The cars of a
+   * story keep their wheels and tyres: nobody could finish a drive against the clock on three.
    */
-  private tearWheels(v: VehicleInstance, at: Float32Array, count: number, blow: number): void {
-    if (!(v.sim instanceof RaycastVehicle) || v.def.kind === 'bike' || v.owner === 'mission') return;
-    for (const wheel of v.sim.wheels) {
+  private hitWheels(v: VehicleInstance, at: Float32Array, count: number, blow: number): void {
+    const { sim } = v;
+    if (!(sim instanceof RaycastVehicle) || v.def.kind === 'bike') return;
+    for (let k = 0; k < sim.wheels.length; k++) {
+      const wheel = sim.wheels[k];
       if (wheel.detached) continue;
       let near = 0;
       for (let i = 0; i < count; i++) {
@@ -505,7 +629,12 @@ export class VehicleDamage {
         const dz = Math.max(0, Math.abs(at[i * 3 + 2] - wheel.hz) - v.def.wheelRadius);
         if (Math.hypot(dx, dz) <= DAMAGE.wheelReach) near++;
       }
-      if (near > 0 && (blow * near) / count >= DAMAGE.wheelFrom) this.tearOff(v, v.sim, wheel);
+      const part = (blow * near) / count;
+      const bend = wheelBend(part) * v.frailty;
+      wheel.bend = Math.max(wheel.bend, isStory(v) ? Math.min(HARM.storyBend, bend) : bend);
+      if (isStory(v)) continue;
+      if (part >= DAMAGE.wheelFrom) this.tearOff(v, sim, wheel);
+      else if (part >= HARM.burstFrom) this.burst(v, sim, k, v.driver === 'player');
     }
   }
 

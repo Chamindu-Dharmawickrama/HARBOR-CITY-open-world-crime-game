@@ -69,9 +69,9 @@ export class VehicleHud {
     parent.appendChild(this.element);
   }
 
-  /** Shows the vehicle name for a few seconds (on getting in). */
-  showName(name: string): void {
-    this.toast.textContent = name;
+  /** Shows a few words for some seconds: the name of the vehicle on getting in, what has just gone wrong with it. */
+  say(text: string): void {
+    this.toast.textContent = text;
     this.toast.classList.remove('hc-hidden');
     this.toastTimer = 2.6;
   }

@@ -193,6 +193,10 @@ function warmUpShaders(
   };
 }
 
+/** The parts of a vehicle that are damaged each on its own. */
+const PARTS = ['front', 'rear', 'left', 'right', 'roof'] as const;
+const isPart = (word: string): word is (typeof PARTS)[number] => (PARTS as readonly string[]).includes(word);
+
 /** The player's driving: controller, chase camera, HUD, explosion damage, debug commands, probes. */
 export function setupDriving(
   engine: Engine,
@@ -241,6 +245,9 @@ export function setupDriving(
     assist: 0,
     handbrake: false,
     engine: 1,
+    hot: false,
+    tyre: false,
+    lowFuel: false,
     tripKm: 0,
     hotwire: null,
     prompt: '',
@@ -260,6 +267,25 @@ export function setupDriving(
     const help = keyPrompt('recover', trouble === 'over' ? 'Back onto its wheels' : 'Free the vehicle');
     return [help, out].filter((s) => s !== '').join('  ·  ');
   };
+  /** What is wrong with the vehicle, for its lamps; whatever is new is also said. */
+  const readFaults = (v: VehicleInstance, isNew: boolean): void => {
+    const { heat, fuel } = v.harm;
+    const hot = heat > (state.hot ? 0.4 : 0.6);
+    const tyre = v.sim instanceof RaycastVehicle && (v.sim.flats > 0 || !v.sim.complete);
+    const lowFuel = fuel < 0.25;
+    if (!isNew) {
+      if (hot && !state.hot) hud.say('Engine overheating');
+      if (tyre && !state.tyre)
+        hud.say(v.sim instanceof RaycastVehicle && v.sim.complete ? 'Tyre burst' : 'Wheel lost');
+      if (lowFuel && !state.lowFuel) hud.say('Losing fuel');
+      if (fuel <= 0 && !empty) hud.say('Out of fuel');
+    }
+    state.hot = hot;
+    state.tyre = tyre;
+    state.lowFuel = lowFuel;
+    empty = fuel <= 0;
+  };
+  let empty = false;
   let promptTimer = 0;
   // Trip meter: distance on the sim clock (render systems run while paused), reset per vehicle.
   let tripVehicle: VehicleInstance | null = null;
@@ -283,6 +309,7 @@ export function setupDriving(
         state.assist = Math.max(t.stability, t.traction);
         state.handbrake = v.sim.controls.handbrake;
         state.engine = v.engineHealth / v.def.durability;
+        readFaults(v, v !== tripVehicle);
         if (v !== tripVehicle) {
           tripVehicle = v;
           state.tripKm = 0;
@@ -313,7 +340,7 @@ export function setupDriving(
   });
   bus.on('vehicle:entered', ({ model }) => {
     const def = ALL_VEHICLES.find((d) => d.id === model);
-    if (def) hud.showName(def.name);
+    if (def) hud.say(def.name);
   });
   // ---- debug commands ----------------------------------------------------------------------------
   const ids = ALL_VEHICLES.map((d) => d.id);
@@ -444,6 +471,39 @@ export function setupDriving(
       const v = target(args, 1);
       vw.damage.damage(v, numberArg(args, 0, 'amount'));
       return `${v.def.name}: engine ${Math.round(v.engineHealth)} / ${v.def.durability}.`;
+    },
+  });
+  commands.register({
+    name: 'harm',
+    usage: `harm [${[...PARTS, 'flat', 'bend', 'lamps', 'coolant', 'fuel'].join('|')}] [amount 0..1 | wheel 0..3] [0..1]`,
+    help: 'What is wrong with the current (or nearest) vehicle; or damage one part of it',
+    run: (args) => {
+      const v = target(args, 3);
+      const { harm, sim } = v;
+      const part = args[0] ?? '';
+      const wheel = (): RaycastVehicle['wheels'][number] => {
+        const w =
+          sim instanceof RaycastVehicle ? sim.wheels[args[1] ? numberArg(args, 1, 'wheel') : 0] : undefined;
+        if (!w) throw new CommandError('It has no such wheel.');
+        return w;
+      };
+      const amount = (index: number, or: number): number =>
+        args[index] === undefined ? or : Math.min(1, Math.max(0, numberArg(args, index, 'amount')));
+      if (isPart(part)) harm[part] = amount(1, 1);
+      else if (part === 'flat') wheel().flat = amount(2, 1) > 0;
+      else if (part === 'bend') wheel().bend = amount(2, 1);
+      else if (part === 'coolant' || part === 'fuel') harm[part] = amount(1, 0);
+      else if (part === 'lamps') {
+        harm.lamps.fill(amount(1, 1) > 0 ? 1 : 0);
+        v.view.setLamps(harm.lamps);
+      } else if (part !== '') throw new CommandError('Unknown part.');
+      const wheels = sim instanceof RaycastVehicle ? sim.wheels : [];
+      return [
+        `${v.def.name}: engine ${Math.round((100 * v.engineHealth) / v.def.durability)} %, power ${Math.round(100 * sim.enginePower)} %`,
+        PARTS.map((p) => `${p} ${harm[p].toFixed(2)}`).join('  '),
+        `coolant ${harm.coolant.toFixed(2)}  heat ${harm.heat.toFixed(2)}  fuel ${harm.fuel.toFixed(2)}  lamps broken ${harm.lamps.join('')}`,
+        `wheels ${wheels.map((w) => (w.detached ? 'lost' : `${w.bend.toFixed(2)}${w.flat ? ' flat' : ''}`)).join(', ')}`,
+      ].join('\n');
     },
   });
   commands.register({
@@ -666,6 +726,9 @@ export function setupDriving(
       siren: v.siren,
       detachedWheels: v.sim instanceof RaycastVehicle ? v.sim.wheels.filter((w) => w.detached).length : 0,
       dented: v.view.hasOwnGeometry,
+      harm: { ...v.harm, lamps: [...v.harm.lamps], tyres: [...v.harm.tyres] },
+      enginePower: v.sim.enginePower,
+      bends: v.sim instanceof RaycastVehicle ? v.sim.wheels.map((w) => w.bend) : [],
       attitude: v.attitude,
       overturned: v.overturned,
       stuck: v.stuck,

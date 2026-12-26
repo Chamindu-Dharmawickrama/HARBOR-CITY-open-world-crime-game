@@ -38,6 +38,11 @@ export const GRAVITY = 9.81;
  * and slides over the road; no brake turns it, it stands still (`lock`, N·m).
  */
 const BARE_HUB = { size: 0.6, grip: 0.3, lock: 1e5 } as const;
+/**
+ * A wheel whose suspension is bent as far as it goes: turned so that the car pulls to its side (rad), pushed up (m),
+ * less grip, and drag as a share of its load.
+ */
+const BENT = { turn: 0.02, sunk: 0.045, grip: 0.3, drag: 0.03 } as const;
 const SUBSTEPS = 4;
 /**
  * The hull keeps this far from what it touches (m). Once a convex hull is a hair's breadth inside a wall, Rapier
@@ -137,6 +142,8 @@ export interface WheelState {
   detached: boolean;
   /** Flat tire (lower grip, lower radius) — from damage or spike strips. */
   flat: boolean;
+  /** How far its suspension is bent, 0 … 1 (`BENT`). */
+  bend: number;
 }
 
 const tmpTire = createTireForces();
@@ -169,6 +176,8 @@ export class RaycastVehicle implements VehicleSim {
   readonly colliders: Collider[] = [];
   /** It has all its wheels. */
   complete = true;
+  /** Flat tyres. */
+  flats = 0;
   readonly wheels: WheelState[];
   readonly drivetrain: Drivetrain;
   readonly controls: VehicleControls = emptyControls();
@@ -327,6 +336,7 @@ export class RaycastVehicle implements VehicleSim {
         lookedZ: Infinity,
         detached: false,
         flat: false,
+        bend: 0,
       };
     };
     if (d.kind === 'bike') return [make(true, 0), make(false, 0)];
@@ -560,8 +570,10 @@ export class RaycastVehicle implements VehicleSim {
     let gripSum = 0;
     let maxDrivenSlip = 0;
     this.complete = true;
+    this.flats = 0;
     for (const w of this.wheels) {
       if (w.detached) this.complete = false;
+      else if (w.flat) this.flats++;
       rotate(rot, w.hx, w.hy, w.hz, this.point);
       const hx = this.point.x + this.pos.x;
       const hy = this.point.y + this.pos.y;
@@ -598,13 +610,13 @@ export class RaycastVehicle implements VehicleSim {
         const bump = w.surface.bumps * bumpAt(this.hit.x, this.hit.z);
         w.compression = Math.max(
           0,
-          Math.min(s.restLength, rayLength - this.hit.distance + bump - (d.wheelRadius - radius)),
+          Math.min(s.restLength, rayLength - this.hit.distance + bump - (d.wheelRadius - radius) - sunkOf(w)),
         );
       } else {
         w.grounded = false;
         w.compression = 0;
       }
-      w.suspensionLength = s.restLength - w.compression;
+      w.suspensionLength = s.restLength - w.compression - sunkOf(w);
       w.compressionSpeed = (w.compression - prev) / dt;
       if (w.driven && !w.detached) maxDrivenSlip = Math.max(maxDrivenSlip, w.slipRatio);
     }
@@ -619,7 +631,7 @@ export class RaycastVehicle implements VehicleSim {
         : d.assists.stability,
       forwardSpeed,
       yawRate,
-      requested,
+      requested + this.pull,
       sideslip,
       d.wheelbase,
       (d.steering.turnReach * this.roadGrip) / d.wheelbase,
@@ -679,7 +691,7 @@ export class RaycastVehicle implements VehicleSim {
 
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i];
-      w.steer = w.front ? (bike ? this.steerAngle : w.left ? ackL : ackR) : 0;
+      w.steer = (w.front ? (bike ? this.steerAngle : w.left ? ackL : ackR) : 0) + this.bentBy(w);
       if (w.detached) w.omega = 0;
       if (!w.grounded) {
         w.load = 0;
@@ -757,7 +769,9 @@ export class RaycastVehicle implements VehicleSim {
       w.slipAngle = slipAngle;
 
       let grip =
-        (front ? d.frontGrip : d.rearGrip) * w.roadGrip * (w.detached ? BARE_HUB.grip : w.flat ? 0.45 : 1);
+        (front ? d.frontGrip : d.rearGrip) *
+        w.roadGrip *
+        (w.detached ? BARE_HUB.grip : (w.flat ? 0.45 : 1) * (1 - BENT.grip * w.bend));
       if (c.handbrake && !front) grip *= 0.62;
       const driveTorque = this.wheelDriveTorque(w, frontAxleTorque, rearAxleTorque, i);
       let brakeTorque = (front ? brakeFront : brakeRear) * (bike ? 1 : esc.release[i]);
@@ -777,7 +791,8 @@ export class RaycastVehicle implements VehicleSim {
       } else brakeTorque += escBrake;
       if (w.detached) brakeTorque = BARE_HUB.lock;
       // A flat tyre drags like a brake on the rim (spike strips stop a car within a few hundred metres).
-      const rolling = d.aero.rollingResistance * (w.flat ? 9 : 1) * load * radius + sink;
+      const rolling =
+        (d.aero.rollingResistance * (w.flat ? 9 : 1) + BENT.drag * w.bend) * load * radius + sink;
 
       // Implicit wheel-spin substeps.
       const h = dt / SUBSTEPS;
@@ -909,6 +924,19 @@ export class RaycastVehicle implements VehicleSim {
     w.roadGrip = gripOn(w.surface, this.road.wetness);
   }
 
+  /** Angle by which a bent wheel is turned out of its place (rad, + = left): it draws the car to its own side. */
+  private bentBy(w: WheelState): number {
+    if (w.bend === 0 || w.hx === 0) return 0;
+    return (w.left === w.front ? 1 : -1) * BENT.turn * w.bend;
+  }
+
+  /** How far bent wheels steer the whole car (rad, + = left). */
+  private get pull(): number {
+    let sum = 0;
+    for (const w of this.wheels) sum += w.front ? this.bentBy(w) : -this.bentBy(w);
+    return sum / 2;
+  }
+
   /** Radius of what rolls (or slides) at a hub. */
   private radiusOf(w: WheelState): number {
     return this.def.wheelRadius * (w.detached ? BARE_HUB.size : w.flat ? 0.82 : 1);
@@ -1032,8 +1060,8 @@ export class RaycastVehicle implements VehicleSim {
       if (w.detached) continue;
       w.grounded = true;
       w.compression = this.restCompression[i];
-      w.suspensionLength = d.suspension.restLength - w.compression;
-      w.steer = w.front ? steer : 0;
+      w.suspensionLength = d.suspension.restLength - w.compression - sunkOf(w);
+      w.steer = (w.front ? steer : 0) + this.bentBy(w);
       w.omega = speed / d.wheelRadius;
       w.rotation += w.omega * dt;
       w.slip = 0;
@@ -1147,6 +1175,9 @@ function bodyHull(halfWidth: number, height: number, length: number): Float32Arr
     }
   return new Float32Array(points);
 }
+
+/** How much higher a bent wheel sits in its arch (m). */
+const sunkOf = (w: WheelState): number => BENT.sunk * w.bend;
 
 /** The unevenness of soft ground, −1..1: hollows and tufts one to three metres apart, always the same. */
 export function bumpAt(x: number, z: number): number {

@@ -21,10 +21,11 @@ attribute float aSize;
 attribute vec4 aColor;
 uniform float uScale;
 uniform float uMaxSize;
+uniform float uLight;
 varying vec4 vColor;
 #include <fog_pars_vertex>
 void main() {
-  vColor = aColor;
+  vColor = vec4(aColor.rgb * uLight, aColor.a);
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   // Capped on screen: a blast right at the camera must not fill the view with overdraw.
   gl_PointSize = min(aSize * uScale / max(0.1, -mvPosition.z), uMaxSize);
@@ -50,6 +51,8 @@ void main() {
  */
 export class ParticleSystem {
   readonly points: THREE.Points;
+  /** How much light falls on them (1: day). Smoke must not shine at night; what glows itself stays at 1. */
+  light = 1;
   private readonly capacity: number;
   private count = 0;
   private cursor = 0;
@@ -60,7 +63,7 @@ export class ParticleSystem {
   /** Per particle: age, life, growth, start alpha, buoyancy, drag. */
   private readonly sim: Float32Array;
   private readonly geometry = new THREE.BufferGeometry();
-  private readonly uniforms = { uScale: { value: 400 }, uMaxSize: { value: 256 } };
+  private readonly uniforms = { uScale: { value: 400 }, uMaxSize: { value: 256 }, uLight: { value: 1 } };
 
   constructor(capacity: number, additive: boolean, name: string) {
     this.capacity = capacity;
@@ -94,6 +97,7 @@ export class ParticleSystem {
     // Keep a live reference to the merged uniform.
     this.uniforms.uScale = material.uniforms['uScale'] as { value: number };
     this.uniforms.uMaxSize = material.uniforms['uMaxSize'] as { value: number };
+    this.uniforms.uLight = material.uniforms['uLight'] as { value: number };
     this.points = new THREE.Points(this.geometry, material);
     this.points.name = name;
     this.points.frustumCulled = false;
@@ -135,6 +139,7 @@ export class ParticleSystem {
   update(dt: number, camera: THREE.PerspectiveCamera, viewportHeight: number): void {
     this.uniforms.uScale.value = viewportHeight / (2 * Math.tan((camera.fov * Math.PI) / 360));
     this.uniforms.uMaxSize.value = viewportHeight * 0.3;
+    this.uniforms.uLight.value = this.light;
     let i = 0;
     while (i < this.count) {
       const s = i * 6;
@@ -206,6 +211,18 @@ export const PARTICLES = {
     alpha: 0.6,
     buoyancy: 2.2,
     drag: 0.6,
+  },
+  /** From a boiling engine. */
+  steam: {
+    size: 0.5,
+    growth: 1.6,
+    life: 1.7,
+    r: 0.86,
+    g: 0.88,
+    b: 0.9,
+    alpha: 0.13,
+    buoyancy: 1.4,
+    drag: 0.9,
   },
   fire: { size: 0.7, growth: 0.6, life: 0.55, r: 1.0, g: 0.45, b: 0.1, alpha: 0.9, buoyancy: 3.5, drag: 1.2 },
   flash: { size: 7, growth: 10, life: 0.3, r: 1.0, g: 0.85, b: 0.55, alpha: 1, buoyancy: 0, drag: 0 },

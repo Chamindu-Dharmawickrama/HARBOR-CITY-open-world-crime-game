@@ -48,7 +48,7 @@ finding is fixed; its text below still describes the state at the audit.
 | V-01 | Wheels never come off | Medium | test | P1-08, done |
 | V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08, done |
 | V-03 | Landing on the roof does no damage | High | test | P1-08, done |
-| V-04 | One health value for the whole vehicle | Medium | code | P3-03 |
+| V-04 | One health value for the whole vehicle | Medium | code | P3-03, done |
 | V-05 | Dents show only up close and with wrong shading | Medium | code | P3-04 |
 | V-06 | Damage is placed with the drawn pose and one arbitrary contact point | Medium | code | P1-08, done |
 | V-07 | Surface and weather do not change grip | High | code | P3-01, done |
@@ -83,7 +83,7 @@ finding is fixed; its text below still describes the state at the audit.
 | F-02 | Fighters and officers only know the player and do not dodge cars | Medium | code | P5-06 |
 | F-03 | The player is blamed for any vehicle hit within 8 m | Medium | code | P1-04, done; P5-05 |
 | F-04 | Police helicopter and cameras cannot be hit | Low | code | P4-07 |
-| F-05 | Bullets never go through anything, and only spikes burst tyres | Low | code | P3-03, P5-09 |
+| F-05 | Bullets never go through anything, and only spikes burst tyres | Low | code | P3-03 (tyres), done; P5-09 |
 | W-01 | Blasts and bullets move only vehicles and people | High | code | P4-02 |
 | W-02 | Twelve kinds of props, five can be knocked over, none breaks | Medium | code | P4-01, P4-03 to P4-05 |
 | W-03 | Trees and lamps stand in the walking line | Medium | test, play | P2-03, done; P4-04 |

@@ -32,6 +32,10 @@ export interface SpeedometerState {
   handbrake: boolean;
   /** Engine health 0..1. */
   engine: number;
+  /** The engine boils; a tyre is flat or gone; the tank is nearly empty. */
+  hot: boolean;
+  tyre: boolean;
+  lowFuel: boolean;
   tripKm: number;
 }
 
@@ -105,6 +109,13 @@ export function speedometerMarkup(dialMaxKmh: number, redlineRpm: number): strin
     `<g class="hc-lamp hc-lamp-brake" transform="translate(25 68)">` +
     `<circle class="hc-lamp-line" r="5"/><path class="hc-lamp-line" d="M-7.5-4.5a8 8 0 0 0 0 9M7.5-4.5a8 8 0 0 1 0 9"/>` +
     `<text y="0.4">P</text></g>` +
+    // A row above, dark while all is well: coolant temperature, tyre, fuel.
+    `<g class="hc-lamp hc-lamp-hot" transform="translate(-19 54)">` +
+    `<path d="M-1.1-6.5a1.1 1.1 0 0 1 2.2 0V-.6a2.5 2.5 0 1 1-2.2 0Z"/><path class="hc-lamp-line" d="M3-5H5.4M3-2.2H5.4M-7.4 3.4q1.6-1.7 3.2 0M4.2 3.4q1.6-1.7 3.2 0"/></g>` +
+    `<g class="hc-lamp hc-lamp-tyre" transform="translate(0 54)">` +
+    `<path class="hc-lamp-line" d="M-3.6-6C-6.8-2.4-6.4 1.6-4.2 4H4.2C6.4 1.6 6.8-2.4 3.6-6M-3.4 4V6M0 4V6M3.4 4V6"/><path d="M-.8-5.4H.8L.5-.6H-.5ZM-.8.6H.8V2.2H-.8Z"/></g>` +
+    `<g class="hc-lamp hc-lamp-fuel" transform="translate(19 54)">` +
+    `<path fill-rule="evenodd" d="M-5.4 5V-5a1 1 0 0 1 1-1H1a1 1 0 0 1 1 1V5ZM-3.8-4.4V-1.2H.4V-4.4Z"/><path class="hc-lamp-line" d="M2.4-.4H3.4a1 1 0 0 1 1 1V3a1.1 1.1 0 0 0 2.2 0V-2.4L4.4-4.8"/></g>` +
     `<rect class="hc-trip-panel" x="-31" y="81" width="62" height="14" rx="3"/>` +
     `<text class="hc-trip" y="88.5">TRIP 0.0 km</text>` +
     `<g class="hc-speedo-needle"><path d="M-2.6 15L-1 -92H1L2.6 15Z"/></g>` +
@@ -116,7 +127,7 @@ export function speedometerMarkup(dialMaxKmh: number, redlineRpm: number): strin
 /**
  * A realistic analog speedometer for the bottom-right corner: needle with inertia over a dial
  * printed for the vehicle's top speed, rev ring with a red zone, digital speed, gear, warning
- * lamps (stability control blinking while it works, engine, parking brake) and a trip meter.
+ * lamps (stability control blinking while it works, engine, parking brake; heat, tyre, fuel) and a trip meter.
  * The needles sweep to full scale and back as the engine starts. DOM writes only on change; the
  * needle turns through an `SVGTransform` (no string per frame).
  */
@@ -135,6 +146,9 @@ export class Speedometer {
   private lampEsc: SVGGElement | null = null;
   private lampEngine: SVGGElement | null = null;
   private lampBrake: SVGGElement | null = null;
+  private lampHot: SVGGElement | null = null;
+  private lampTyre: SVGGElement | null = null;
+  private lampFuel: SVGGElement | null = null;
   private needle = 0;
   private revNeedle = 0;
   private sweepT = IGNITION_SWEEP;
@@ -151,6 +165,7 @@ export class Speedometer {
     esc: false,
     engine: '',
     brake: false,
+    warning: 0,
   };
 
   constructor() {
@@ -181,6 +196,9 @@ export class Speedometer {
     this.lampEsc = svg.querySelector('.hc-lamp-esc');
     this.lampEngine = svg.querySelector('.hc-lamp-engine');
     this.lampBrake = svg.querySelector('.hc-lamp-brake');
+    this.lampHot = svg.querySelector('.hc-lamp-hot');
+    this.lampTyre = svg.querySelector('.hc-lamp-tyre');
+    this.lampFuel = svg.querySelector('.hc-lamp-fuel');
     const s = this.shown;
     s.angle = Number.NaN;
     s.rev = -1;
@@ -192,6 +210,7 @@ export class Speedometer {
     s.esc = false;
     s.engine = '';
     s.brake = false;
+    s.warning = 0;
   }
 
   /** Engine start: the needles run their self-test sweep. */
@@ -276,6 +295,13 @@ export class Speedometer {
     if (state.handbrake !== s.brake && this.lampBrake) {
       s.brake = state.handbrake;
       this.lampBrake.classList.toggle('hc-lamp-on', state.handbrake);
+    }
+    const warning = (state.hot ? 1 : 0) + (state.tyre ? 2 : 0) + (state.lowFuel ? 4 : 0);
+    if (warning !== s.warning) {
+      s.warning = warning;
+      this.lampHot?.classList.toggle('hc-lamp-on', state.hot);
+      this.lampTyre?.classList.toggle('hc-lamp-on', state.tyre);
+      this.lampFuel?.classList.toggle('hc-lamp-on', state.lowFuel);
     }
   }
 }
