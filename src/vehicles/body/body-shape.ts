@@ -114,6 +114,12 @@ export function greenY(g: Greenhouse, v: number): number {
   return g.yBase + (g.yRoofEdge - g.yBase) * v;
 }
 
+/** Where the bonnet lies between windscreen and nose; one shorter than `BONNET_MIN` (buses) does not open. */
+export function bonnetSpan(s: BodyShape): { z0: number; z1: number } {
+  return { z0: s.green.zBaseFront + 0.03, z1: s.zFront - s.bumperDepth - 0.006 };
+}
+export const BONNET_MIN = 0.3;
+
 /** Monotone cubic (Fritsch–Carlson) through (x, y) knots sorted by x; clamped outside. */
 export function monotoneCubic(knots: readonly (readonly [number, number])[], x: number): number {
   const n = knots.length;

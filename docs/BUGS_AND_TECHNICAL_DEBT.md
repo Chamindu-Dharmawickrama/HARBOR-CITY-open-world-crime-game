@@ -50,7 +50,7 @@ finding is fixed; its text below still describes the state at the audit.
 | V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08, done |
 | V-03 | Landing on the roof does no damage | High | test | P1-08, done |
 | V-04 | One health value for the whole vehicle | Medium | code | P3-03, done |
-| V-05 | Dents show only up close and with wrong shading | Medium | code | P3-04 |
+| V-05 | Dents show only up close and with wrong shading | Medium | code | P3-04, done |
 | V-06 | Damage is placed with the drawn pose and one arbitrary contact point | Medium | code | P1-08, done |
 | V-07 | Surface and weather do not change grip | High | code | P3-01, done |
 | V-08 | Bodies hardly roll or dive | Medium | test | P3-02, done |
@@ -1196,7 +1196,7 @@ run per phase. **Risk.** The reference laptop often has background load; compare
 | K-09 | One sinks into the pitched roofs of 629 houses and through the 27 sawtooth roofs | `buildingHulls()` ends at the top of the walls | Bodies, grenades, anyone who gets up there | Add a wedge per roof (P4-07) | More hull points per chunk |
 | V-11 | Righting a car also puts torn-off wheels back; only the player's car is recognised as stuck | `VehicleRecovery.setDown()` re-attaches wheels; `stuck` is only counted for the player | Damage model, traffic | Keep the damage, let AI cars use recovery (P3-08) | A three-wheeled car must still be able to drive away |
 | V-12 | A car on top of a body or another car does not press on it; wheels do not feel props | `RaycastVehicle` applies the wheel force only to itself; `WHEEL_RAY_GROUPS` leaves props out | Pile-ups, debris under a car | Apply the opposite force to dynamic bodies (P3-08) | Jitter in stacks |
-| V-13 | The driver's shoes stick out under the floor, seen on the sedan from the side | Not looked into: the seated pose or the height of the seat. Found in P3-02, older than it | Any car with a person in it | Measure the feet against the floor for every model (P3-08) | None |
+| V-13 | The driver's shoes stick out under the floor, seen on the sedan from the side; in the sports car (vireo) the head comes through the roof | Not looked into: the seated pose or the height of the seat. Found in P3-02 and P3-04, older than both | Any car with a person in it | Measure the feet against the floor for every model (P3-08) | None |
 | C-07 | Feet stand level on a slope and hover at the toe or heel | Foot IK adapts the height only (`CharacterView`) | Hills in Linden Heights | Tilt the foot to the ground normal (P2-06) | None |
 | C-08 | Player melee has light combos, a bat and a sneak takedown; no block, dodge or grab | `Melee`, `WeaponState` | Fist fights in missions | Optional (P2-11) | Scope |
 | C-09 | Whoever runs against a wall stands still but keeps the full running speed inside (4.6 m/s), and leaves at once with it when the wall ends | `CharacterMotor.slideAlongWalls()` reads `normal2` as pointing away from the wall; it points at it. Found in P1-03 | Starting along a wall, jumping up beside one | Use `normal1`, then check jumping, climbing and steps (P2-06) | Jumping onto ledges relies on the speed that is kept |

@@ -475,7 +475,7 @@ export function setupDriving(
   });
   commands.register({
     name: 'harm',
-    usage: `harm [${[...PARTS, 'flat', 'bend', 'lamps', 'coolant', 'fuel'].join('|')}] [amount 0..1 | wheel 0..3] [0..1]`,
+    usage: `harm [${[...PARTS, 'flat', 'bend', 'lamps', 'coolant', 'fuel', 'door', 'bonnet', 'bumper'].join('|')}] [amount 0..1 | wheel 0..3] [0..1]`,
     help: 'What is wrong with the current (or nearest) vehicle; or damage one part of it',
     run: (args) => {
       const v = target(args, 3);
@@ -496,6 +496,8 @@ export function setupDriving(
       else if (part === 'lamps') {
         harm.lamps.fill(amount(1, 1) > 0 ? 1 : 0);
         v.view.setLamps(harm.lamps);
+      } else if (part === 'door' || part === 'bonnet' || part === 'bumper') {
+        if (!vw.damage.bend(v, part, amount(1, 1))) throw new CommandError(`It has no ${part}.`);
       } else if (part !== '') throw new CommandError('Unknown part.');
       const wheels = sim instanceof RaycastVehicle ? sim.wheels : [];
       return [
@@ -725,7 +727,8 @@ export function setupDriving(
       locked: v.locked,
       siren: v.siren,
       detachedWheels: v.sim instanceof RaycastVehicle ? v.sim.wheels.filter((w) => w.detached).length : 0,
-      dented: v.view.hasOwnGeometry,
+      dented: v.view.dented,
+      parts: v.view.parts.map(({ bent, lost }, i) => ({ kind: v.view.model.parts[i].kind, bent, lost })),
       harm: { ...v.harm, lamps: [...v.harm.lamps], tyres: [...v.harm.tyres] },
       enginePower: v.sim.enginePower,
       bends: v.sim instanceof RaycastVehicle ? v.sim.wheels.map((w) => w.bend) : [],
@@ -782,6 +785,8 @@ export function setupDriving(
       fleeing: vw.npcs.npcs.filter((n) => n.state === 'flee' || n.state === 'stumble').length,
       explosions: vw.damage.explosions,
       looseWheels: vw.damage.looseWheelCount,
+      looseParts: vw.damage.loosePartCount,
+      ownShapes: vw.manager.vehicles.filter((v) => v.view.hasOwnShape).length,
       righted: { ...recovery.counters },
       list,
     };

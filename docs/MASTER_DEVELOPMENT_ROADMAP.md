@@ -766,6 +766,41 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
 - *To look at:* `harm` tells what is wrong with the car. `harm front`, `harm bend 0 1`, `harm flat 2`, `harm coolant`, `harm fuel 0.1`, `harm lamps` each damage
   one thing; `fix` mends all.
 
+**P3-04 · Visible deformation** · **done**
+- A vehicle remembers its dents (up to 8: where, which way, how deep), not moved corners. Every mesh of it (near, far, shadow) is pressed from
+  that same record, so it looks the same from any distance. The code is in `src/vehicles/body/dents.ts` and `dented-shape.ts`.
+- *Light:* the normals turn with the metal, also across the seams between two pieces. The paint shader adds creases and scraped paint where a panel
+  was pushed in.
+- *Parts:*
+
+  | Part | Starts to bend at | Comes off at |
+  |---|---|---|
+  | Bumper | 15 km/h | 50 km/h |
+  | Bonnet | 20 km/h | 65 km/h |
+  | Door (hit from the side) | 22 km/h | 60 km/h |
+
+  Several blows add up. A bent bonnet stands open, a bumper hangs down on the side that was hit, a door stands ajar. What comes off lies on the road
+  for 30 seconds, at most 14 pieces at a time. Where a part is missing one sees the engine, the beam behind the bumper, or the cabin.
+- An exploded car is a bulged shell on bare rims, without its bonnet and about half of its other parts.
+- *Story cars* bend but lose nothing, because scenes are played round them. A repair and Fresh Coat bring everything back.
+- *Limit:* the 12 dented vehicles nearest to the camera have meshes of their own. One farther away is drawn without its dents until it is nearer;
+  its bent and missing parts always show.
+- *Result (REG-V05).* Front against a wall, corner against a tree, fall on the roof. The far mesh was up to 25 cm off, now less than 5 cm. The light was
+  wrong (by more than 5°) at 43 to 54 % of the dented corners, now at 0 to 0.6 %.
+- *Done when:* at 60 m a wreck can be told from a sound car by its open engine bay, its dark nose and its missing windows. Judged in enlarged pictures of
+  a compact car by day (1920 × 1080); whether it is clear enough in play is for the hand test (HT-3).
+- *Cost:* the work of one crash is spread over some frames: 0.2 to 1 ms in each, in all 1 to 3 ms. The very first crash after the start takes about 3 ms in one
+  frame. No shader is compiled during a crash. A near car has 2,000 to 3,400 triangles more (now 12,400 to 15,700), because panels as wide as
+  the car could not crumple on one side only. Loading takes about 0.25 s longer (models and one rehearsed crash). The frame rate is measured at
+  the end of the phase.
+- *Not done:* motorbikes and boats have dents but no loose parts; broken glass is as before (all windows at once).
+- *To look at:* `tpplayer barrier`, `spawncar <model> enter`, drive into the wall. Or without a crash: `harm bonnet 0.5`, `harm bumper 0.7`, `harm door 0.6`
+  bend a part, the same with 1 takes it off. `viewcar 40 5` and `viewcar 90 60` show it from near and far.
+
+**K-12 · Roadblocks** · **done** (own commit)
+- The police cars of a roadblock were set up inside each other and flew 2.5 to 5 m into the air. They now stand side by side across the road. The
+  fault is older than this phase; a browser test that failed now and then led to it.
+
 ### Acceptance criteria
 
 - REG tests for V-04, V-05, V-07 to V-12 and R-07 pass.

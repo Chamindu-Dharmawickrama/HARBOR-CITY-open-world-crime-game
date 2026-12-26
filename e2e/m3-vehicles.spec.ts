@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, probe, runCommand, screenshot, waitProbe, waitTicks } from './helpers';
 
 interface VehicleProbe {
   phase: string;
@@ -234,6 +234,42 @@ test.describe('M3 — vehicles', () => {
     await screenshot(page, 'M3', 'explosion');
     const vehicles = await probe<VehiclesProbe>(page, 'vehicles');
     expect(vehicles.list.some((x) => x.wrecked)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test('REG-V05: a hard crash leaves a wreck from near and far, without compiling a shader', async ({
+    page,
+  }) => {
+    const errors = await bootGame(page, BOOT);
+    await toPad(page, 'barrier');
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    await waitTicks(page, 30);
+    const programs = async (): Promise<string[]> =>
+      (await probe<{ name: string; key: string }[]>(page, 'programs')).map(({ name }) => name).sort();
+    const before = await programs();
+    await key(page, 'KeyW', true);
+    const wreck = await waitProbe<VehicleProbe & { parts: { kind: string; lost: boolean }[] }>(
+      page,
+      'vehicle',
+      (v) => v !== null && v.parts.some((part) => part.lost),
+      30,
+    );
+    await key(page, 'KeyW', false);
+    expect(wreck.dented).toBe(true);
+    const { ownShapes, looseParts } = await probe<{ ownShapes: number; looseParts: number }>(
+      page,
+      'vehicles',
+    );
+    expect(ownShapes).toBe(1);
+    expect(looseParts).toBeGreaterThan(0);
+    await command(page, 'viewcar 40 5 1.8');
+    await waitTicks(page, 10);
+    await screenshot(page, 'M3', 'wreck-near');
+    await command(page, 'viewcar 90 60 5');
+    await waitTicks(page, 10);
+    await screenshot(page, 'M3', 'wreck-60m');
+    expect(await programs()).toEqual(before);
     expect(errors).toEqual([]);
   });
 

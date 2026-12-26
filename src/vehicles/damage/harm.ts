@@ -34,6 +34,10 @@ export const HARM = {
   /** Bullets: damage that ruins the front or the rear. A lamp within `bulletLamp` (m) of one breaks. */
   bulletsToRuin: 900,
   bulletLamp: 0.28,
+  /** A part bends from the first blow on and comes off at the second, or after several that add up to it. */
+  parts: { door: [22, 60], bonnet: [20, 65], bumper: [15, 50] },
+  /** It must be hit no farther than this from where it is (m). */
+  partReach: 0.35,
 } as const;
 
 /** Places of the lamps: front left, front right, rear left, rear right. */
@@ -85,6 +89,10 @@ export const share = (value: number, from: number, full: number): number =>
   Math.min(1, Math.max(0, (value - from) / (full - from)));
 
 /** How much of a part a blow (km/h) ruins. */
+/** How far a blow bends a part of the body, 0 … 1 (comes off). */
+export const partBend = (kind: keyof typeof HARM.parts, blow: number): number =>
+  share(blow, HARM.parts[kind][0], HARM.parts[kind][1]);
+
 export const zoneDamage = (blow: number): number => share(blow, HARM.zoneFrom, HARM.zoneFull);
 
 /** How far the part of a blow that reaches a wheel bends its suspension. */

@@ -287,7 +287,7 @@ describe('REG-V06: the dent is where the car was hit', () => {
   it('a hit across the whole front dents both corners', () => {
     const r = wall(80);
     given(dentOf(r.vehicle) !== null, 'the crash leaves a dent');
-    const now = r.vehicle.view.ownGeometry().getAttribute('position').array;
+    const now = r.vehicle.view.dentedGeometry().getAttribute('position').array;
     const was = r.vehicle.view.model.geometry.getAttribute('position').array;
     const nose = noseOf('meridian');
     const deepest = { left: 0, right: 0 };

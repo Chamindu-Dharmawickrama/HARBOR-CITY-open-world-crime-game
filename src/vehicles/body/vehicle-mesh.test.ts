@@ -75,6 +75,23 @@ describe('procedural vehicle bodies', () => {
     expect(far).toBeLessThan(def.kind === 'boat' ? near * 0.8 : near * 0.4);
   });
 
+  it('panels that can be dented are small enough to crumple on one side only (REG-V05)', () => {
+    const def = ALL_VEHICLES.find((d) => d.id === 'meridian');
+    if (!def) throw new Error('meridian');
+    const { wreckGeometry, rigid } = buildVehicleModel(def);
+    const position = wreckGeometry.getAttribute('position');
+    const skin = wreckGeometry.getAttribute('skinIndex');
+    const { index } = wreckGeometry;
+    let widest = 0;
+    for (let i = 0; i < index!.count; i += 3) {
+      const ids = [0, 1, 2].map((k) => index!.getX(i + k));
+      if (rigid[skin.getX(ids[0])] === 1) continue;
+      const xs = ids.map((id) => position.getX(id));
+      widest = Math.max(widest, Math.max(...xs) - Math.min(...xs));
+    }
+    expect(widest).toBeLessThanOrEqual(0.4 + 1e-6);
+  });
+
   it('caches per model; views animate doors, wheels and steering, switch detail, go copy-on-write when dented', () => {
     const def = ALL_VEHICLES.find((d) => d.id === 'meridian');
     if (!def) throw new Error('meridian');
@@ -94,13 +111,28 @@ describe('procedural vehicle bodies', () => {
     expect(view.doorOpen[0]).toBe(1);
     const door = view.bones[a.doors[0]?.bone ?? 0];
     expect(Math.abs(door.quaternion.y)).toBeGreaterThan(0.4);
-    const geometry = view.ownGeometry();
+    const at = new THREE.Vector3(0, 0.5, 2.2);
+    view.dent(new THREE.Box3(at, at), new THREE.Vector3(0, 0, -1), 0.2);
+    expect(view.shapeDue).toBe(true);
+    // One mesh at a time: the shown one, then the shadow's.
+    view.refreshShape();
+    expect(view.mesh.geometry).not.toBe(a.geometry);
+    expect(view.shapeDue).toBe(true);
+    view.refreshShape();
+    expect(view.shapeDue).toBe(false);
+    const geometry = view.dentedGeometry();
     expect(geometry).not.toBe(a.geometry);
-    expect(view.ownGeometry()).toBe(geometry);
+    expect(view.dentedGeometry()).toBe(geometry);
     expect(view.mesh.geometry).toBe(geometry);
+    expect(view.shadowCaster.geometry).not.toBe(a.farGeometry);
+    // Only places and light are its own; the rest is shared with the model.
+    for (const name of ['color', 'aSurf', 'skinIndex', 'skinWeight', 'aLight'])
+      expect(geometry.getAttribute(name)).toBe(a.geometry.getAttribute(name));
     view.repaint(0x445566);
-    expect(view.hasOwnGeometry).toBe(false);
+    expect(view.dented).toBe(false);
+    expect(view.hasOwnShape).toBe(false);
     expect(view.mesh.geometry).toBe(a.geometry);
+    expect(view.shadowCaster.geometry).toBe(a.farGeometry);
     view.setGlass('shattered');
     expect((view.mesh.material as THREE.Material[])[1]).toBe(materials.hidden);
     view.setBurnt();

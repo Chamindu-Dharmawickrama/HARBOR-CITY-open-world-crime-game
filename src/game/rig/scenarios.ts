@@ -40,7 +40,7 @@ export function stateOf(v: VehicleInstance): VehicleState {
     up: upOf(sim.body.rotation()),
     engine: v.engineHealth / v.def.durability,
     glass: v.view.glass,
-    dented: v.view.hasOwnGeometry,
+    dented: v.view.dented,
     wheelsLost: sim instanceof RaycastVehicle ? sim.wheels.filter((w) => w.detached).length : 0,
   };
 }
@@ -229,8 +229,8 @@ export function drop(
 
 /** Centre of the dents in a vehicle's body, in its own frame (m), and their greatest depth. */
 export function dentOf(v: VehicleInstance): { x: number; y: number; z: number; depth: number } | null {
-  if (!v.view.hasOwnGeometry) return null;
-  const now = v.view.ownGeometry().getAttribute('position').array;
+  if (!v.view.dented) return null;
+  const now = v.view.dentedGeometry().getAttribute('position').array;
   const was = v.view.model.geometry.getAttribute('position').array;
   const centre = { x: 0, y: 0, z: 0, depth: 0 };
   let sum = 0;

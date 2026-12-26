@@ -94,6 +94,8 @@ const lampPose = new THREE.Matrix4();
 const lampPos = new THREE.Vector3();
 const lampRot = new THREE.Quaternion();
 const lampScale = new THREE.Vector3(1, 1, 1);
+/** So many vehicles have dented meshes of their own at a time (0.5 to 0.8 MB each), and this many are worked out per frame. */
+const DENTED = { most: 12, perFrame: 1 } as const;
 /** Headlight beams are drawn for running vehicles within this distance of the camera (m). */
 const BEAM_RANGE = 120;
 const drift = { x: 0, y: 0, z: 0 };
@@ -109,6 +111,7 @@ export class VehicleManager {
   private readonly transforms: TransformStore;
   private nextId = 1;
   private barPhase = 0;
+  private readonly dented: VehicleInstance[] = [];
   /** How dark it is (0 day … 1 night): head lamps brighten and throw beams. */
   night = 0;
   private headlights: Headlights | null = null;
@@ -131,7 +134,7 @@ export class VehicleManager {
     private readonly physics: PhysicsWorld,
     private readonly world: World,
     private readonly scene: THREE.Scene,
-    private readonly materials: VehicleMaterials,
+    readonly materials: VehicleMaterials,
     /** Open water: boats float on it, cars and bikes flood and sink in it. */
     readonly water: WaterQuery,
     /** What the wheels roll on, and how wet it is. */
@@ -373,7 +376,9 @@ export class VehicleManager {
         // 10 % hysteresis so a vehicle at the edge does not flicker between levels.
         const nearIn2 = (this.detailDistance * 0.95) ** 2;
         const nearOut2 = (this.detailDistance * 1.05) ** 2;
+        this.dented.length = 0;
         for (const v of this.vehicles) {
+          if (v.view.dented) this.dented.push(v);
           interpolatePose(this.transforms, v.entity, ctx.alpha, pose);
           v.view.setTransform(pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw);
           if (shadowViewer) {
@@ -399,9 +404,32 @@ export class VehicleManager {
             this.barPhase,
           );
         }
+        this.shareShapes();
         if (this.headlights) this.headlights.end(beams ? this.night : 0);
       },
     };
+  }
+
+  /** Meshes of their own for the nearest dented vehicles; new dents are pressed in, one mesh a frame. */
+  private shareShapes(): void {
+    const { dented } = this;
+    if (dented.length > DENTED.most && this.shadowViewer) dented.sort(this.byDistance);
+    let left: number = DENTED.perFrame;
+    for (let i = 0; i < dented.length; i++) {
+      const { view } = dented[i];
+      view.setShaped(i < DENTED.most);
+      if (left === 0 || !view.shapeDue) continue;
+      view.refreshShape();
+      left--;
+    }
+  }
+
+  private readonly byDistance = (a: VehicleInstance, b: VehicleInstance): number =>
+    this.distanceForShape(a.view) - this.distanceForShape(b.view);
+
+  /** One that has its own meshes keeps them until another is clearly nearer. */
+  private distanceForShape({ root, hasOwnShape }: VehicleView): number {
+    return root.position.distanceToSquared(this.shadowViewer!.position) * (hasOwnShape ? 0.8 : 1);
   }
 
   private addBeams(v: VehicleInstance): void {
