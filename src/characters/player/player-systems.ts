@@ -5,7 +5,7 @@ import { FIXED_STEP_SECONDS } from '../../core/loop';
 import type { InputSystem } from '../../core/input/input-system';
 import { clamp, dampAngle, wrapAngle } from '../../core/math';
 import type { Entity } from '../../ecs/entity';
-import type { FixedSystem, RenderContext, RenderSystem } from '../../ecs/scheduler';
+import { pictureTime, type FixedSystem, type RenderContext, type RenderSystem } from '../../ecs/scheduler';
 import {
   interpolatePose,
   setPose,
@@ -16,6 +16,7 @@ import {
 } from '../../ecs/transform';
 import type { World } from '../../ecs/world';
 import type { PhysicsWorld } from '../../physics/physics-world';
+import type { CameraShake } from '../../rendering/camera/camera-shake';
 import { ORBIT, OrbitCamera, type OrbitTarget } from '../../rendering/camera/orbit-camera';
 import { Animator, courseOf, emptyAnimatorInput, type AimStyle, type CarryStyle } from '../anim/animator';
 import type { ClipLibrary } from '../anim/clip';
@@ -261,12 +262,14 @@ export class PlayerCameraSystem implements RenderSystem {
   lookTargetRate = 14;
   /** Extra look deltas each frame (weapon recoil), radians: + pitch = up, + yaw = right. */
   lookOffset: ((dt: number, out: { pitch: number; yaw: number }) => void) | null = null;
+  /** Shakes the picture after a blow. */
+  shake: CameraShake | null = null;
   private readonly offset = { pitch: 0, yaw: 0 };
   private readonly clipCheck: ReturnType<typeof createCameraClipCheck>;
   private snapNext = true;
 
   constructor(
-    camera: THREE.PerspectiveCamera,
+    private readonly camera: THREE.PerspectiveCamera,
     physics: PhysicsWorld,
     private readonly input: InputSystem,
     private readonly player: PlayerCharacter,
@@ -340,6 +343,7 @@ export class PlayerCameraSystem implements RenderSystem {
       ly += this.offset.pitch;
     }
     this.orbit.update(t, lx, ly, ctx.frameSeconds);
+    this.shake?.apply(this.camera, pictureTime(ctx));
     this.presentation.cameraTooClose = this.orbit.distance < 0.7;
 
     // Audit: camera sphere clear of geometry and clear sight lines to the player.

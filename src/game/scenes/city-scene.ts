@@ -24,8 +24,10 @@ import { WorkerPool } from '../../world/streaming/worker-pool';
 import { ORBIT } from '../../rendering/camera/orbit-camera';
 import { DebugBoxes } from '../debug-boxes';
 import { showControlHint, type Engine } from '../engine';
+import type { FeltForces } from '../felt-forces';
 import { CITY_VIEWPOINTS, FLYTHROUGH_PATH } from './city-viewpoints';
 import { generateParkingSpots } from '../../world/gen/parking';
+import { setupForces } from './force-setup';
 import { createWaterTest, setupPlayer, sidewalkSpawn, type PlayerHandle } from './player-setup';
 import { setupPopulation } from './population-setup';
 import { setupDriving, setupVehicles } from './vehicle-setup';
@@ -302,6 +304,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   }));
   let playerHandle: PlayerHandle | null = null;
   let driving: PlayerVehicleController | null = null;
+  let forces: FeltForces | null = null;
   if (params.bench === 'flythrough') {
     engine.flyCamera.enabled = false;
     scheduler.addRender(createFlythroughCamera(camera));
@@ -323,7 +326,9 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       },
       spawn,
     );
+    forces = setupForces(engine, playerHandle, () => driving);
     driving = setupDriving(engine, vehicleWorld, playerHandle);
+    driving.shake = forces.shake;
     // People nearby glance at the player now and then.
     vehicleWorld.npcs.attention = playerHandle.presentation.view.root.position;
     linkCharacterMaterial(playerHandle.presentation.view.rig.mesh.material as THREE.Material, shared);
@@ -350,7 +355,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
   let missionStage: MissionHandle['stage'] | null = null;
   // Saves (IndexedDB) for normal play; benchmarks keep no state.
   const saves = playerHandle && !params.bench ? await SaveService.open(engine) : null;
-  if (playerHandle && driving) {
+  if (playerHandle && driving && forces) {
     const host = new MenuHost(engine, playerHandle);
     scheduler.addRender(host.createSystem());
     const combat = setupCombat(engine, vehicleWorld, playerHandle, driving, waterQuery, population.crowd);
@@ -464,6 +469,7 @@ export async function setupCityScene(engine: Engine, city: CityDef): Promise<voi
       host,
       handle: playerHandle,
       driving,
+      forces,
       combat,
       audio,
       streamer,

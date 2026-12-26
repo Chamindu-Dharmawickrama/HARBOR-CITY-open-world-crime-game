@@ -377,6 +377,88 @@ test.describe('M3 — vehicles', () => {
     expect(errors).toEqual([]);
   });
 
+  test('REG-R07: a crash shakes the picture and the bonnet view leans, unless the menu says otherwise', async ({
+    page,
+  }) => {
+    interface Forces {
+      blows: number;
+      pulses: number;
+      shaken: number;
+      horizon: number;
+    }
+    const errors = await bootGame(page, BOOT);
+    await toPad(page, 'barrier');
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    /** Furthest the shake turns the picture in the next simulated 1.5 s, looked at in every frame (degrees). */
+    const shaken = (): Promise<number> =>
+      page.evaluate(async () => {
+        const api = window.__HARBOR__;
+        if (!api) return -1;
+        const end = api.tick() + 90;
+        let most = 0;
+        while (api.tick() < end) {
+          most = Math.max(most, (api.probe('forces') as { shaken: number }).shaken);
+          await new Promise((done) => requestAnimationFrame(done));
+        }
+        return most;
+      });
+    const forces = (): Promise<Forces> => probe<Forces>(page, 'forces');
+
+    // Setting off moves nothing; the wall does.
+    await key(page, 'KeyW', true);
+    await waitTicks(page, 20);
+    expect(await forces()).toMatchObject({ blows: 0, pulses: 0, shaken: 0 });
+    await waitProbe<Forces>(page, 'forces', (f) => f.blows > 0, 30);
+    await key(page, 'KeyW', false);
+    expect((await forces()).pulses).toBeGreaterThan(0);
+    await waitTicks(page, 240);
+    expect((await forces()).shaken).toBe(0);
+    await command(page, 'jolt 45');
+    const most = await shaken();
+    expect(most).toBeGreaterThan(0.4);
+    expect(most).toBeLessThan(5);
+
+    // On its side, seen from the bonnet.
+    await tap(page, 'KeyV');
+    await waitTicks(page, 5);
+    await tap(page, 'KeyV');
+    await command(page, 'flip left');
+    await waitTicks(page, 60);
+    expect(Math.abs((await forces()).horizon)).toBeGreaterThan(60);
+    await screenshot(page, 'M3', 'bonnet-on-its-side');
+
+    // All of it off, and a wider view.
+    await page.keyboard.press('Escape');
+    await page.getByTestId('menu-settings').click();
+    await expect(page.getByTestId('option-cameraShake')).toHaveValue('12');
+    await page.getByTestId('option-cameraShake').fill('0');
+    await page.getByTestId('option-fieldOfView').fill('80');
+    await page.getByTestId('option-cameraTilt').uncheck();
+    await page.getByTestId('option-vibration').uncheck();
+    await screenshot(page, 'M3', 'settings-camera');
+    await page.getByTestId('menu-back').click();
+    await page.getByTestId('menu-resume').click();
+    await expect(page.getByTestId('pause-menu')).toBeHidden();
+    const { pulses } = await forces();
+    await command(page, 'jolt 45');
+    expect(await shaken()).toBe(0);
+    expect(await forces()).toMatchObject({ pulses });
+    expect((await forces()).horizon).toBeCloseTo(0, 3);
+    expect((await probe<{ fov: number }>(page, 'playerCamera')).fov).toBeCloseTo(80, 1);
+
+    // Thrown off a motorbike they are no longer on it, but they have felt it.
+    await toPad(page, 'barrier');
+    await command(page, 'spawncar sprint enter');
+    await phase(page, 'driving');
+    const { blows } = await forces();
+    await key(page, 'KeyW', true);
+    await phase(page, 'foot');
+    await key(page, 'KeyW', false);
+    expect((await forces()).blows).toBeGreaterThan(blows);
+    expect(errors).toEqual([]);
+  });
+
   test('ride a motorbike and pilot a boat', async ({ page }) => {
     const errors = await bootGame(page, BOOT);
     await toPad(page);

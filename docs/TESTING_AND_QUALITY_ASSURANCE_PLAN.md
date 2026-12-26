@@ -205,6 +205,7 @@ removes the mark. When a test starts to pass by accident, Vitest reports that as
 | `vehicle-wrecks.int.test.ts` | REG-V05 |
 | `occupants.int.test.ts` | REG-V09 |
 | `traces.int.test.ts` | REG-V10 |
+| `forces.int.test.ts` | REG-R07 |
 | `people-and-cars.int.test.ts` | REG-K03, REG-K05 to REG-K07, REG-S02 |
 | `falls.int.test.ts` | REG-K04, REG-C01 |
 | `display-rate.int.test.ts` | REG-R01, REG-R02, PV-7 |
@@ -400,7 +401,7 @@ section 4.
 | **REG-R04** | A worker is stopped while chunks are on their way | All chunks arrive within 10 s | They never arrive | Unit | P1-10 |
 | **REG-R05** | Street scenario against the last build | At least 1.2 ms less after P1-14; bones are not part of the scene | 10.7 ms | Bench | P1-14, P7-01 |
 | **REG-R06** | Processor slowed to half | At least 45 frames per second after 20 s; at most one change in 10 s | No reaction | Unit, Bench | P7-02 |
-| **REG-R07** | A crash and a blast with the setting on and off | The camera moves within its limit; no movement when off | None | Unit | P3-07 |
+| **REG-R07** | A crash and a blast with the setting on and off | The camera moves within its limit; no movement when off | None | Unit, Rig, Browser | P3-07 |
 | **REG-R08** | 200 people are created | At most 16 body shapes, below 0.5 ms per person | One mesh each, 6 ms | Unit | P7-03 |
 | **REG-R09** | Ten minutes without change in stashes; 500 vehicles come and go | No uploads without a change; the maps are empty again | Uploads every frame, map grows | Unit | P7-04 |
 | **REG-R10** | Take away and return the graphics context (`WEBGL_lose_context`) | Pause with a message; same brightness within 3 % afterwards | White, then darker | Browser | P1-10 |

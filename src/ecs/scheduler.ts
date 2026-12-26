@@ -1,3 +1,4 @@
+import { FIXED_STEP_SECONDS } from '../core/loop';
 import type { Profiler } from '../core/profiler';
 
 /** Fixed-step phases, run in this order every simulation tick. */
@@ -30,6 +31,11 @@ export interface RenderContext {
   /** Wall-clock duration of this frame in seconds (clamped). */
   readonly frameSeconds: number;
   readonly time: number;
+}
+
+/** The moment that a picture shows, in simulated seconds: it lies between the last two steps. */
+export function pictureTime(ctx: RenderContext): number {
+  return ctx.time - (1 - ctx.alpha) * FIXED_STEP_SECONDS;
 }
 
 export interface FixedSystem {

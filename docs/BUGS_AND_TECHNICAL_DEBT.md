@@ -106,7 +106,7 @@ finding is fixed; its text below still describes the state at the audit.
 | R-04 | A crashed mesh worker leaves holes in the city | Medium | code | P1-10, done |
 | R-05 | Half of the main thread goes into draw submission; street level has little reserve | High | measured | P1-14, done; P7-01 |
 | R-06 | Quality never adapts to the machine | Medium | code | P7-02 |
-| R-07 | Crashes and blasts do not move the camera or the controller | Medium | code | P3-07 |
+| R-07 | Crashes and blasts do not move the camera or the controller | Medium | code | P3-07, done |
 | R-08 | Every person has a unique mesh | Medium | code | P7-03 |
 | R-09 | Small avoidable costs | Low | code | P7-04 |
 | R-10 | A lost graphics context leaves a white screen while the game runs on | Medium | play | P1-10, done |

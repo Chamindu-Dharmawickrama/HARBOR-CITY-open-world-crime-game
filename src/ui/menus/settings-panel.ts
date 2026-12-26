@@ -1,6 +1,7 @@
 import {
   CRASH_INJURIES,
   type CrashInjuries,
+  GAMEPLAY_LIMITS,
   GRAPHICS_LIMITS,
   GRAPHICS_PRESETS,
   type GameplaySettings,
@@ -30,6 +31,12 @@ const GAMEPLAY_ROWS: readonly { key: GameplaySwitch; label: string; help: string
   { key: 'minimapRotates', label: 'Minimap turns with the camera', help: 'Off: north is always up' },
   { key: 'subtitles', label: 'Subtitles', help: 'Mission dialogue and radio lines' },
   { key: 'hints', label: 'Tutorial hints', help: 'Key hints at the top of the screen' },
+  { key: 'vibration', label: 'Controller vibration', help: 'Crashes, blasts, wounds and your own shots' },
+  {
+    key: 'cameraTilt',
+    label: 'View leans with the vehicle',
+    help: 'From the bonnet and the seat; off: always level',
+  },
 ];
 
 const INJURY_LABELS: Readonly<Record<CrashInjuries, string>> = {
@@ -51,6 +58,48 @@ const SCREEN_LABELS: Readonly<Record<ScreenMode, string>> = {
 
 function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
+}
+
+function degrees(value: number): string {
+  return `${Math.round(value)}°`;
+}
+
+/** A slider with its value as text beside it. */
+class SliderRow {
+  readonly element = document.createElement('label');
+  private readonly input = document.createElement('input');
+  private readonly value = document.createElement('span');
+
+  constructor(
+    label: string,
+    private readonly limits: { readonly min: number; readonly max: number; readonly step: number },
+    testid: string,
+    private readonly text: (value: number) => string,
+    apply: (value: number) => void,
+  ) {
+    this.element.className = 'hc-slider';
+    const name = document.createElement('span');
+    name.textContent = label;
+    // The page counts in steps: whole numbers, so that nothing is lost by rounding.
+    const { input, value } = this;
+    input.type = 'range';
+    input.min = String(Math.round(limits.min / limits.step));
+    input.max = String(Math.round(limits.max / limits.step));
+    input.step = '1';
+    input.dataset['testid'] = testid;
+    value.className = 'hc-audio-value';
+    input.addEventListener('input', () => {
+      const v = Number(input.value) / Math.round(1 / limits.step);
+      value.textContent = text(v);
+      apply(v);
+    });
+    this.element.append(name, input, value);
+  }
+
+  show(value: number): void {
+    this.input.value = String(Math.round(value / this.limits.step));
+    this.value.textContent = this.text(value);
+  }
 }
 
 /** A row with a list to pick one of `values` from. */
@@ -78,7 +127,7 @@ function choice<T extends string>(
   return [row, select];
 }
 
-/** Gameplay options (checkboxes, injuries in crashes) and graphics (screen mode, preset, resolution, view distance). */
+/** Gameplay options (checkboxes, injuries in crashes, camera) and graphics (screen mode, preset, resolution, view distance). */
 export class SettingsPanel {
   readonly gameplay: HTMLDivElement;
   readonly graphics: HTMLDivElement;
@@ -87,10 +136,10 @@ export class SettingsPanel {
   private readonly screen: HTMLSelectElement;
   private readonly preset: HTMLSelectElement;
   private readonly presetNote: HTMLParagraphElement;
-  private readonly resolution: HTMLInputElement;
-  private readonly resolutionValue: HTMLSpanElement;
-  private readonly distance: HTMLInputElement;
-  private readonly distanceValue: HTMLSpanElement;
+  private readonly resolution: SliderRow;
+  private readonly distance: SliderRow;
+  private readonly shake: SliderRow;
+  private readonly view: SliderRow;
 
   constructor(private readonly model: SettingsModel) {
     this.gameplay = document.createElement('div');
@@ -125,7 +174,16 @@ export class SettingsPanel {
     const injuryNote = document.createElement('p');
     injuryNote.className = 'hc-option-note';
     injuryNote.textContent = 'What a crash does to you at the wheel. Realistic: a wall at full speed kills.';
-    this.gameplay.append(injuryRow, injuryNote);
+    const gameplay = (change: Partial<GameplaySettings>): void =>
+      this.model.setGameplay({ ...this.model.getGameplay(), ...change });
+    const { cameraShake, fieldOfView } = GAMEPLAY_LIMITS;
+    this.shake = new SliderRow('Camera shake', cameraShake, 'option-cameraShake', percent, (v) =>
+      gameplay({ cameraShake: v }),
+    );
+    this.view = new SliderRow('Field of view', fieldOfView, 'option-fieldOfView', degrees, (v) =>
+      gameplay({ fieldOfView: v }),
+    );
+    this.gameplay.append(injuryRow, injuryNote, this.shake.element, this.view.element);
 
     this.graphics = document.createElement('div');
     this.graphics.className = 'hc-options';
@@ -148,48 +206,22 @@ export class SettingsPanel {
     this.presetNote = document.createElement('p');
     this.presetNote.className = 'hc-option-note';
 
-    const slider = (
-      label: string,
-      limits: { min: number; max: number; step: number },
-      testid: string,
-      apply: (value: number) => void,
-    ): [HTMLLabelElement, HTMLInputElement, HTMLSpanElement] => {
-      const row = document.createElement('label');
-      row.className = 'hc-slider';
-      const text = document.createElement('span');
-      text.textContent = label;
-      const input = document.createElement('input');
-      input.type = 'range';
-      input.min = String(Math.round(limits.min * 100));
-      input.max = String(Math.round(limits.max * 100));
-      input.step = String(Math.round(limits.step * 100));
-      input.dataset['testid'] = testid;
-      const value = document.createElement('span');
-      value.className = 'hc-audio-value';
-      input.addEventListener('input', () => {
-        value.textContent = `${input.value}%`;
-        apply(Number(input.value) / 100);
-      });
-      row.append(text, input, value);
-      return [row, input, value];
-    };
-    const [resolutionRow, resolution, resolutionValue] = slider(
-      'Resolution scale',
-      GRAPHICS_LIMITS.resolutionScale,
-      'option-resolution',
-      (v) => this.model.setGraphics({ ...this.model.getGraphics(), resolutionScale: v }),
+    const graphics = (change: Partial<GraphicsSettings>): void =>
+      this.model.setGraphics({ ...this.model.getGraphics(), ...change });
+    const { resolutionScale: resolution, viewDistance: distance } = GRAPHICS_LIMITS;
+    this.resolution = new SliderRow('Resolution scale', resolution, 'option-resolution', percent, (v) =>
+      graphics({ resolutionScale: v }),
     );
-    const [distanceRow, distance, distanceValue] = slider(
-      'View distance',
-      GRAPHICS_LIMITS.viewDistance,
-      'option-distance',
-      (v) => this.model.setGraphics({ ...this.model.getGraphics(), viewDistance: v }),
+    this.distance = new SliderRow('View distance', distance, 'option-distance', percent, (v) =>
+      graphics({ viewDistance: v }),
     );
-    this.resolution = resolution;
-    this.resolutionValue = resolutionValue;
-    this.distance = distance;
-    this.distanceValue = distanceValue;
-    this.graphics.append(screenRow, presetRow, this.presetNote, resolutionRow, distanceRow);
+    this.graphics.append(
+      screenRow,
+      presetRow,
+      this.presetNote,
+      this.resolution.element,
+      this.distance.element,
+    );
     this.refresh();
   }
 
@@ -197,6 +229,8 @@ export class SettingsPanel {
     const g = this.model.getGameplay();
     for (const [key, input] of this.checks) input.checked = g[key];
     this.injuries.value = g.crashInjuries;
+    this.shake.show(g.cameraShake);
+    this.view.show(g.fieldOfView);
     const gfx = this.model.getGraphics();
     this.screen.value = gfx.screenMode;
     this.preset.value = gfx.preset;
@@ -208,9 +242,7 @@ export class SettingsPanel {
       : gfx.preset !== active
         ? `Running ${active}: ${PRESET_LABELS[gfx.preset]} applies the next time the game starts.`
         : 'Low suits integrated graphics; High needs a dedicated GPU.';
-    this.resolution.value = String(Math.round(gfx.resolutionScale * 100));
-    this.resolutionValue.textContent = percent(gfx.resolutionScale);
-    this.distance.value = String(Math.round(gfx.viewDistance * 100));
-    this.distanceValue.textContent = percent(gfx.viewDistance);
+    this.resolution.show(gfx.resolutionScale);
+    this.distance.show(gfx.viewDistance);
   }
 }

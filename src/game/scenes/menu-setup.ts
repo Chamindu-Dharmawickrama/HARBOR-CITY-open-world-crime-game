@@ -11,6 +11,7 @@ import type { SettingsModel } from '../../ui/menus/settings-panel';
 import type { ChunkStreamer } from '../../world/streaming/chunk-streamer';
 import type { PlayerVehicleController } from '../../vehicles/player/player-vehicle-controller';
 import type { Engine } from '../engine';
+import type { FeltForces } from '../felt-forces';
 import type { HostedScreen, MenuHost } from '../menu-host';
 import type { SaveService } from '../save-service';
 import { audioPanelModel } from './audio-setup';
@@ -31,6 +32,7 @@ export interface MenuSceneDeps {
   readonly host: MenuHost;
   readonly handle: PlayerHandle;
   readonly driving: PlayerVehicleController;
+  readonly forces: FeltForces;
   readonly combat: CombatHandle;
   readonly audio: AudioEngine;
   readonly streamer: ChunkStreamer;
@@ -60,7 +62,7 @@ export interface MenuHandle {
  */
 export function setupMenus(engine: Engine, deps: MenuSceneDeps): MenuHandle {
   const { scheduler, probes, input, root, settings, params } = engine;
-  const { host, handle, driving, combat, map, missions, economy, saves } = deps;
+  const { host, handle, driving, forces, combat, map, missions, economy, saves } = deps;
   const { player } = handle;
 
   // ---- settings applied to the game --------------------------------------------------------------
@@ -68,6 +70,10 @@ export function setupMenus(engine: Engine, deps: MenuSceneDeps): MenuHandle {
     const g = s.gameplay;
     driving.manualGearbox = g.manualGearbox;
     driving.crashInjuries = g.crashInjuries;
+    driving.chase.tilt = g.cameraTilt;
+    driving.chase.fieldOfView = handle.camera.orbit.fieldOfView = g.fieldOfView;
+    forces.shake.amount = g.cameraShake;
+    forces.rumble.on = g.vibration;
     combat.player.options.lockOn = g.lockOn;
     combat.player.options.softAssist = g.aimAssist;
     map.rotates = g.minimapRotates;

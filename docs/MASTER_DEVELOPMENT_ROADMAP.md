@@ -672,7 +672,7 @@ that; it alters no pose.
 ### The tasks, matched to the code
 
 Started on 2026-12-26 on the branch `phase-3-vehicles`. The owner's order: P3-01 and P3-02 first, then the driving test (HT-2)
-before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 followed. The crash test (HT-3) was passed the same day, which opened P3-05 and P3-06. The table above stays the order; this is what the code adds to it.
+before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 followed. The crash test (HT-3) was passed the same day, which opened P3-05 and P3-06; P3-07 came after that. The table above stays the order; this is what the code adds to it.
 
 **P3-01 · Surfaces and grip** · **done**
 - One table for all kinds of ground, `src/content/surfaces.ts`: grip dry and wet, how much soft ground holds a wheel back, bumps,
@@ -857,6 +857,31 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
 - *Not done:* marks are not saved, and rain does not wash away old ones. There is no sound for scraping (Phase 6).
 - *To look at:* `tpplayer pad`, `spawncar brakker enter`, then brake hard or turn with the handbrake; `viewcar rear 14 11` shows it from above. `weather rain 0` for the
   spray, `harm flat 0` for a rim on the road. `traces off` and `traces on` compare, `traces clear` wipes the marks away.
+
+**P3-07 · Camera and controller** · **done**
+- The picture moves only when something hits the player. The rules are in one place (`src/game/felt-forces.ts`):
+
+  | Cause | Felt from | Strongest at |
+  |---|---|---|
+  | Crash of the own vehicle | A change of speed of 6 km/h | 75 km/h |
+  | Blast | 5 times its radius (45 m for a grenade), weaker with every metre | The centre |
+  | Hit by a vehicle on foot | Any touch | Thrown over |
+  | Landing on their feet | A drop of 2 m; a jump is nothing | 10 m |
+
+- *How it moves* (`src/rendering/camera/camera-shake.ts`): first a nod the way the head goes (forward in a frontal crash, to the side that is hit), then a short
+  trembling, all of it over after 0.4 to 1.1 s. It only turns the picture and never moves the camera, so it cannot end up in a wall. The limit is 4° up or
+  down at 100 %; a light blow never cuts off what is left of a hard one. Through a scope it is not worse than without.
+- *Views from the bonnet and the seat* lean with the vehicle: about 3° in a fast bend, all the way round in a rollover. On its roof the bonnet view was below
+  the ground; now it comes closer to the car. The views from behind stay level.
+- *The controller vibrates* with the same blows, and shortly with wounds and own shots. These two do not move the picture, because that would spoil the aim. Chrome, Edge and
+  Safari can do it with most controllers; elsewhere nothing happens. Only while the player is using the controller.
+- *Settings → Gameplay:* "Camera shake" (0 to 100 %, starts at 60 %), "Field of view" (50 to 85°, starts at 62° as before), "View leans with the vehicle" and "Controller
+  vibration". At 0 % nothing moves. Old settings are kept (version 7).
+- *Not done:* no shaking from bad roads, scraping along a wall or a hard landing on the wheels. Vibration is tested with a pretended controller only: a real one has to be
+  tried by hand.
+- *Cost:* nothing while nothing happens; a few sums per picture for a second after a blow.
+- *To look at:* `tpplayer barrier`, `spawncar meridian enter`, drive into the wall. `jolt 30`, `jolt 80` or `jolt 60 left` give a blow without a crash. V changes the view; `flip left` and
+  `flip roof` lay the car down. For a blast: stand beside a car and use `explode`.
 
 **K-12 · Roadblocks** · **done** (own commit)
 - The police cars of a roadblock were set up inside each other and flew 2.5 to 5 m into the air. They now stand side by side across the road. The

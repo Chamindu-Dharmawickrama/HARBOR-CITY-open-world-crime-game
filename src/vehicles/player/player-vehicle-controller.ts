@@ -5,7 +5,8 @@ import type { PlayerCameraSystem, PlayerPresentation } from '../../characters/pl
 import type { EventBus, GameEvents } from '../../core/events';
 import type { Vec2Out } from '../../core/input/deadzone';
 import type { InputSystem } from '../../core/input/input-system';
-import type { FixedContext, RenderContext } from '../../ecs/scheduler';
+import { pictureTime, type FixedContext, type RenderContext } from '../../ecs/scheduler';
+import type { CameraShake } from '../../rendering/camera/camera-shake';
 import { ChaseCamera, type ChaseTarget } from '../../rendering/camera/chase-camera';
 import type { CameraCollision } from '../../rendering/camera/orbit-camera';
 import type { CrashInjuries } from '../../save/settings-store';
@@ -106,6 +107,8 @@ export class PlayerVehicleController {
   manualGearbox = false;
   /** How badly crashes hurt the player (a setting). */
   crashInjuries: CrashInjuries = 'mild';
+  /** Shakes the picture after a blow. */
+  shake: CameraShake | null = null;
   private readonly blows = new CrashBlows(() => this.player.simulated);
   /** Keyboard/stick → smooth steering, throttle and brake. */
   readonly driveInput = new DriveInputShaper();
@@ -120,7 +123,7 @@ export class PlayerVehicleController {
     private readonly exits: ExitSpots,
     private readonly input: InputSystem,
     private readonly bus: EventBus<GameEvents>,
-    camera: THREE.PerspectiveCamera,
+    private readonly camera: THREE.PerspectiveCamera,
     private readonly collision: CameraCollision,
   ) {
     this.chase = new ChaseCamera(camera, collision);
@@ -300,6 +303,7 @@ export class PlayerVehicleController {
     this.seat.steer = v.sim.controls.steer;
     this.seat.hidden = this.chase.mode === 'interior' && this.phase === 'driving' && v.def.kind !== 'bike';
     this.chase.update(t, this.look.x, this.look.y, ctx.frameSeconds);
+    this.shake?.apply(this.camera, pictureTime(ctx));
   }
 
   // ---- getting in --------------------------------------------------------------------------------

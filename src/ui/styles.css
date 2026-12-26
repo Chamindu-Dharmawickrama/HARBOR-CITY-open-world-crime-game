@@ -432,6 +432,10 @@ body {
   gap: 8px;
 }
 
+.hc-options .hc-slider > span:first-child {
+  width: 160px;
+}
+
 .hc-slider input {
   width: 150px;
   accent-color: var(--hc-accent);

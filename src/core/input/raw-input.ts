@@ -97,4 +97,6 @@ export interface InputSource {
   readonly id: string;
   readonly raw: RawInputState;
   poll?(): void;
+  /** Shakes the device for `seconds` (heavy and light motor, 0 … 1; both 0 = stop), if it can. */
+  vibrate?(strong: number, weak: number, seconds: number): void;
 }

@@ -22,11 +22,17 @@ const CHASE = {
   lookReturnDelay: 1.4,
   fov: 62,
   fovBoost: 14,
+  /** The bonnet view keeps this far from what the vehicle lies on (m). */
+  hoodRadius: 0.2,
 } as const;
 
 const fwd = new THREE.Vector3();
 const local = new THREE.Vector3();
+const up = new THREE.Vector3();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const turn = new THREE.Quaternion();
+/** Cameras look along −Z, vehicles drive along +Z. */
+const TURNED = new THREE.Quaternion(0, 1, 0, 0);
 
 /**
  * Vehicle camera: chase (near/far) behind the vehicle's heading with damped yaw, look-around that
@@ -40,6 +46,10 @@ export class ChaseCamera {
   lookYaw = 0;
   lookPitch = 0;
   distance = 6;
+  /** Field of view at walking pace (degrees, up and down); it widens with the speed. */
+  fieldOfView: number = CHASE.fov;
+  /** The views from the bonnet and the seat lean with the vehicle; otherwise the horizon stays level. */
+  tilt = true;
   readonly position = new THREE.Vector3();
   readonly pivot = new THREE.Vector3();
   blocked = false;
@@ -87,17 +97,23 @@ export class ChaseCamera {
       this.yaw = dampAngle(this.yaw, behind, 2.5 + Math.min(4, target.speed * 0.15), dt);
     }
     const camera = this.camera;
-    const fov = CHASE.fov + Math.min(CHASE.fovBoost, Math.max(0, target.speed - 8) * 0.3);
+    const fov = this.fieldOfView + Math.min(CHASE.fovBoost, Math.max(0, target.speed - 8) * 0.3);
 
     if (this.mode === 'hood' || this.mode === 'interior') {
       local.copy(
         this.mode === 'hood' ? local.set(0, target.height + 0.15, target.length * 0.22) : target.eye,
       );
       this.position.copy(local).applyQuaternion(target.quaternion).add(target.position);
+      if (this.mode === 'hood') this.keepAboveGround(target);
       this.pivot.copy(this.position);
       camera.position.copy(this.position);
-      euler.set(this.lookPitch + Math.asin(clamp(fwd.y, -1, 1)), behind + this.lookYaw, 0, 'YXZ');
-      camera.quaternion.setFromEuler(euler);
+      if (this.tilt) {
+        turn.setFromEuler(euler.set(this.lookPitch, this.lookYaw, 0, 'YXZ'));
+        camera.quaternion.copy(target.quaternion).multiply(TURNED).multiply(turn);
+      } else {
+        euler.set(this.lookPitch + Math.asin(clamp(fwd.y, -1, 1)), behind + this.lookYaw, 0, 'YXZ');
+        camera.quaternion.setFromEuler(euler);
+      }
       this.distance = 0;
       this.blocked = false;
     } else {
@@ -136,5 +152,23 @@ export class ChaseCamera {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
+  }
+
+  /** The bonnet view is above the roof: under a vehicle that lies on it, that is in the ground. Then it comes closer. */
+  private keepAboveGround(target: ChaseTarget): void {
+    up.set(0, 1, 0).applyQuaternion(target.quaternion);
+    const want = target.height / 2 + 0.15;
+    const { x, y, z } = this.position;
+    const free = this.collision.sweep(
+      x - up.x * want,
+      y - up.y * want,
+      z - up.z * want,
+      up.x,
+      up.y,
+      up.z,
+      CHASE.hoodRadius,
+      want,
+    );
+    this.position.addScaledVector(up, free - want);
   }
 }
