@@ -110,6 +110,8 @@ export class PursuitDriver {
   private readonly look = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
   private readonly planned = { x: Infinity, z: Infinity };
   private planTimer = 0;
+  /** How far the vehicle is from its route (m). */
+  private off = Infinity;
   private stuck = 0;
   private reverse = 0;
   private reverseSteer = 0;
@@ -256,8 +258,8 @@ export class PursuitDriver {
       this.ensureRoute(p.x, p.z, o.x, o.z, fwd.x, fwd.z, o.kind === 'chase');
       const f = this.follower;
       if (f?.active) {
-        const off = f.track(p.x, p.z);
-        if (off > 10) this.planTimer = 0;
+        this.off = f.track(p.x, p.z);
+        if (this.off > 10) this.planTimer = 0;
         const ld = Math.max(5, Math.min(18, 4 + 0.6 * Math.abs(speed)));
         f.lookahead(ld - v.def.wheelbase / 2, this.look);
         aimX = this.look.x;
@@ -340,8 +342,14 @@ export class PursuitDriver {
       f.set(this.route, this.loc.s);
       return;
     }
+    // In a junction the ways of all turns lie side by side: a new route goes on from the one already begun.
+    const begun = f.inJunction && this.off < 3;
+    if (begun) {
+      this.loc.lane = f.lanes[f.index];
+      this.loc.s = f.s;
+    }
     if (
-      !router.locate(x, z, 14, this.loc, hx, hz) ||
+      (!begun && !router.locate(x, z, 14, this.loc, hx, hz)) ||
       !router.locate(gx, gz, 60, this.goalLoc, 0, 0, false) ||
       !router.route(this.loc.lane, this.goalLoc.lane, this.route)
     ) {

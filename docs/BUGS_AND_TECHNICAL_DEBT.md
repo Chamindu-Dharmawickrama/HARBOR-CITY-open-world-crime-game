@@ -47,6 +47,7 @@ finding is fixed; its text below still describes the state at the audit.
 | K-11 | A flat wall stops a car that slides along it | High | test | P3-02, done |
 | K-12 | The police cars of a roadblock fly into the air | High | test, play | P3-03, done |
 | K-13 | Traffic lights and bins stand in the way of the traffic | Medium | test | P3-08, done |
+| K-14 | Some ways through junctions cannot be driven | Medium | test | P3-08, done |
 | V-01 | Wheels never come off | Medium | test | P1-08, done |
 | V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08, done |
 | V-03 | Landing on the roof does no damage | High | test | P1-08, done |
@@ -810,6 +811,23 @@ the kerb of one lies on the road of the other. **Responsible.** `placeProps()` (
 later). **Fix.** `clearLanes()`: once the lanes are known, whatever is closer than 1.7 m to the middle of one moves to
 the nearest clear place, up to 9 m away. The numbers of the props stay, so the lights still show the right signal. **Risk.**
 Low.
+
+### K-14 · Some ways through junctions cannot be driven
+
+Confirmed (test) · Found and fixed in P3-08 · Test: REG-K14
+
+**What happens.** Cars of the traffic ran up to 6 m wide in junctions, met others or hit walls. Of the 3,573 ways through the
+junctions of the city 62 folded back on themselves, 143 turned more sharply than 2 m of radius (a car needs 4 to 5 m), and
+for some lanes a right turn of 130° and more was the only way on. A few lanes ended in a tiny hook: a car that did not
+reach its tip stayed on that lane for good and drove straight on, across the next junctions. **Why.** The way was a curve
+toward the point where the lines of both lanes cross, also when that lies behind the car. The hook came from a corner of
+the road a hand's breadth before its end, moved sideways for the lane. **Responsible.** `buildLaneGraph()`,
+`trimPolyline3()`. **Fix.** `junctionPath()` starts and ends along the lanes, turns as gently as there is room for and stays
+on the road. Turns sharper than 120° are closed where the road has another way on, and every lane leads somewhere. Corners
+less than 1 m before the end of a road are left out. **Also.** Because the ways of all turns now lie side by side for
+longer, a police or mission car that planned its route anew inside a junction could be put on the wrong one; it now goes
+on from the one it has begun. **Risk.** Medium: every route in the city changes a little. The missions, jobs and timed drives
+were tested again.
 
 ### V-01 · Wheels never come off
 

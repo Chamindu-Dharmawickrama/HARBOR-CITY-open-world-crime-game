@@ -322,6 +322,8 @@ describe('REG-N06: traffic stops for everybody on foot', () => {
     const { car, vehicle } = entry;
     const at = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
     city.net.sample(car.lane, car.front + 32, at);
+    // The crowd takes away whoever is far from the camera.
+    rig.engine.gfx.camera.position.set(at.x, at.y + 1.7, at.z);
     const npc = enter(rig, at);
     const nose = noseOf(vehicle.def.id);
     let gap = Infinity;

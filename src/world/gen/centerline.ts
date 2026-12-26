@@ -79,6 +79,9 @@ export function chainCenterline(
   return trimPolyline3(raw, startTrim, endTrim);
 }
 
+/** Corners closer than this to the ends of a line are left out: beside it they would stick out past the end (m). */
+const CORNER_BEFORE_END = 1;
+
 /** Removes `start` metres from the beginning and `end` metres from the end (XZ distance). */
 export function trimPolyline3(points: Point3[], start: number, end: number): Point3[] {
   const total = polylineLength3(points);
@@ -92,7 +95,7 @@ export function trimPolyline3(points: Point3[], start: number, end: number): Poi
   let acc = 0;
   for (let i = 1; i < points.length; i++) {
     acc += distance(points[i - 1], points[i]);
-    if (acc > start + 1e-6 && acc < total - end - 1e-6) out.push(points[i]);
+    if (acc > start + CORNER_BEFORE_END && acc < total - end - CORNER_BEFORE_END) out.push(points[i]);
   }
   out.push(pointAtDistance(points, total - end));
   return out;

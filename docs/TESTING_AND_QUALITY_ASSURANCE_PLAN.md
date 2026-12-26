@@ -305,6 +305,7 @@ section 4.
 | **REG-K10** | Player and car against crane, water tank, air-conditioning unit, billboard | Both are stopped | No resistance | City, Browser | P1-11 |
 | **REG-K11** | Sedan at 40 and 60 km/h along a flat wall, at 10 to 34° | Every push is square to the wall, ± 3° | Up to 20° off, up to 9 m/s against the way of the car | Rig | P3-02 |
 | **REG-K13** | All lanes of three cities, all props | Nothing lower than 3 m within 1.25 m of the middle of a lane | 36 props in the way | City data | P3-08 |
+| **REG-K14** | All ways through the junctions of three cities; a car at the end of every lane | None folds back; no car stays behind on its lane | 17 to 36 folded per city, cars lost on 3 lanes | City data, traffic model | P3-08 |
 
 ### Vehicles
 

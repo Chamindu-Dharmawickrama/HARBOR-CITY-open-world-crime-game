@@ -296,6 +296,11 @@ export class RouteFollower {
     return this.lanes.length > 0;
   }
 
+  /** Is the vehicle on its way through a junction? */
+  get inJunction(): boolean {
+    return this.active && this.net.connector[this.lanes[this.index]] === 1;
+  }
+
   /** Distance left to the end of the route (m). */
   get remaining(): number {
     const net = this.net;
