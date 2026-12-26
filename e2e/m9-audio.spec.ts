@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { SETTINGS_VERSION } from '../src/save/settings-store';
 import { bootGame, probe, runCommand, screenshot, waitProbe, waitTicks } from './helpers';
 
 interface AudioProbe {
@@ -209,7 +210,7 @@ test.describe('M9 — audio and radio', () => {
     await audio(page, (x) => x.buses['music'] < 0.001, 10_000);
     await screenshot(page, 'M9', 'audio-panel');
     const settings = await probe<SettingsProbe>(page, 'settings');
-    expect(settings.version).toBe(6);
+    expect(settings.version).toBe(SETTINGS_VERSION);
     expect(settings.audio.volumes['radio']).toBeCloseTo(0.4, 5);
     expect(settings.audio.volumes['music']).toBeCloseTo(0.3, 5);
     expect(settings.audio.muted['music']).toBe(true);
