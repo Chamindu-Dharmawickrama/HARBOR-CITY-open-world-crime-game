@@ -77,10 +77,6 @@ interface Headline {
   brakeG: number;
   frontBias?: number;
   motion: BodyMotion;
-  /** The suspension before P3-02 (`suspensionBefore`): static sag (m), damping ratio, anti-roll bars. */
-  sag: number;
-  damping?: number;
-  antiRoll?: number;
   liftArea?: number;
   steerDeg?: number;
   /** Front slip angle full lock asks for at speed, as a multiple of the tyre's peak slip angle. */
@@ -139,8 +135,8 @@ const STOP_SHARE = 0.5;
 const STOP_WEIGHTS = 6;
 
 /** Springs for the ride frequencies, dampers for the sway, anti-roll bars and roll centre for the lean. */
-function suspensionOf(h: Headline, roll = h.motion.roll): SuspensionSpec {
-  const { hz, damping } = h.motion;
+function suspensionOf(h: Headline): SuspensionSpec {
+  const { hz, damping, roll } = h.motion;
   const wheels = h.style === 'bike' ? 1 : 2;
   const frontShare = (h.wheelbase / 2 + h.comForward) / h.wheelbase;
   const [front, rear] = hz.map((f) => (2 * Math.PI * f) ** 2);
@@ -177,48 +173,7 @@ function suspensionOf(h: Headline, roll = h.motion.roll): SuspensionSpec {
   };
 }
 
-const headlines = new Map<string, Headline>();
-
-/**
- * Another suspension for a road vehicle, for the console command `bodymotion`: the one before P3-02, with which cars
- * hardly leaned, or the new one with a lean of so many degrees per g. Goes when the owner has approved the new ones
- * (end of Phase 3).
- */
-export function otherSuspension(id: string, which: 'old' | number): SuspensionSpec | null {
-  const h = headlines.get(id);
-  if (!h || (which !== 'old' && h.style === 'bike')) return null;
-  return which === 'old' ? suspensionBefore(h) : suspensionOf(h, which);
-}
-
-function suspensionBefore(h: Headline): SuspensionSpec {
-  const frontShare = (h.wheelbase / 2 + h.comForward) / h.wheelbase;
-  const perAxle = h.style === 'bike' ? 1 : 2;
-  const kFront = (h.mass * G * frontShare) / perAxle / h.sag;
-  const kRear = (h.mass * G * (1 - frontShare)) / perAxle / h.sag;
-  const quarter = h.mass / (perAxle * 2);
-  const critical = 2 * Math.sqrt(((kFront + kRear) / 2) * quarter);
-  const zeta = h.damping ?? 0.38;
-  const restLength = Math.max(0.16, h.sag * 2.6);
-  const tall = h.style === 'van' || h.style === 'bus' || h.style === 'truck';
-  const centre = h.style === 'bike' ? 0.9 : tall ? 0.68 : h.style === 'pickup' ? 0.58 : 0.45;
-  return {
-    restLength,
-    travelFront: restLength,
-    travelRear: restLength,
-    stiffnessFront: kFront,
-    stiffnessRear: kRear,
-    bump: critical * zeta,
-    rebound: critical * zeta * 1.35,
-    stopLength: restLength * 0.1,
-    stopForce: ((kFront + kRear) / 2) * 1.2 * restLength,
-    antiRollFront: (kFront + kRear) * 0.5 * (h.antiRoll ?? 0.6),
-    antiRollRear: (kFront + kRear) * 0.5 * (h.antiRoll ?? 0.6) * 0.75,
-    rollCentre: h.comHeight * centre,
-  };
-}
-
 function build(h: Headline): VehicleDef {
-  headlines.set(h.id, h);
   const [length, width, height] = h.size;
   const vTop = h.topSpeedKmh / 3.6;
   const crr = h.class === 'bus' || h.class === 'armored' || h.class === 'swat' ? 0.009 : 0.012;
@@ -339,7 +294,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     topSpeedKmh: 165,
     brakeG: 1.0,
     motion: { hz: [1.4, 1.55], roll: 4.1, damping: 0.32, rollCentre: 0.45 },
-    sag: 0.075,
     doors: 4,
     seats: 4,
     durability: 900,
@@ -376,7 +330,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     topSpeedKmh: 185,
     brakeG: 1.0,
     motion: { hz: [1.3, 1.45], roll: 3.5, damping: 0.33, rollCentre: 0.45 },
-    sag: 0.08,
     doors: 4,
     seats: 4,
     durability: 1000,
@@ -414,7 +367,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     topSpeedKmh: 185,
     brakeG: 1.0,
     motion: { hz: [1.2, 1.35], roll: 4.2, damping: 0.28, rollCentre: 0.45 },
-    sag: 0.08,
     doors: 4,
     seats: 4,
     durability: 1050,
@@ -455,9 +407,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     tire: { mu: 1.12, peakSlipAngle: 0.12 },
     brakeG: 1.15,
     motion: { hz: [1.7, 1.8], roll: 2.3, damping: 0.42, rollCentre: 0.45 },
-    sag: 0.055,
-    damping: 0.45,
-    antiRoll: 0.8,
     liftArea: 0.4,
     steerDeg: 34,
     yawAssist: 0.3,
@@ -501,7 +450,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     tire: { mu: 1.08 },
     brakeG: 1.05,
     motion: { hz: [1.45, 1.4], roll: 3.1, damping: 0.36, rollCentre: 0.45 },
-    sag: 0.07,
     yawAssist: 0.35,
     doors: 2,
     seats: 4,
@@ -539,8 +487,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     topSpeedKmh: 170,
     brakeG: 0.95,
     motion: { hz: [1.3, 1.65], roll: 4.7, damping: 0.3, rollCentre: 0.55 },
-    sag: 0.1,
-    antiRoll: 0.75,
     doors: 4,
     seats: 4,
     durability: 1300,
@@ -577,8 +523,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     topSpeedKmh: 150,
     brakeG: 0.95,
     motion: { hz: [1.2, 1.4], roll: 5.1, damping: 0.28, rollCentre: 0.6 },
-    sag: 0.1,
-    antiRoll: 0.8,
     doors: 4,
     seats: 3,
     durability: 1300,
@@ -618,8 +562,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     tire: { mu: 0.85 },
     brakeG: 0.5,
     motion: { hz: [1.1, 1.15], roll: 5.4, damping: 0.25, rollCentre: 0.62 },
-    sag: 0.12,
-    antiRoll: 1.0,
     steerDeg: 40,
     doors: 4,
     seats: 2,
@@ -662,7 +604,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     brakeG: 1.05,
     frontBias: 0.72,
     motion: { hz: [2.1, 2.3], roll: 1, damping: 0.38, rollCentre: 0.9 },
-    sag: 0.05,
     steerDeg: 32,
     doors: 0,
     seats: 2,
@@ -703,8 +644,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     tire: { mu: 1.06 },
     brakeG: 1.05,
     motion: { hz: [1.55, 1.65], roll: 2.7, damping: 0.38, rollCentre: 0.45 },
-    sag: 0.07,
-    antiRoll: 0.75,
     doors: 4,
     seats: 4,
     durability: 1500,
@@ -743,8 +682,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     topSpeedKmh: 160,
     brakeG: 0.9,
     motion: { hz: [1.15, 1.3], roll: 4.9, damping: 0.34, rollCentre: 0.62 },
-    sag: 0.1,
-    antiRoll: 0.9,
     doors: 4,
     seats: 4,
     durability: 1600,
@@ -786,8 +723,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     tire: { mu: 0.95 },
     brakeG: 0.85,
     motion: { hz: [1.25, 1.35], roll: 4.3, damping: 0.3, rollCentre: 0.62 },
-    sag: 0.11,
-    antiRoll: 1.0,
     doors: 4,
     seats: 4,
     durability: 3200,
@@ -830,8 +765,6 @@ export const VEHICLES: readonly VehicleDef[] = [
     tire: { mu: 0.9 },
     brakeG: 0.72,
     motion: { hz: [1.2, 1.3], roll: 4.3, damping: 0.3, rollCentre: 0.62 },
-    sag: 0.12,
-    antiRoll: 1.0,
     doors: 2,
     seats: 2,
     durability: 6000,

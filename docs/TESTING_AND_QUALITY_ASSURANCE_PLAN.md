@@ -646,7 +646,7 @@ what you see, then compare it with the last phase.
 | ID | Script | Set-up | Questions |
 |---|---|---|---|
 | HT-1 | Walk through two districts, up a hill, along a wall; aim and move sideways | `tpplayer spawn`, `viewplayer 90 4` | Do feet slide? Does anything shake? Do people walk through things? |
-| HT-2 | Drive five classes on the driving pad, dry and wet | `course`, `tpplayer pad`, `spawncar <model> enter`, `weather rain 0`, `bodymotion old` and `new` | Does each one feel different? Can you catch a slide? |
+| HT-2 | Drive five classes on the driving pad, dry and wet | `course`, `tpplayer pad`, `spawncar <model> enter`, `weather rain 0` | Does each one feel different? Can you catch a slide? |
 | HT-3 | Crash into wall, bin, lamp, car, each at three speeds; drive on with the damaged car | `course`, `tpplayer barrier`, `viewcar front`, `harm` | Does the damage match the speed? Does a wreck look like one, near and far? Is anything too fragile? Is it still fun to drive on? |
 | HT-4 | Stand in a busy street for three minutes, then cause a bump, a crash, a shot | `time 12:00`, `gunshot` | How many different reactions? Too much, too little? |
 | HT-5 | Escape from heat 2, 3 and 4; get arrested once | `heat 3`, `roadblock` | Fair? Do officers do silly things? |

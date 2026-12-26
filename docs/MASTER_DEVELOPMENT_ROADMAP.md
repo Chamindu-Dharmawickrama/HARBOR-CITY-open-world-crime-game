@@ -725,11 +725,11 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
   skid pad, lane change, drift, kerb. New in the tests: a swerve from side to side at 70 km/h, in which no vehicle may tip by more than 14°.
 - *Found on the way:* K-11. A flat wall could stop a car that slides along it, before this task as well (own commit). And each axle needs its
   own end of the travel with its own rubber stop, else the floor hits the road in hard crashes.
-- *Rule 5:* the console command `bodymotion old` brings back the suspension from before, `bodymotion new` the new one, for all vehicles at once
-  and while driving. `bodymotion 6` lets the model that you drive lean 6° per g. The command and the old values go at the end of the phase.
+- *Rule 5:* for the driving test, the console command `bodymotion` brought back the suspension from before. After the owner's approval the command
+  and the old values were removed (end of the phase, 2026-12-26).
 - *Not done:* the camera still follows the car as before (P3-07).
 - *Cost:* none; the same calculation with other numbers.
-- *To look at:* `tpplayer pad`, `spawncar <model> enter`, then `bodymotion old` and `bodymotion new` in the same bend.
+- *To look at:* `tpplayer pad`, `spawncar <model> enter`.
 
 **P3-03 · Zones of damage** · **done**
 - What is hit decides what goes wrong. The rules and all numbers are in `src/vehicles/damage/harm.ts`:

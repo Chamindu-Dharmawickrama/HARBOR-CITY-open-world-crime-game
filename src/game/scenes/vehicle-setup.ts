@@ -7,7 +7,7 @@ import { randomAppearance } from '../../characters/rig/appearance';
 import { createCharacterMaterial } from '../../characters/rig/character-mesh';
 import { ANIMATION_CLIPS, PROCEDURAL_MOTION } from '../../content/animations';
 import { PARKING_RULES } from '../../content/parking';
-import { ALL_VEHICLES, otherSuspension, VEHICLES } from '../../content/vehicles';
+import { ALL_VEHICLES } from '../../content/vehicles';
 import { headingOf, standingOn, supportOf } from '../../core/attitude';
 import { describeBinding } from '../../core/input/bindings';
 import { clamp } from '../../core/math';
@@ -630,27 +630,6 @@ export function setupDriving(
       const v = controller.vehicle;
       if (v && v.sim instanceof RaycastVehicle) v.sim.drivetrain.automatic = !controller.manualGearbox;
       return `Gearbox ${controller.manualGearbox ? 'manual (E up / Q down)' : 'automatic'}.`;
-    },
-  });
-  const fitted = new Map(VEHICLES.map((def) => [def.id, def.suspension]));
-  commands.register({
-    name: 'bodymotion',
-    usage: 'bodymotion [old|new|<degrees per g>]',
-    help: 'Suspension of all road vehicles: the one before roadmap P3-02 or the new one; a number: how far the car you drive leans',
-    run: (args) => {
-      const want = args[0] ?? 'new';
-      const lean = want === 'old' || want === 'new' ? null : numberArg(args, 0, 'lean');
-      if (lean !== null && !(lean >= 0.5 && lean <= 10))
-        throw new CommandError('Lean: 0.5 to 10 degrees per g.');
-      const driven = controller.vehicle?.def;
-      if (lean !== null && !driven) throw new CommandError('Get into a car first.');
-      for (const def of lean === null ? VEHICLES : [driven!]) {
-        const next = want === 'new' ? fitted.get(def.id) : otherSuspension(def.id, lean ?? 'old');
-        if (!next) throw new CommandError(`${def.name} leans by itself.`);
-        def.suspension = next;
-      }
-      for (const v of vw.manager.vehicles) if (v.sim instanceof RaycastVehicle) v.sim.refit();
-      return lean === null ? `Suspension: ${want}.` : `${driven!.name} leans ${lean}° per g.`;
     },
   });
   let telemetry = false;

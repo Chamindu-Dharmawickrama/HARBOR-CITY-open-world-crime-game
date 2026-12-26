@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SURFACES } from '../content/surfaces';
-import { BOATS, otherSuspension, VEHICLES } from '../content/vehicles';
+import { BOATS, VEHICLES } from '../content/vehicles';
 import { loadRapier, type Rapier } from '../physics/rapier';
 import {
   bodyMotion,
@@ -150,25 +150,6 @@ const GROUNDS = [
 ] as const;
 
 describe('REG-V08: every class moves in its own way', () => {
-  it('another suspension can be fitted while driving (console: bodymotion)', () => {
-    for (const id of ['meridian', 'linewalker', 'sprint']) {
-      const def = { ...VEHICLES.find((v) => v.id === id)! };
-      const fitted = def.suspension;
-      const p = createPad(rapier, def);
-      launch(p, 80);
-      const height = p.vehicle.body.translation().y;
-      for (const next of [otherSuspension(id, 'old')!, otherSuspension(id, 6) ?? fitted, fitted]) {
-        def.suspension = next;
-        p.vehicle.refit();
-        for (let t = 0; t < 1; t += 1 / 60) {
-          p.step();
-          expect(Math.abs(p.vehicle.body.translation().y - height), `${id}: no jump`).toBeLessThan(0.05);
-          expect(p.upY()).toBeGreaterThan(0.99);
-        }
-      }
-    }
-  });
-
   it('all lean 2 to 6° per g, a sedan 3 to 4°; bus and vans sway, the sports car stays flat', () => {
     const roll = new Map(VEHICLES.map((v) => [v.class, v.targets.rollPerG]));
     for (const [cls, [least, most]] of roll) {

@@ -113,8 +113,7 @@ const OVER = { flat: 0.5, height: 0.9, rise: 3, push: 3 } as const;
 export interface WheelState {
   /** Local hardpoint (top of suspension travel). */
   readonly hx: number;
-  /** Set by the suspension (`refit`). */
-  hy: number;
+  readonly hy: number;
   readonly hz: number;
   readonly front: boolean;
   readonly left: boolean;
@@ -292,18 +291,6 @@ export class RaycastVehicle implements VehicleSim {
       was.suspensionLength = suspensionLength;
       was.steer = steer;
       was.rotation = rotation;
-    }
-  }
-
-  /** Puts the wheels where the suspension of the model wants them, after it was changed. */
-  refit(): void {
-    this.sag = null;
-    const fresh = this.createWheels();
-    for (let i = 0; i < fresh.length; i++) {
-      const w = this.wheels[i];
-      w.hy = fresh[i].hy;
-      w.compression = fresh[i].compression;
-      w.suspensionLength = w.was.suspensionLength = fresh[i].suspensionLength;
     }
   }
 
