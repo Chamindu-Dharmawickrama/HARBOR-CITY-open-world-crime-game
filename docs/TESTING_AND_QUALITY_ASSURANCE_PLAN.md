@@ -637,6 +637,8 @@ Five layers protect them:
 5. Look at the main thread and p95, not only at the average frame rate. No shader may compile while recording; the bench
    lists them.
 6. Record every result in the performance section of `README.md`, as before.
+7. When the same build varies by more than the difference in question, make at least four runs per build and scale each run by the systems that did not
+   change between the builds (the results list the time of every system). At the end of Phase 3 this brought the uncertainty in the street down to 0.2 ms.
 
 ## 12 Hand tests
 
@@ -657,7 +659,7 @@ what you see, then compare it with the last phase.
 | HT-10 | The start and ten minutes of play on another machine and in another browser | – | Does it start, look and sound the same? |
 
 Two of them are **gates**: HT-2 for Phase 3 (passed on 2026-12-26), and HT-4 for Phases 2 and 5. Without the owner's approval the phase is not
-merged. HT-3 was passed on 2026-12-26 as well, after P3-04.
+merged. HT-3 was passed on 2026-12-26 as well, after P3-04, and the test of the whole phase on the same day.
 
 ## 13 When what runs
 

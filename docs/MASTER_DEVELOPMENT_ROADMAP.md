@@ -1,7 +1,7 @@
 # Master development roadmap
 
 State of the code: commit `68aca9c`, audited on 2026-12-23. **Approved by the owner on 2026-12-23. Phase 1 is finished
-(2026-12-24). Phase 2 is built (2026-12-25) and waits for the owner's hand test.** Finished tasks are marked in sections 3 and 4.
+(2026-12-24), Phase 2 as well (2026-12-25), and Phase 3 (2026-12-27).** Finished tasks are marked in sections 3 to 5.
 
 This document says what to build, in which order, and how to tell that it is done. The reasons are in
 `BUGS_AND_TECHNICAL_DEBT.md` (findings such as K-02), the target in `NEXT_GENERATION_GAME_VISION.md`, the technical
@@ -606,7 +606,7 @@ order; this is what the code adds to it.
 ### Result of Phase 2
 
 Tasks P2-01 to P2-10 are built. P2-11 (block, dodge, grab) was left out: it is the owner's decision. All tests pass, 1,338 unit and
-physics tests and 82 browser tests; the limits of `crowd.int.test.ts` are the same as before. **Open: the owner's hand test (HT-4).**
+physics tests and 82 browser tests; the limits of `crowd.int.test.ts` are the same as before. The owner passed the hand test (HT-4) on 2026-12-25.
 
 *Frame time.* Radeon 780M, Medium, 1080p, no vsync, `main` and this phase in turns on a quiet laptop. Main thread per frame in ms,
 average of the runs:
@@ -925,6 +925,47 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
 - The owner has driven all 13 road vehicles in dry and wet conditions. **This hand test is a gate:** without approval the
   tuning is changed or taken back.
 - All driving missions, races and police pursuits pass; the street scenario rises by at most 0.3 ms.
+
+### Result of Phase 3
+
+Tasks P3-01 to P3-08 are built, and the owner has passed all hand tests (driving, crashes, and everything after them). On the way five more
+faults were found and fixed (K-11 to K-15). All tests pass, 1,582 unit and physics tests and 86 browser tests. The suspension from before and its console
+command are removed. **Phase 3 is completed (2026-12-27).**
+
+*Frame time.* Radeon 780M, Medium, 1080p, `main` and this phase in turns. Main thread per frame in ms, at the same speed of the machine
+(see below), with the standard error of the difference:
+
+| Scenario | Runs each | `main` | Phase 3 | Difference | Draws `main` | Draws Phase 3 |
+|---|---|---|---|---|---|---|
+| PT-1 `street` | 9 | 11.4 | 11.3 | 0.0 ± 0.2 | 176 | 180 |
+| PT-2 `traffic` | 4 | 12.9 | 12.9 | 0.0 ± 0.9 | 205 | 174 |
+| PT-3 `combat` | 4 | 5.9 | 5.9 | 0.0 ± 0.1 | 56 | 56 |
+| PT-4 `police` | 5 | 16.0 | 15.7 | − 0.3 ± 0.2 | 276 | 283 |
+| PT-5 `flythrough` | 5 | 9.0 | 9.0 | 0.0 ± 0.5 | 145 | 144 |
+| PT-6 `crash` | 7 | 12.9 | 13.5 | + 0.6 ± 0.2 | 263 | 275 |
+| PT-7 `panic` | 4 | 12.6 | 12.6 | + 0.1 ± 0.2 | 189 | 193 |
+
+- *Limits:* `street` does not rise (0.3 ms allowed), `panic` stays below 16 ms, and at most 113 bodies are awake in `crash` (150 allowed).
+- *The same speed of the machine:* a program that does not belong to the game kept four processor cores busy all evening, at times up to ten, and the
+  laptop changes its clock as well. One and the same build took between 8.9 and 13.2 ms in the street. So every run was scaled by the systems that this phase did not
+  touch (city, people's animation, map, sound), and the work per physics step was counted for 80 pictures a second. Without that, the averages of the new build are
+  higher in some rows (street 12.0 against 11.6, crash 14.6 against 13.7) and lower in others (traffic 13.2 against 13.8).
+- *What the new things cost in the street:* wheels that know their ground 0.07 ms, traffic that knows its bends 0.04, tyre marks and spray 0.03.
+- *Where the time goes in a pile-up:* 0.4 for drawing (dents, and parts that lie on the road), the rest in small pieces for physics, tyre marks, sparks and
+  people near cars. For the last one, people who were already tumbling were compared with every car again; that is gone now.
+- *Long frames, with vsync:* above 50 ms were 5 in two runs of `crash` (`main`: 8), 2 in one run of `police` (2), none in one flythrough (none) and
+  1 in two runs of `street` (6). Without vsync, `crash` and `police` have more of them than `main` when several cars crash at the same moment.
+- No shader was compiled while playing, and there was no error, in any run.
+
+*Missions in the real build.* The script of Phase 2 played all ten, with pedestrians and police: ten of ten passed, no console error, no fault.
+
+| Missions | Result |
+|---|---|
+| 2 to 8 and 10 | Passed without a retry |
+| 1 and 9 | Passed with one retry each: the script was arrested on the last drive, and its car was destroyed on the bridge. Both happened in Phase 2 as well |
+
+*Open, none of it stops the phase:* K-16 (a wedge of ground on one lane), V-14 (the hands of motorbike riders), police cars that swing wide in one very tight hairpin, and
+people who lie on the road and are run over are moved but not hurt again. Vibration still has to be tried with a real controller.
 
 ## 6 Phase 4: Physical world
 

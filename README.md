@@ -163,8 +163,11 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Steering is tuned for speed: full lock turns as hard as the tyres allow at any speed, keyboard steering ramps in
   faster on city streets and gentler on the highway, and stability control keeps a quick lane change or hard braking
   in a bend from spinning the car. A PIT or a shunt still spins you.
+- What is under each wheel matters. In the rain a car needs about a third more road to stop, on grass three quarters more, and
+  gravel lies in between. Two wheels on the verge brake less than two on the road.
+- Every class moves in its own way: a sports car hardly leans, a van or a bus sways through a bend, and noses dip when you brake.
 - An analog speedometer in the bottom-right corner: a needle over a dial printed for the car's top speed, a rev ring
-  with its red zone, digital speed, gear, warning lamps (stability control, engine, parking brake) and a trip meter.
+  with its red zone, digital speed, gear, warning lamps (stability control, engine, heat, tyre, fuel, parking brake) and a trip meter.
 - An automated handling harness tests every class for acceleration, top speed, braking, cornering grip, step-steer
   response, a lane change and braking in a bend at speed, and stability.
 - You can steal parked cars, smash the window and hotwire locked ones, or pull drivers out.
@@ -173,8 +176,18 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
   clear ground beside the wreck. Where there is no room to stand it up, or it is jammed and going nowhere, it goes back to
   the nearest clear road.
 - Crash damage goes by how suddenly the car was stopped or thrown. At 8 km/h into a wall nothing breaks, at 20 the
-  windows crack, at 50 they are gone, and faster crashes ruin the engine. Dents sit where the car was hit, wheels tear off
-  in hard corner hits, engines catch fire, and explosions can set off nearby cars.
+  windows crack, at 50 they are gone, and faster crashes ruin the engine. Engines catch fire, and explosions can set off nearby cars.
+- Where a car was hit decides what goes wrong. A broken radiator lets the engine boil, a torn tank runs dry, a bent wheel pulls the
+  car to one side, a corner loses its lamps, and wheels tear off in hard corner hits. Tyres can be shot. After one crash at 50 km/h
+  every car can still be driven.
+- Dents sit where the blow was and look the same from near and far. Bonnets spring open, bumpers hang down, doors stand ajar, and
+  in harder crashes they come off and lie on the road.
+- Crashes hurt the people inside, from about 40 km/h on. Drivers are dazed or knocked out over the wheel, and limp away later. How
+  much a crash hurts you is a setting: off, mild or realistic.
+- Tyres leave marks, smoke when they slide, throw up dust on gravel and spray on wet roads. Metal that scrapes along a wall or the
+  road throws sparks.
+- You feel a crash, a blast or a hard landing: the picture jolts for a moment and the controller vibrates. The views from the
+  hood and the seat lean with the car. Each of these can be turned down or off.
 - Street furniture gives way: bins, benches, hydrants, lamps and traffic lights break off and fly, and a car at city speed
   loses 4 to 11 % of its speed on one. A slow car is stopped by a lamp.
 - Camera views: chase near, chase far, hood and driver's seat.
@@ -183,7 +196,8 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - Lane-following AI traffic: car-following, traffic lights with signal phases, right of way at junctions, lane
   changes, and stop-or-go decisions on amber.
 - Drivers react to the world. They pull over for sirens, flee gunfire, put the hazards on or abandon the car after a
-  knock, and you can carjack them.
+  knock, and you can carjack them. In the rain they drive slower, keep a longer gap and brake earlier for bends.
+- Drivers who are stuck in front of something back out and drive round it.
 - Pedestrians follow daily routines on the sidewalk network. They cross on the walk signal and walk round lamps, trees and parked
   cars. On the way they stop to talk, sit on benches, lean on walls, look at shop windows, phone, read or eat.
 - They see and hear what goes on: crashes, fires, fights, horns, a drawn gun, somebody who lies there. Walls hide it, distance
@@ -379,7 +393,8 @@ The city is three islands joined by two bridges and a tunnel, with about 3 km² 
 - A **title menu** (Continue, New game, Load, Settings, Exit game), and a pause menu with the map, Load, **Settings** (gameplay,
   graphics, audio, controls) and **Stats**. Every menu works with the mouse, the keyboard (arrows or WASD, Space,
   Backspace, Esc) and a gamepad (D-pad, A, B, Start).
-- Settings: manual gearbox, gamepad lock-on, mouse aim assist, minimap rotation, subtitles, tutorial hints; graphics
+- Settings: manual gearbox, gamepad lock-on, mouse aim assist, minimap rotation, subtitles, tutorial hints, injuries in crashes,
+  camera shake, field of view, views that lean with the vehicle, controller vibration; graphics
   preset (applies at the next start), resolution scale and view distance (apply at once).
 - **Full screen** by default, from your first click or key press (browsers don't let a page do it on its own).
   Choose **Window** in **Settings → Graphics → Screen** to stay windowed; the choice is remembered. In Chrome and
@@ -534,7 +549,8 @@ edge, **F** takes the stairs or the lift.
 | Player state | `damage <n>`, `heal`, `armor`, `kill`, `respawn`, `tpplayer <x> <z>` |
 | Character lab (`?scene=lab`) | `lab cast random [seed] [count]\|story\|player`, `lab mode idle\|walk\|tread\|circle\|aim\|compass\|stops [m/s]`, `lab cam lineup\|close\|face\|profile\|torso\|side\|back\|feet\|free [index] [extra distance]`, `lab arms auto\|hang\|pockets\|behind\|folded`, `lab style on\|off`, `lab detail near\|far`, `lab gesture <name\|off>`, `lab limp <left\|right\|off>`, `lab rate <k>` (0 pauses), `lab step <s>` |
 | Motion trace | `animtrace [seconds] [people]` records the player and the nearest people every frame (root, speed, heading, joint angles, stride) and the player's height every physics step; read it with the `animTrace` probe |
-| Vehicles | `spawncar <id> [enter\|locked\|driver\|parked]`, `viewcar [front\|side\|left\|rear\|top\|<degrees>] [distance] [height]` (look at the nearest vehicle), `clearcars`, `flip [roof\|left\|right\|nose\|tail] [nearest\|#id]` (overturn a vehicle), `fix`, `explode`, `vdamage <n>`, `siren`, `gearbox manual\|auto`, `telemetry` (with F3) |
+| Vehicles | `spawncar <id> [enter\|locked\|driver\|parked]`, `viewcar [front\|side\|left\|rear\|top\|<degrees>] [distance] [height]` (look at the nearest vehicle), `clearcars`, `flip [roof\|left\|right\|nose\|tail] [nearest\|#id]` (overturn a vehicle), `fix`, `explode`, `vdamage <n>`, `siren`, `gearbox manual\|auto`, `telemetry on` (with F3; also shows the grip of each wheel) |
+| Damage and crashes | `harm` (what is wrong with the car), `harm <front\|rear\|left\|right\|roof\|flat\|bend\|lamps\|coolant\|fuel\|door\|bonnet\|bumper> [amount]` (damage one part), `jolt <km/h> [front\|rear\|left\|right\|roof] [nearest\|#id]` (the people inside feel a crash of that speed), `traces on\|off\|clear` (tyre marks, smoke, dust, spray, sparks) |
 | Vehicle ids | `brisa` `meridian` `cab` `vireo` `brakker` `haul` `courier` `linewalker` `sprint` `interceptor` `medic` `bulwark` `vaultline` `gullwing` `patrol` |
 | Driving pad | `course`, then `tpplayer pad` (200 m pad with ramp), `tpplayer barrier` (crash wall), `tpplayer mooring` (boats) |
 | Traffic and crowds | `traffic on\|off\|clear`, `peds on\|off\|clear`, `time HH:MM [game min/s]`, `lanes` (draws lanes, junction paths, signals and pedestrian routes), `nearsignal`, `gunshot`, `pedtest`, `mind [n]` (what the nearest people are like and think), `pastime <kind>` (the nearest person who can does it) |
@@ -712,6 +728,19 @@ Most of the difference is people who are now nearer to the camera: they stop on 
 instead of in the distance. In the police chase the crowd reacts to what happens around it. The laptop was quieter than in the
 measurements above, so the figures of the two updates cannot be compared with each other.
 
+**Vehicles update (roadmap Phase 3):** grip by surface, body motion, damage zones, dents, loose parts, injured occupants, tyre marks,
+smoke and spray, camera shake, and drivers who plan with the real grip. Measured against the build before it on the Radeon 780M at Medium, the
+two builds taking turns, 4 to 9 runs each. Another program kept a quarter to two thirds of the processor busy, so each run is scaled by parts of
+the game that did not change:
+
+- Street walk: 11.3 ms CPU per frame against 11.4 ms, and 180 draw calls against 176. With vsync, two rounds: 64.2 fps against 65.3.
+- Rush-hour traffic (12.9 ms in both), arena firefight (5.9), flythrough (9.0), shots in a full street (12.6) and police chase at night (15.7 against
+  16.0) are the same within the accuracy of the measurement.
+- A pile-up of ten cars every ten seconds takes 13.5 ms against 12.9, mostly for drawing dents and the parts that lie on the road.
+- With vsync there are no more frames above 50 ms than before.
+
+The laptop was busier than in the people update above, so the figures of the two cannot be compared with each other.
+
 **Loading and memory:** the city loads in about 5 s on the test laptop, 1.4 s of it compiling shaders. Every shader and
 HUD style is compiled during loading and kept, and no benchmark compiles a shader while recording. The tab uses 550–640 MB;
 the browser's GPU process adds about 700–940 MB on the Radeon (shared system memory) and about 330 MB on the RTX 3050.
@@ -797,13 +826,13 @@ results summarised above.
 
 ## Project status
 
-_Last updated: 25 December 2026._ **Complete, and being raised to a higher standard.** The game was built in 13 milestones, each closed by the full quality
+_Last updated: 27 December 2026._ **Complete, and being raised to a higher standard.** The game was built in 13 milestones, each closed by the full quality
 gate (typecheck, lint, unit and integration tests, and end-to-end tests on a production build). The checklist the
 finished game was verified against is the Definition of Done in [PLAN.md §9](PLAN.md#9-definition-of-done-verified-at-m12).
 What comes next is in the [master development roadmap](docs/MASTER_DEVELOPMENT_ROADMAP.md): seven phases, based on an
 [audit of the code](docs/PROJECT_ARCHITECTURE_AUDIT.md) and a [list of known faults](docs/BUGS_AND_TECHNICAL_DEBT.md).
-Phase 1 (Stabilise) and Phase 2 (People) are finished and tested by hand. Vehicles, the physical world, connected events, sound
-and performance follow.
+Phase 1 (Stabilise), Phase 2 (People) and Phase 3 (Vehicles) are finished and tested by hand. The physical world, connected events,
+sound and performance follow.
 
 | # | Milestone | Status | Highlights |
 |---|---|---|---|
@@ -827,11 +856,12 @@ and performance follow.
 | + | Overturned and stuck vehicles (after M12) | ✅ Done | Any vehicle in any position can be put back on its wheels, from inside or outside; safe exits for everyone; passengers get out and back in; missions wait for them; stuck cars go back to the road |
 | + | Roadmap Phase 1: Stabilise | ✅ Done | One account of every contact for damage, sound and police; cars no longer stopped by a bin or pushed by people; the same rules for everybody a car hits; crash damage by change of speed; getting up on real ground; smooth motion on any screen; a fault in one system no longer ends the game; solid roofs; roads that meet their junctions without a step; tunnel walls and bridge sides that can be seen; about a fifth less main-thread time at street level |
 | + | Roadmap Phase 2: People | ✅ Done | People see and hear what happens and decide by character what to do; they walk round everything, flee from the attacker and hide; gaits for every direction, feet that stay where they stand and follow slopes; falls with joints and muscles; limps, wounded people and helpers; gestures; people who sit, talk, phone, read or look at shop windows; nobody appears or vanishes before your eyes |
+| + | Roadmap Phase 3: Vehicles | ✅ Done | Grip by surface and rain; every class leans, dips and sways in its own way; damage where the car was hit, with leaks, bent wheels, flat tyres and broken lamps; dents that look the same from near and far, and parts that come off; drivers who are dazed, knocked out or limp away, with a setting for you; tyre marks, smoke, dust, spray and sparks; a camera and controller you feel crashes with; traffic that drives carefully in the rain, police and story cars that free themselves; people who fit in their seats |
 
-**Tests:** 1338 unit and physics integration tests and 82 Playwright end-to-end tests. Every story mission and every
+**Tests:** 1582 unit and physics integration tests and 86 Playwright end-to-end tests. Every story mission and every
 side activity is played through headless on each test run, including a retry from every checkpoint. A script also
 played the story in the real build with a virtual gamepad, with police and pedestrians on the streets: all ten missions passed
-without skipping an objective and without console errors, four of them after one or more retries.
+without skipping an objective and without console errors, two of them after one retry.
 
 **Still to do:** the owner's own hand playtest of the whole game, and the benchmarks on the RTX 3050 at High on an idle machine (see [Performance](#performance)).
 
@@ -855,7 +885,9 @@ The full list is in [PLAN.md §8](PLAN.md#8-known-limitations-smaller-but-fully-
   facade shader (one room per window, a few layouts per building type) and are left out on Low.
 - Combat AI has no navmesh: fighters plan around obstacles near them and stay on their own level (no ladders or
   jumps). Gangs and the police fight only the player, not each other.
-- You cannot shoot from a vehicle, and tyres cannot be shot out (spike strips burst them).
+- You cannot shoot from a vehicle.
+- Motorbikes and boats get dents but lose no parts, and all windows of a car break at once. Only the 12 dented vehicles nearest to you show
+  their dents. Tyre marks fade after a while (the oldest first) and are not saved.
 - Police helicopters are AI only and cannot be shot down. Fresh Coat is a marked bay on the street rather than a garage,
   and stations and hospitals are respawn points (with map blips) without buildings.
 - Side activities: AI racers follow the traffic lanes and ease off at each checkpoint (no rubber-banding); fares are

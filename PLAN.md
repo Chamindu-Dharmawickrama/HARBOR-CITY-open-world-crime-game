@@ -503,7 +503,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Traffic lights show the vehicle aspect only; pedestrian walk lamps are not drawn (people still obey the walk phase).
 - Internal junction links (< 12 m) keep the painted stop line from the ground shader but have no stop of their own; their signal heads stay dark and pedestrians do not cross there. Unsignalled junctions inside a signalled cluster follow the shared controller without poles of their own.
 - City-wide, beyond ~200 simultaneous cars two ring-road junction clusters saturate (waits over a minute); the in-game caps (≤ 45 cars around the camera) stay below that.
-- Traffic has no motorbikes, no parking/unparking manoeuvres and does not reverse out of jams; cars stuck for 40 s are removed once out of view (gridlock detector).
+- Traffic has no motorbikes and no parking/unparking manoeuvres. A driver who is stuck in front of something backs out and drives round it; if that fails, the car is removed once out of view, or the driver gets out and leaves it there.
 - Far (kinematic) traffic does not collide with other far traffic; it follows its lane model, which keeps the gaps.
 - Pedestrians stay on the sidewalk graph (fleeing included; panicking people cross against the lights); they do not wander into park interiors. Some people punched by the player fight back with their fists (dock workers and the night crowd most often) and calm down once the player is gone; witnesses call the police (M6).
 - Getting up after a ragdoll is a blend from the lying pose to standing (no dedicated get-up clip).
@@ -512,7 +512,7 @@ updated, commit `M<n>: …`, short report (what works, known-broken, how to hand
 - Combat AI moves without a navmesh: a grid A* around obstacles near the fighter (probes cached 8 s), so it stays on its own level — no ladders, jumps or climbing, and long detours around whole city blocks are not planned (it moves on from where it gets stuck).
 - Gangs and the police fight the player only (never each other; civilians are hit by stray bullets, never targeted). Fighters drop their weapon (two magazines) and often cash, officers their weapon (one magazine); dropped pickups vanish after 45 s and at most 24 lie around at once.
 - Hitboxes come from the last rendered pose (at most one frame old); far characters animate every few frames, so their limbs can be slightly off. Beyond 100 m a character is one capsule.
-- Bullets do not pass through walls or vehicle bodies (only through vehicle windows to the people inside); tyres cannot be shot out (spike strips burst them). Melee hits one person per strike.
+- Bullets do not pass through walls or vehicle bodies (only through vehicle windows to the people inside); they burst the tyres that they hit. Melee hits one person per strike.
 - Bullet holes go on static world surfaces only (not on vehicles, props or people), in a ring buffer of 64 / 160 / 256 by preset.
 - No shooting from vehicles (drive-bys) or while swimming or climbing; the weapon is put away.
 - Player cover is wall-based (ray probes): slide along a wall, crouch behind low cover, stand or step out past a high cover edge to shoot. There is no blind fire and no automatic hop between covers.
