@@ -99,6 +99,9 @@ export class NpcTarget implements CombatTarget {
   get down(): boolean {
     return this.npc.knockedDown;
   }
+  get liesStill(): boolean {
+    return !this.npc.ragdoll && this.npc.liesStill;
+  }
   get speed(): number {
     return this.npc.motor.speed;
   }
@@ -218,6 +221,9 @@ export class PlayerTarget implements CombatTarget {
   }
   get down(): boolean {
     return this.player.knockedDown;
+  }
+  get liesStill(): boolean {
+    return this.player.liesStill;
   }
   get speed(): number {
     return this.player.motor.speed;

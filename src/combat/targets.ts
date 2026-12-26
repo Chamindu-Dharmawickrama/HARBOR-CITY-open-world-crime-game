@@ -89,6 +89,8 @@ export interface CombatTarget {
   readonly body: RigidBody | null;
   /** Lying on the ground or tumbling (ragdoll / down). */
   readonly down: boolean;
+  /** Down and at rest, without a body that something could move (`loosen` gives them one). */
+  readonly liesStill: boolean;
   /** Recently fired a weapon or is fighting (lock-on threat scoring). */
   readonly threat: number;
   /** Horizontal speed (m/s) and stance (how easy it is to notice). */

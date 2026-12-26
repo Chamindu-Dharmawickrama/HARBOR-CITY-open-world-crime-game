@@ -577,9 +577,13 @@ export class PlayerCharacter {
     return true;
   }
 
+  get liesStill(): boolean {
+    return this.downState === 'down' && !this.ragdoll;
+  }
+
   /** Lying still, they can be moved again: something comes over them. */
   loosen(): void {
-    if (this.downState === 'down' && !this.ragdoll) this.startRagdoll(0, 0, 0);
+    if (this.liesStill) this.startRagdoll(0, 0, 0);
   }
 
   private endRagdoll(): void {

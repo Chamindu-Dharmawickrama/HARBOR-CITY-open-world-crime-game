@@ -71,7 +71,7 @@ export class PeopleAndVehicles {
   /** Everybody on foot in this step, and where (x, z). */
   private readonly walkers: CombatTarget[] = [];
   private readonly places: number[] = [];
-  /** Everybody who lies on the ground. */
+  /** Everybody who lies on the ground at rest. */
   private readonly lying: CombatTarget[] = [];
 
   constructor(
@@ -91,7 +91,7 @@ export class PeopleAndVehicles {
     walkers.length = places.length = lying.length = 0;
     for (const t of this.targets.list) {
       if (t.vehicleId >= 0 || !t.hittable) continue;
-      if (t.down) lying.push(t);
+      if (t.liesStill) lying.push(t);
       if (!t.alive || t.down) continue;
       walkers.push(t);
       places.push(t.feet.x, t.feet.z);
