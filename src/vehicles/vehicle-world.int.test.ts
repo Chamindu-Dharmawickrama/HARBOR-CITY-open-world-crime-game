@@ -187,7 +187,7 @@ describe('vehicles in the world (Rapier)', () => {
     v.sim.controls.handbrake = false;
     step(8);
     expect(events).toContain('vehicle:impact');
-    expect(v.view.hasOwnGeometry).toBe(true);
+    expect(v.view.dented).toBe(true);
     expect(v.engineHealth).toBeLessThan(v.def.durability * 0.95);
     expect(v.engineHealth).toBeGreaterThanOrEqual(v.def.durability * (1 - DAMAGE.maxCrash) - 1);
     expect(v.wrecked).toBe(false);

@@ -275,6 +275,22 @@ body {
   }
 }
 
+/* Dazed by a crash: the picture closes in at once and opens slowly. */
+.hc-dazed {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: radial-gradient(ellipse at 50% 50%, rgba(6, 5, 8, 0.25) 20%, rgba(6, 5, 8, 0.82) 85%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.4s ease-out;
+}
+
+.hc-dazed-on {
+  opacity: 1;
+  transition: opacity 0.12s ease-in;
+}
+
 /* ---- status screens (FLATLINED / CUFFED) ----------------------------------------------- */
 
 .hc-status {
@@ -414,6 +430,10 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.hc-options .hc-slider > span:first-child {
+  width: 160px;
 }
 
 .hc-slider input {
@@ -726,11 +746,14 @@ body {
 }
 
 .hc-lamp-esc.hc-lamp-on,
+.hc-lamp-tyre.hc-lamp-on,
+.hc-lamp-fuel.hc-lamp-on,
 .hc-lamp-engine.hc-lamp-on {
   color: #ffae2b;
 }
 
 .hc-lamp-brake.hc-lamp-on,
+.hc-lamp-hot.hc-lamp-on,
 .hc-lamp-engine.hc-lamp-critical {
   color: #ff4a3d;
 }

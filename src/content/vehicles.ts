@@ -1,3 +1,4 @@
+import type { SuspensionSpec } from '../vehicles/physics/chassis';
 import type { TireParams } from '../vehicles/physics/tire';
 import type { BoatSpec, HandlingTargets, VehicleDef } from '../vehicles/vehicle-def';
 
@@ -19,6 +20,21 @@ const STREET_TIRE: TireParams = {
   shape: 1.5,
   lateralFactor: 0.95,
 };
+
+/** How a body moves on its springs. */
+interface BodyMotion {
+  /** Ride frequency of the front and the rear (Hz): 1 is a soft bus, 2 a hard sports car. */
+  hz: readonly [front: number, rear: number];
+  /** Lean in a bend (° per g). Not for motorbikes, which lean by themselves. */
+  roll: number;
+  /** Damping ratio: the lower, the longer it sways. */
+  damping: number;
+  /**
+   * Height of the roll centre as a share of that of the centre of mass, lower where the springs alone would hold the
+   * body flatter than `roll`. Tall vehicles have a high one: they lean but do not tip over.
+   */
+  rollCentre: number;
+}
 
 interface Headline {
   id: string;
@@ -60,10 +76,7 @@ interface Headline {
   /** Deceleration the brakes can demand (g) and front bias. */
   brakeG: number;
   frontBias?: number;
-  /** Static suspension sag (m) and damping ratio. */
-  sag: number;
-  damping?: number;
-  antiRoll?: number;
+  motion: BodyMotion;
   liftArea?: number;
   steerDeg?: number;
   /** Front slip angle full lock asks for at speed, as a multiple of the tyre's peak slip angle. */
@@ -76,9 +89,30 @@ interface Headline {
   doors: 0 | 2 | 4;
   seats: number;
   durability: number;
+  /** Bullet damage that a tyre takes before it bursts (any one bullet is enough for an ordinary one). */
+  tyreToughness?: number;
   lightBar?: boolean;
   targets: HandlingTargets;
 }
+
+/** How well each class protects the people inside (`VehicleDef.protection`); on a motorbike it is only the helmet. */
+const PROTECTION: Readonly<Record<VehicleDef['class'], number>> = {
+  compact: 0.93,
+  sedan: 1,
+  taxi: 1,
+  sports: 0.96,
+  muscle: 0.96,
+  pickup: 1.05,
+  van: 1.03,
+  bus: 1.15,
+  motorbike: 0.55,
+  police: 1.1,
+  ambulance: 1.1,
+  swat: 1.25,
+  armored: 1.35,
+  speedboat: 0.85,
+  policeBoat: 0.9,
+};
 
 /** Torque curve with peak power at 85 % of the redline. */
 function torqueCurve(powerKw: number, idle: number, redline: number): [number, number][] {
@@ -91,6 +125,52 @@ function torqueCurve(powerKw: number, idle: number, redline: number): [number, n
     [peakRpm, peakTorque * 0.97],
     [redline, peakTorque * 0.84],
   ];
+}
+
+/** Share of the anti-roll bars that is at the front: a little more there makes a car push wide rather than spin. */
+const FRONT_BAR = 0.57;
+
+/** The rubber stops: share of the way up that they take, and what they hold at its end (× the load of the wheel). */
+const STOP_SHARE = 0.5;
+const STOP_WEIGHTS = 6;
+
+/** Springs for the ride frequencies, dampers for the sway, anti-roll bars and roll centre for the lean. */
+function suspensionOf(h: Headline): SuspensionSpec {
+  const { hz, damping, roll } = h.motion;
+  const wheels = h.style === 'bike' ? 1 : 2;
+  const frontShare = (h.wheelbase / 2 + h.comForward) / h.wheelbase;
+  const [front, rear] = hz.map((f) => (2 * Math.PI * f) ** 2);
+  const stiffnessFront = ((h.mass * frontShare) / wheels) * front;
+  const stiffnessRear = ((h.mass * (1 - frontShare)) / wheels) * rear;
+  // Up to 85 % of the way to the road, so that the wheels touch before the floor does.
+  const up = Math.min(0.2, 0.85 * h.clearance);
+  const restLength = G / Math.min(front, rear) + up;
+  const stopLength = up * STOP_SHARE;
+  // Moment per radian of lean ÷ (weight × height of the centre of mass). The body leans until the springs and bars
+  // hold the side force on its lever (1 − roll centre) and the weight that has moved to the side.
+  const lever = h.mass * G * h.comHeight;
+  const springs = ((stiffnessFront + stiffnessRear) * h.track ** 2) / 2 / lever;
+  const lean = (roll * Math.PI) / 180;
+  const car = h.style !== 'bike';
+  const rollCentre = car
+    ? Math.max(0, Math.min(h.motion.rollCentre, 1 - (springs - 1) * lean))
+    : h.motion.rollCentre;
+  const bars = car ? (Math.max(0, (1 - rollCentre) / lean + 1 - springs) * lever) / h.track ** 2 : 0;
+  const critical = 2 * Math.sqrt(((stiffnessFront + stiffnessRear) / 2) * (h.mass / (wheels * 2)));
+  return {
+    restLength,
+    travelFront: G / front + up,
+    travelRear: G / rear + up,
+    stiffnessFront,
+    stiffnessRear,
+    bump: critical * damping,
+    rebound: critical * damping * 1.35,
+    stopLength,
+    stopForce: ((h.mass * G) / (wheels * 2)) * STOP_WEIGHTS,
+    antiRollFront: bars * FRONT_BAR,
+    antiRollRear: bars * (1 - FRONT_BAR),
+    rollCentre: h.comHeight * rollCentre,
+  };
 }
 
 function build(h: Headline): VehicleDef {
@@ -115,14 +195,7 @@ function build(h: Headline): VehicleDef {
     const overall = firstOverall * Math.pow(topOverall / firstOverall, Math.pow(t, 0.9));
     ratios.push(overall / finalDrive);
   }
-  const frontShare = (h.wheelbase / 2 + h.comForward) / h.wheelbase;
   const perAxle = h.style === 'bike' ? 1 : 2;
-  const kFront = (h.mass * G * frontShare) / perAxle / h.sag;
-  const kRear = (h.mass * G * (1 - frontShare)) / perAxle / h.sag;
-  const quarter = h.mass / (perAxle * 2);
-  const critical = 2 * Math.sqrt(((kFront + kRear) / 2) * quarter);
-  const zeta = h.damping ?? 0.38;
-  const restLength = Math.max(0.16, h.sag * 2.6);
   const tire: TireParams = { ...STREET_TIRE, ...h.tire, nominalLoad: (h.mass * G) / (perAxle * 2) };
   return {
     id: h.id,
@@ -144,16 +217,7 @@ function build(h: Headline): VehicleDef {
     wheelRadius: h.wheelRadius,
     wheelWidth: h.wheelWidth,
     rearOverhang: h.rearOverhang,
-    suspension: {
-      restLength,
-      travel: restLength,
-      stiffnessFront: kFront,
-      stiffnessRear: kRear,
-      bump: critical * zeta,
-      rebound: critical * zeta * 1.35,
-      antiRollFront: (kFront + kRear) * 0.5 * (h.antiRoll ?? 0.6),
-      antiRollRear: (kFront + kRear) * 0.5 * (h.antiRoll ?? 0.6) * 0.75,
-    },
+    suspension: suspensionOf(h),
     tire,
     frontGrip: h.frontGrip ?? 1,
     rearGrip: h.rearGrip ?? 1.04,
@@ -194,6 +258,8 @@ function build(h: Headline): VehicleDef {
     doors: h.doors,
     seats: h.seats,
     durability: h.durability,
+    protection: PROTECTION[h.class],
+    tyreToughness: h.tyreToughness ?? 10,
     lightBar: h.lightBar ?? false,
     targets: h.targets,
   };
@@ -227,11 +293,18 @@ export const VEHICLES: readonly VehicleDef[] = [
     layout: 'FWD',
     topSpeedKmh: 165,
     brakeG: 1.0,
-    sag: 0.075,
+    motion: { hz: [1.4, 1.55], roll: 4.1, damping: 0.32, rollCentre: 0.45 },
     doors: 4,
     seats: 4,
     durability: 900,
-    targets: { zeroTo100: [9, 11], topSpeedKmh: [155, 175], brake100To0: [35, 45], skidpadG: [0.8, 1.1] },
+    targets: {
+      zeroTo100: [9, 11],
+      topSpeedKmh: [155, 175],
+      brake100To0: [35, 45],
+      skidpadG: [0.8, 1.1],
+      rollPerG: [3.5, 4.8],
+      divePerG: [1.8, 2.8],
+    },
   }),
   build({
     id: 'meridian',
@@ -256,11 +329,18 @@ export const VEHICLES: readonly VehicleDef[] = [
     layout: 'RWD',
     topSpeedKmh: 185,
     brakeG: 1.0,
-    sag: 0.08,
+    motion: { hz: [1.3, 1.45], roll: 3.5, damping: 0.33, rollCentre: 0.45 },
     doors: 4,
     seats: 4,
     durability: 1000,
-    targets: { zeroTo100: [8, 9.5], topSpeedKmh: [175, 195], brake100To0: [35, 45], skidpadG: [0.8, 1.1] },
+    targets: {
+      zeroTo100: [8, 9.5],
+      topSpeedKmh: [175, 195],
+      brake100To0: [35, 45],
+      skidpadG: [0.8, 1.1],
+      rollPerG: [3, 4],
+      divePerG: [1.8, 2.8],
+    },
   }),
   build({
     id: 'cab',
@@ -286,11 +366,18 @@ export const VEHICLES: readonly VehicleDef[] = [
     layout: 'RWD',
     topSpeedKmh: 185,
     brakeG: 1.0,
-    sag: 0.08,
+    motion: { hz: [1.2, 1.35], roll: 4.2, damping: 0.28, rollCentre: 0.45 },
     doors: 4,
     seats: 4,
     durability: 1050,
-    targets: { zeroTo100: [8, 9.5], topSpeedKmh: [175, 195], brake100To0: [35, 45], skidpadG: [0.8, 1.1] },
+    targets: {
+      zeroTo100: [8, 9.5],
+      topSpeedKmh: [175, 195],
+      brake100To0: [35, 45],
+      skidpadG: [0.8, 1.1],
+      rollPerG: [3.6, 4.8],
+      divePerG: [2, 3],
+    },
   }),
   build({
     id: 'vireo',
@@ -319,9 +406,7 @@ export const VEHICLES: readonly VehicleDef[] = [
     shiftTime: 0.1,
     tire: { mu: 1.12, peakSlipAngle: 0.12 },
     brakeG: 1.15,
-    sag: 0.055,
-    damping: 0.45,
-    antiRoll: 0.8,
+    motion: { hz: [1.7, 1.8], roll: 2.3, damping: 0.42, rollCentre: 0.45 },
     liftArea: 0.4,
     steerDeg: 34,
     yawAssist: 0.3,
@@ -333,6 +418,8 @@ export const VEHICLES: readonly VehicleDef[] = [
       topSpeedKmh: [265, 295],
       brake100To0: [32, 42],
       skidpadG: [0.95, 1.25],
+      rollPerG: [2, 2.6],
+      divePerG: [0.9, 1.6],
     },
   }),
   build({
@@ -362,7 +449,7 @@ export const VEHICLES: readonly VehicleDef[] = [
     shiftTime: 0.18,
     tire: { mu: 1.08 },
     brakeG: 1.05,
-    sag: 0.07,
+    motion: { hz: [1.45, 1.4], roll: 3.1, damping: 0.36, rollCentre: 0.45 },
     yawAssist: 0.35,
     doors: 2,
     seats: 4,
@@ -372,6 +459,8 @@ export const VEHICLES: readonly VehicleDef[] = [
       topSpeedKmh: [235, 265],
       brake100To0: [35, 45],
       skidpadG: [0.85, 1.15],
+      rollPerG: [2.6, 3.6],
+      divePerG: [1.5, 2.4],
     },
   }),
   build({
@@ -397,12 +486,18 @@ export const VEHICLES: readonly VehicleDef[] = [
     layout: 'RWD',
     topSpeedKmh: 170,
     brakeG: 0.95,
-    sag: 0.1,
-    antiRoll: 0.75,
+    motion: { hz: [1.3, 1.65], roll: 4.7, damping: 0.3, rollCentre: 0.55 },
     doors: 4,
     seats: 4,
     durability: 1300,
-    targets: { zeroTo100: [8, 10], topSpeedKmh: [160, 180], brake100To0: [36, 46], skidpadG: [0.75, 1.05] },
+    targets: {
+      zeroTo100: [8, 10],
+      topSpeedKmh: [160, 180],
+      brake100To0: [36, 46],
+      skidpadG: [0.75, 1.05],
+      rollPerG: [4, 5.4],
+      divePerG: [1.6, 2.6],
+    },
   }),
   build({
     id: 'courier',
@@ -427,12 +522,18 @@ export const VEHICLES: readonly VehicleDef[] = [
     layout: 'RWD',
     topSpeedKmh: 150,
     brakeG: 0.95,
-    sag: 0.1,
-    antiRoll: 0.8,
+    motion: { hz: [1.2, 1.4], roll: 5.1, damping: 0.28, rollCentre: 0.6 },
     doors: 4,
     seats: 3,
     durability: 1300,
-    targets: { zeroTo100: [11, 14], topSpeedKmh: [140, 160], brake100To0: [37, 47], skidpadG: [0.75, 1.05] },
+    targets: {
+      zeroTo100: [11, 14],
+      topSpeedKmh: [140, 160],
+      brake100To0: [37, 47],
+      skidpadG: [0.75, 1.05],
+      rollPerG: [4.4, 5.8],
+      divePerG: [2.2, 3.4],
+    },
   }),
   build({
     id: 'linewalker',
@@ -460,13 +561,19 @@ export const VEHICLES: readonly VehicleDef[] = [
     shiftTime: 0.4,
     tire: { mu: 0.85 },
     brakeG: 0.5,
-    sag: 0.12,
-    antiRoll: 1.0,
+    motion: { hz: [1.1, 1.15], roll: 5.4, damping: 0.25, rollCentre: 0.62 },
     steerDeg: 40,
     doors: 4,
     seats: 2,
     durability: 2400,
-    targets: { zeroTo100: [18, 25], topSpeedKmh: [100, 120], brake100To0: [52, 68], skidpadG: [0.6, 0.85] },
+    targets: {
+      zeroTo100: [18, 25],
+      topSpeedKmh: [100, 120],
+      brake100To0: [52, 68],
+      skidpadG: [0.6, 0.85],
+      rollPerG: [4.8, 6],
+      divePerG: [1, 2],
+    },
   }),
   build({
     id: 'sprint',
@@ -496,7 +603,7 @@ export const VEHICLES: readonly VehicleDef[] = [
     rearGrip: 1.22,
     brakeG: 1.05,
     frontBias: 0.72,
-    sag: 0.05,
+    motion: { hz: [2.1, 2.3], roll: 1, damping: 0.38, rollCentre: 0.9 },
     steerDeg: 32,
     doors: 0,
     seats: 2,
@@ -506,6 +613,8 @@ export const VEHICLES: readonly VehicleDef[] = [
       topSpeedKmh: [215, 245],
       brake100To0: [34, 46],
       skidpadG: [0.75, 1.15],
+      rollPerG: [40, 60],
+      divePerG: [2.5, 4.5],
     },
   }),
   build({
@@ -534,13 +643,19 @@ export const VEHICLES: readonly VehicleDef[] = [
     topSpeedKmh: 230,
     tire: { mu: 1.06 },
     brakeG: 1.05,
-    sag: 0.07,
-    antiRoll: 0.75,
+    motion: { hz: [1.55, 1.65], roll: 2.7, damping: 0.38, rollCentre: 0.45 },
     doors: 4,
     seats: 4,
     durability: 1500,
     lightBar: true,
-    targets: { zeroTo100: [5.5, 6.5], topSpeedKmh: [215, 245], brake100To0: [35, 45], skidpadG: [0.85, 1.1] },
+    targets: {
+      zeroTo100: [5.5, 6.5],
+      topSpeedKmh: [215, 245],
+      brake100To0: [35, 45],
+      skidpadG: [0.85, 1.1],
+      rollPerG: [2.3, 3.2],
+      divePerG: [1.2, 2],
+    },
   }),
   build({
     id: 'medic',
@@ -566,13 +681,19 @@ export const VEHICLES: readonly VehicleDef[] = [
     layout: 'RWD',
     topSpeedKmh: 160,
     brakeG: 0.9,
-    sag: 0.1,
-    antiRoll: 0.9,
+    motion: { hz: [1.15, 1.3], roll: 4.9, damping: 0.34, rollCentre: 0.62 },
     doors: 4,
     seats: 4,
     durability: 1600,
     lightBar: true,
-    targets: { zeroTo100: [11, 15], topSpeedKmh: [150, 170], brake100To0: [38, 50], skidpadG: [0.75, 1.05] },
+    targets: {
+      zeroTo100: [11, 15],
+      topSpeedKmh: [150, 170],
+      brake100To0: [38, 50],
+      skidpadG: [0.75, 1.05],
+      rollPerG: [4.2, 5.6],
+      divePerG: [2, 3.2],
+    },
   }),
   build({
     id: 'bulwark',
@@ -601,13 +722,20 @@ export const VEHICLES: readonly VehicleDef[] = [
     shiftTime: 0.3,
     tire: { mu: 0.95 },
     brakeG: 0.85,
-    sag: 0.11,
-    antiRoll: 1.0,
+    motion: { hz: [1.25, 1.35], roll: 4.3, damping: 0.3, rollCentre: 0.62 },
     doors: 4,
     seats: 4,
     durability: 3200,
+    tyreToughness: 180,
     lightBar: true,
-    targets: { zeroTo100: [12, 17], topSpeedKmh: [140, 160], brake100To0: [40, 54], skidpadG: [0.65, 0.95] },
+    targets: {
+      zeroTo100: [12, 17],
+      topSpeedKmh: [140, 160],
+      brake100To0: [40, 54],
+      skidpadG: [0.65, 0.95],
+      rollPerG: [3.6, 5],
+      divePerG: [2, 3.2],
+    },
   }),
   build({
     id: 'vaultline',
@@ -636,12 +764,19 @@ export const VEHICLES: readonly VehicleDef[] = [
     shiftTime: 0.35,
     tire: { mu: 0.9 },
     brakeG: 0.72,
-    sag: 0.12,
-    antiRoll: 1.0,
+    motion: { hz: [1.2, 1.3], roll: 4.3, damping: 0.3, rollCentre: 0.62 },
     doors: 2,
     seats: 2,
     durability: 6000,
-    targets: { zeroTo100: [15, 22], topSpeedKmh: [120, 140], brake100To0: [44, 60], skidpadG: [0.6, 0.9] },
+    tyreToughness: 180,
+    targets: {
+      zeroTo100: [15, 22],
+      topSpeedKmh: [120, 140],
+      brake100To0: [44, 60],
+      skidpadG: [0.6, 0.9],
+      rollPerG: [3.6, 5],
+      divePerG: [2, 3.2],
+    },
   }),
 ];
 
@@ -691,6 +826,7 @@ function boat(
     doors: 0,
     seats: 4,
     durability: 1200,
+    protection: PROTECTION[cls],
     lightBar: cls === 'policeBoat',
     boat: spec,
     targets: {
@@ -698,6 +834,8 @@ function boat(
       topSpeedKmh: [topKmh * 0.85, topKmh * 1.1],
       brake100To0: [0, 0],
       skidpadG: [0, 0],
+      rollPerG: [0, 0],
+      divePerG: [0, 0],
     },
   };
 }

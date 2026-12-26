@@ -95,7 +95,7 @@ describe('lane router', () => {
     const ahead = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
     f.lookahead(12, ahead);
     expect(Math.hypot(ahead.x - q.x, ahead.z - q.z)).toBeGreaterThan(4);
-    expect(f.cornerSpeed(45, 7.5, 40)).toBeGreaterThan(3);
+    expect(f.cornerSpeed(45, 7.5, 6.5, 40)).toBeGreaterThan(3);
   });
 });
 

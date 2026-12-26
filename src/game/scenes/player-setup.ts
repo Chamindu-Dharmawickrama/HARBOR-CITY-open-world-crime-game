@@ -70,6 +70,7 @@ const DEATH_LINES: Record<string, string> = {
   explosion: 'Too close to the fireworks.',
   bail: 'The road won.',
   thrown: 'Over the handlebars.',
+  crash: 'Should have used the brakes.',
   shot: 'Caught a bullet.',
   beaten: 'Lost the fist fight.',
   fire: 'Burned out.',
@@ -221,7 +222,7 @@ export function setupPlayer(engine: Engine, ctx: PlayerSceneContext, spawn: Cour
   const hudSystem: RenderSystem = {
     name: 'playerHud',
     phase: 'ui',
-    renderUpdate: () => hud.update(player.vitals),
+    renderUpdate: () => hud.update(player.vitals, player.dazed > 0),
   };
   scheduler.addRender(hudSystem);
   bus.on('player:died', ({ cause }) => {

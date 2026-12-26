@@ -132,12 +132,22 @@ export class Headlights {
 
   /**
    * One vehicle: its world matrix (origin on the ground, +Z forward), body length and width,
-   * lamp height, and whether it has one lamp (bikes) or two.
+   * lamp height, whether it has one lamp (bikes) or two, and which of them (left: +X) still work.
    */
-  add(pose: THREE.Matrix4, length: number, width: number, lampY: number, single: boolean): void {
+  add(
+    pose: THREE.Matrix4,
+    length: number,
+    width: number,
+    lampY: number,
+    single: boolean,
+    left = true,
+    right = true,
+  ): void {
+    if (single ? !left : !left && !right) return;
     const front = length / 2;
     const sides = single ? 1 : 2;
     for (let s = 0; s < sides && this.lamps < HEADLIGHTS.maxLamps; s++) {
+      if (!single && !(s === 0 ? right : left)) continue;
       const x = single ? 0 : (s === 0 ? -1 : 1) * width * 0.34;
       // Aim slightly down at the road.
       this.local.makeRotationX(0.03).setPosition(x, lampY, front);
@@ -145,7 +155,9 @@ export class Headlights {
       this.cones.setMatrixAt(this.lamps++, this.lamp);
     }
     if (this.pools_ < this.pools.instanceMatrix.count) {
-      this.local.makeTranslation(0, 0.03, front + 0.5);
+      // With one lamp gone the light lies in front of the other.
+      const x = single || left === right ? 0 : (left ? 1 : -1) * width * 0.34;
+      this.local.makeTranslation(x, 0.03, front + 0.5);
       this.lamp.multiplyMatrices(pose, this.local);
       this.pools.setMatrixAt(this.pools_++, this.lamp);
     }

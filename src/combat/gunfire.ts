@@ -5,7 +5,7 @@ import type { VehicleDamage } from '../vehicles/damage/vehicle-damage';
 import { toVehicle } from '../vehicles/vehicle-frame';
 import type { VehicleInstance } from '../vehicles/vehicle-manager';
 import type { CombatFx } from './effects/combat-fx';
-import { emptyShotHit, type Hitscan } from './hitscan';
+import { emptyShotHit, type Hitscan, type ShotHit } from './hitscan';
 import { emptyHit, type CombatHit, type CombatTarget, type Faction, type HitOutcome } from './targets';
 import { bulletDamage } from './weapons/damage';
 import { sampleCone } from './weapons/spread';
@@ -88,13 +88,10 @@ const MAX_PELLETS = 16;
 const dir = { x: 0, y: 0, z: 0 };
 const local = new THREE.Vector3();
 
-/** Engine damage per point of bullet damage on a vehicle. */
-const VEHICLE_DAMAGE = 1.5;
-
 /**
  * Fires weapons: samples each pellet in the spread cone, hitscans it, sums the damage per
  * character (one hit and one event per character per shot, with the most damaging zone), damages
- * vehicles (engine, then glass), and spawns muzzle, tracer and impact effects. Shared by the
+ * vehicles (the part that is hit, tyres, glass), and spawns muzzle, tracer and impact effects. Shared by the
  * player and AI shooters.
  */
 export class Gunfire {
@@ -176,7 +173,7 @@ export class Gunfire {
         continue;
       }
       if (kind === 'vehicle' && h.vehicle)
-        this.vehicleHit(h.vehicle, def.damage * req.damageScale, h.x, h.y, h.z);
+        this.vehicleHit(h.vehicle, h, def.damage * req.damageScale, req.faction === 'player');
       if (kind !== 'none') this.fx?.impact(kind, h.x, h.y, h.z, h.nx, h.ny, h.nz, kind === 'world');
     }
     this.fx?.muzzleFlash(req.mx, req.my, req.mz, req.dx, req.dy, req.dz, def.recoil.kick);
@@ -299,9 +296,10 @@ export class Gunfire {
     }
   }
 
-  private vehicleHit(v: VehicleInstance, damage: number, x: number, y: number, z: number): void {
-    this.vehicleDamage?.damage(v, damage * VEHICLE_DAMAGE);
-    if (toVehicle(v, local.set(x, y, z)).y > v.def.height * 0.55) this.glassHit(v);
+  private vehicleHit(v: VehicleInstance, h: ShotHit, damage: number, byPlayer: boolean): void {
+    toVehicle(v, local.set(h.x, h.y, h.z));
+    this.vehicleDamage?.shot(v, local, damage, h.wheel, byPlayer);
+    if (h.wheel < 0 && local.y > v.def.height * 0.55) this.glassHit(v);
   }
 
   /** A bullet through a window: intact → cracked → shattered. */

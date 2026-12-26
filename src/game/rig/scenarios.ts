@@ -40,7 +40,7 @@ export function stateOf(v: VehicleInstance): VehicleState {
     up: upOf(sim.body.rotation()),
     engine: v.engineHealth / v.def.durability,
     glass: v.view.glass,
-    dented: v.view.hasOwnGeometry,
+    dented: v.view.dented,
     wheelsLost: sim instanceof RaycastVehicle ? sim.wheels.filter((w) => w.detached).length : 0,
   };
 }
@@ -71,6 +71,8 @@ export interface CrashSpec extends Pick<RigOptions, 'hz' | 'timeScale' | 'seed'>
   offset?: number;
   /** Simulated seconds after the vehicle has reached the obstacle. */
   seconds?: number;
+  /** Somebody sits at the wheel. */
+  driver?: boolean;
 }
 
 /** What happened to the person in the way. */
@@ -96,6 +98,8 @@ export interface CrashReport {
   readonly otherEnd: VehicleState | null;
   /** The person in the way (`into`: person or player). */
   readonly struck: Struck | null;
+  /** Whoever sits at the wheel (`driver`). */
+  readonly driver: NpcCharacter | null;
   /** Step of the first contact, or of reaching the obstacle when nothing was felt. */
   readonly contactStep: number;
   /** The change of speed was a contact, not only the moment of arrival. */
@@ -143,6 +147,7 @@ export function crash(rapier: Rapier, spec: CrashSpec): CrashReport {
 
   const lead = 0.35 * speed + 0.6;
   const vehicle = rig.roll(model, { x, z: FACE - noseOf(model) - lead }, speed);
+  const driver = spec.driver ? rig.driver(vehicle) : null;
   const arrival = rig.step + Math.ceil((lead / speed) * 60) + 2;
   const states: VehicleState[] = [];
   const others: VehicleState[] = [];
@@ -183,6 +188,7 @@ export function crash(rapier: Rapier, spec: CrashSpec): CrashReport {
         fell,
         moved: Math.hypot(place.x - stood.x, place.z - stood.z),
       },
+    driver,
     contactStep: first + 1 + index,
     felt,
     events: rig.events.filter((e) => e.step > first),
@@ -229,8 +235,8 @@ export function drop(
 
 /** Centre of the dents in a vehicle's body, in its own frame (m), and their greatest depth. */
 export function dentOf(v: VehicleInstance): { x: number; y: number; z: number; depth: number } | null {
-  if (!v.view.hasOwnGeometry) return null;
-  const now = v.view.ownGeometry().getAttribute('position').array;
+  if (!v.view.dented) return null;
+  const now = v.view.dentedGeometry().getAttribute('position').array;
   const was = v.view.model.geometry.getAttribute('position').array;
   const centre = { x: 0, y: 0, z: 0, depth: 0 };
   let sum = 0;

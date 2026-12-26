@@ -21,7 +21,6 @@ import type { PlayerVehicleController } from '../../vehicles/player/player-vehic
 import { AUDIO_CHANNELS, type AudioChannel, type AudioSettings } from '../../save/settings-store';
 import { RadioHud } from '../../ui/hud/radio-hud';
 import type { AudioPanelModel } from '../../ui/menus/audio-panel';
-import { SurfaceIndex } from '../../world/mesh/surface-index';
 import type { CityModel } from '../../world/gen/city-layout';
 import { AudioRays } from '../audio/audio-rays';
 import { audioStepSink, Footsteps } from '../audio/footsteps';
@@ -113,6 +112,8 @@ const CRASH_SOUND = { from: 0.37, range: 2 } as const;
 
 export interface AudioSceneDeps {
   readonly model: CityModel;
+  /** What lies under someone's feet (a GroundSurface). */
+  readonly surfaceAt: (x: number, y: number, z: number) => number;
   readonly environment: EnvironmentHandle;
   readonly vehicleWorld: VehicleWorld;
   readonly player: PlayerHandle | null;
@@ -156,10 +157,9 @@ const cameraForward = new THREE.Vector3();
 export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneDeps): void {
   const { gfx, bus, scheduler, commands, probes, params, physics, input, clock, timeOfDay } = engine;
   const camera = gfx.camera;
-  const { model, environment, vehicleWorld, player, driving, combat } = deps;
+  const { model, surfaceAt, environment, vehicleWorld, player, driving, combat } = deps;
   const vehicles = vehicleWorld.manager;
   const rays = new AudioRays(physics);
-  const surfaces = new SurfaceIndex(model.layout, model.graph);
   const space = new ListenerSpace({
     rays,
     weather: environment.weather,
@@ -179,7 +179,7 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
   );
   const footsteps = new Footsteps(
     audioStepSink(audio),
-    (x, y, z) => surfaces.underfoot(x, y, z, model.terrain),
+    surfaceAt,
     () => environment.weather.wetness > 0.55,
     AUDIO_TUNING,
   );
@@ -724,6 +724,7 @@ export function setupAudio(engine: Engine, audio: AudioEngine, deps: AudioSceneD
 
       // Under water (the eye, not the player): everything muffled.
       parts.mixer.setUnderwater(environment.underwater);
+      parts.mixer.setDazed((player?.player.dazed ?? 0) > 0);
 
       // Radio: on in a vehicle (or when forced by the console / benchmarks); a flooded car's is dead.
       const inVehicle = driving?.driving === true && driving.vehicle?.sim.water.drowned !== true;

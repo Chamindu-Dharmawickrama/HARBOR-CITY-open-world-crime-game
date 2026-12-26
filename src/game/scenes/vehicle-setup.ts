@@ -28,13 +28,16 @@ import { enterable, PlayerVehicleController } from '../../vehicles/player/player
 import { ExitSpots } from '../../vehicles/recovery/exit-spots';
 import { rightable, troubleOf, VehicleRecovery } from '../../vehicles/recovery/vehicle-recovery';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
+import type { Road } from '../../vehicles/sim/road';
 import type { WaterQuery } from '../../vehicles/sim/vehicle-sim';
+import { seatDriver } from '../../vehicles/seats';
 import { VehicleManager, type VehicleInstance } from '../../vehicles/vehicle-manager';
 import type { ParkingSpot } from '../../world/gen/parking';
 import { Onlooker } from '../../world/onlooker';
 import type { Engine } from '../engine';
 import type { PlayerHandle } from './player-setup';
 import { setupStimuli } from './stimuli-setup';
+import { VehicleTraces } from '../../vehicles/effects/vehicle-traces';
 import { createVehicleWaterSystems } from './vehicle-water';
 
 /** The `flip` command: local axis (x, z) and angle that lay a vehicle down. */
@@ -51,6 +54,8 @@ const flipAxis = new THREE.Vector3();
 
 export interface VehicleWorld {
   readonly manager: VehicleManager;
+  /** What the wheels roll on, and how wet it is. */
+  readonly road: Road;
   /** Shared vehicle materials (link them to the scene's weather and lamp uniforms). */
   readonly materials: VehicleMaterials;
   readonly npcs: NpcManager;
@@ -64,6 +69,8 @@ export interface VehicleWorld {
   readonly exits: ExitSpots;
   /** Puts overturned and stranded vehicles back on their wheels. */
   readonly recovery: VehicleRecovery;
+  /** Tyre marks, dust, spray and sparks. */
+  readonly traces: VehicleTraces;
   /** Shared particle pools (normal and additive). */
   readonly smoke: ParticleSystem;
   readonly glow: ParticleSystem;
@@ -74,28 +81,51 @@ function parkedBudget(quality: QualitySettings): number {
   return quality.name === 'low' ? 14 : quality.name === 'medium' ? 24 : 36;
 }
 
+/** Pieces of tyre marks that are kept (30 to 60 cm each), and the share of puffs and sparks shown, per quality preset. */
+const TRACE_BUDGET = {
+  low: { pieces: 1500, amount: 0.5 },
+  medium: { pieces: 4000, amount: 0.8 },
+  high: { pieces: 8000, amount: 1 },
+} as const;
+
 /** Vehicles, NPC drivers, damage/effects and parked cars (shared by the player and the bench). */
 export function setupVehicles(
   engine: Engine,
   water: WaterQuery,
   spots: readonly ParkingSpot[],
   centre: () => { x: number; z: number },
+  road: Road,
 ): VehicleWorld {
   const { gfx, physics, world, scheduler, bus, rngs, params } = engine;
   const clips = buildClipLibrary(ANIMATION_CLIPS, PROCEDURAL_MOTION);
   const materials = createVehicleMaterials();
-  const manager = new VehicleManager(physics, world, gfx.scene, materials, water);
+  const manager = new VehicleManager(physics, world, gfx.scene, materials, water, road);
   const exits = new ExitSpots(physics, water);
   const recovery = new VehicleRecovery(physics, manager, water, bus);
   const npcs = new NpcManager(physics, water, world, gfx.scene, clips, createCharacterMaterial());
   const onlooker = new Onlooker(gfx.camera, physics);
   npcs.onlooker = onlooker;
+  recovery.onlooker = onlooker;
   const smoke = new ParticleSystem(1600, false, 'smoke');
   const glow = new ParticleSystem(1200, true, 'glow');
   gfx.scene.add(smoke.points, glow.points);
   engine.gfx.addWarmUp(() => warmUpShaders(engine, materials, smoke, glow));
   const damage = new VehicleDamage(physics, manager, gfx.scene, smoke, glow, bus, rngs.get('vehicleFx'));
   gfx.addWarmUp(() => damage.warmUp(gfx.camera.position));
+  const { pieces, amount } = TRACE_BUDGET[gfx.settings.name];
+  const traces = new VehicleTraces(
+    physics,
+    manager,
+    road,
+    gfx.camera,
+    smoke,
+    glow,
+    rngs.get('vehicleTraces'),
+    pieces,
+    amount,
+  );
+  gfx.scene.add(traces.marks.mesh);
+  gfx.addWarmUp(() => traces.warmUp());
   gfx.addWarmUp(() => npcs.warmUp(randomAppearance(new Rng('warmUp')), gfx.camera.position));
   const parked = new ParkedVehicles(
     spots,
@@ -122,12 +152,14 @@ export function setupVehicles(
   scheduler.addFixed(recovery.createFixedSystem());
   scheduler.addFixed(manager.createFixedSystem());
   scheduler.addFixed(damage.createFixedSystem());
+  scheduler.addFixed(traces.createFixedSystem());
   const waterFx = createVehicleWaterSystems(manager, npcs, smoke, bus, rngs.get('vehicleWater'));
   scheduler.addFixed(waterFx.fixed);
   scheduler.addRender(waterFx.render);
   scheduler.addRender(manager.createRenderSystem());
   scheduler.addRender(npcs.createRenderSystem());
   scheduler.addRender(damage.createRenderSystem(gfx.camera, () => gfx.drawingBufferSize.height));
+  scheduler.addRender(traces.createRenderSystem());
   let cullTimer = 0;
   const parkedSystem: RenderSystem = {
     name: 'parkedVehicles',
@@ -149,7 +181,21 @@ export function setupVehicles(
   );
   const stimuli = setupStimuli(engine, npcs, manager);
   const nearby = new Nearby(npcs, manager);
-  return { manager, materials, npcs, stimuli, nearby, damage, parked, exits, recovery, smoke, glow };
+  return {
+    manager,
+    road,
+    materials,
+    npcs,
+    stimuli,
+    nearby,
+    damage,
+    traces,
+    parked,
+    exits,
+    recovery,
+    smoke,
+    glow,
+  };
 }
 
 /**
@@ -190,6 +236,18 @@ function warmUpShaders(
     glow.clear();
   };
 }
+
+/** The parts of a vehicle that are damaged each on its own. */
+const PARTS = ['front', 'rear', 'left', 'right', 'roof'] as const;
+const isPart = (word: string): word is (typeof PARTS)[number] => (PARTS as readonly string[]).includes(word);
+/** The way a vehicle is pushed when it is hit there, in its own axes. */
+const PUSHED = {
+  front: [0, 0, -1],
+  rear: [0, 0, 1],
+  left: [-1, 0, 0],
+  right: [1, 0, 0],
+  roof: [0, -1, 0],
+} as const;
 
 /** The player's driving: controller, chase camera, HUD, explosion damage, debug commands, probes. */
 export function setupDriving(
@@ -239,6 +297,9 @@ export function setupDriving(
     assist: 0,
     handbrake: false,
     engine: 1,
+    hot: false,
+    tyre: false,
+    lowFuel: false,
     tripKm: 0,
     hotwire: null,
     prompt: '',
@@ -258,6 +319,25 @@ export function setupDriving(
     const help = keyPrompt('recover', trouble === 'over' ? 'Back onto its wheels' : 'Free the vehicle');
     return [help, out].filter((s) => s !== '').join('  ·  ');
   };
+  /** What is wrong with the vehicle, for its lamps; whatever is new is also said. */
+  const readFaults = (v: VehicleInstance, isNew: boolean): void => {
+    const { heat, fuel } = v.harm;
+    const hot = heat > (state.hot ? 0.4 : 0.6);
+    const tyre = v.sim instanceof RaycastVehicle && (v.sim.flats > 0 || !v.sim.complete);
+    const lowFuel = fuel < 0.25;
+    if (!isNew) {
+      if (hot && !state.hot) hud.say('Engine overheating');
+      if (tyre && !state.tyre)
+        hud.say(v.sim instanceof RaycastVehicle && v.sim.complete ? 'Tyre burst' : 'Wheel lost');
+      if (lowFuel && !state.lowFuel) hud.say('Losing fuel');
+      if (fuel <= 0 && !empty) hud.say('Out of fuel');
+    }
+    state.hot = hot;
+    state.tyre = tyre;
+    state.lowFuel = lowFuel;
+    empty = fuel <= 0;
+  };
+  let empty = false;
   let promptTimer = 0;
   // Trip meter: distance on the sim clock (render systems run while paused), reset per vehicle.
   let tripVehicle: VehicleInstance | null = null;
@@ -281,6 +361,7 @@ export function setupDriving(
         state.assist = Math.max(t.stability, t.traction);
         state.handbrake = v.sim.controls.handbrake;
         state.engine = v.engineHealth / v.def.durability;
+        readFaults(v, v !== tripVehicle);
         if (v !== tripVehicle) {
           tripVehicle = v;
           state.tripKm = 0;
@@ -311,7 +392,7 @@ export function setupDriving(
   });
   bus.on('vehicle:entered', ({ model }) => {
     const def = ALL_VEHICLES.find((d) => d.id === model);
-    if (def) hud.showName(def.name);
+    if (def) hud.say(def.name);
   });
   // ---- debug commands ----------------------------------------------------------------------------
   const ids = ALL_VEHICLES.map((d) => d.id);
@@ -355,21 +436,7 @@ export function setupDriving(
       v.persistent = !args.includes('parked');
       if (args.includes('driver')) {
         const npc = vw.npcs.spawn(randomAppearance(engine.rngs.get('spawned-drivers')), x, y + 1, z);
-        npc.sit(
-          {
-            anchor: v.view.mesh,
-            body: v.sim.body,
-            seat: v.view.model.seat.clone(),
-            door: (v.view.model.doors[0]?.stand ?? v.view.model.seat).clone(),
-            blend: 1,
-            clip: 'sitDrive',
-            steer: 0,
-            hidden: false,
-          },
-          v.id,
-        );
-        v.occupant = npc;
-        v.driver = 'npc';
+        seatDriver(v, npc);
       }
       if (args.includes('enter')) controller.enterImmediately(v);
       return `Spawned ${def.name} (#${v.id}).`;
@@ -442,6 +509,70 @@ export function setupDriving(
       const v = target(args, 1);
       vw.damage.damage(v, numberArg(args, 0, 'amount'));
       return `${v.def.name}: engine ${Math.round(v.engineHealth)} / ${v.def.durability}.`;
+    },
+  });
+  commands.register({
+    name: 'harm',
+    usage: `harm [${[...PARTS, 'flat', 'bend', 'lamps', 'coolant', 'fuel', 'door', 'bonnet', 'bumper'].join('|')}] [amount 0..1 | wheel 0..3] [0..1]`,
+    help: 'What is wrong with the current (or nearest) vehicle; or damage one part of it',
+    run: (args) => {
+      const v = target(args, 3);
+      const { harm, sim } = v;
+      const part = args[0] ?? '';
+      const wheel = (): RaycastVehicle['wheels'][number] => {
+        const w =
+          sim instanceof RaycastVehicle ? sim.wheels[args[1] ? numberArg(args, 1, 'wheel') : 0] : undefined;
+        if (!w) throw new CommandError('It has no such wheel.');
+        return w;
+      };
+      const amount = (index: number, or: number): number =>
+        args[index] === undefined ? or : Math.min(1, Math.max(0, numberArg(args, index, 'amount')));
+      if (isPart(part)) harm[part] = amount(1, 1);
+      else if (part === 'flat') wheel().flat = amount(2, 1) > 0;
+      else if (part === 'bend') wheel().bend = amount(2, 1);
+      else if (part === 'coolant' || part === 'fuel') harm[part] = amount(1, 0);
+      else if (part === 'lamps') {
+        harm.lamps.fill(amount(1, 1) > 0 ? 1 : 0);
+        v.view.setLamps(harm.lamps);
+      } else if (part === 'door' || part === 'bonnet' || part === 'bumper') {
+        if (!vw.damage.bend(v, part, amount(1, 1))) throw new CommandError(`It has no ${part}.`);
+      } else if (part !== '') throw new CommandError('Unknown part.');
+      const wheels = sim instanceof RaycastVehicle ? sim.wheels : [];
+      return [
+        `${v.def.name}: engine ${Math.round((100 * v.engineHealth) / v.def.durability)} %, power ${Math.round(100 * sim.enginePower)} %`,
+        PARTS.map((p) => `${p} ${harm[p].toFixed(2)}`).join('  '),
+        `coolant ${harm.coolant.toFixed(2)}  heat ${harm.heat.toFixed(2)}  fuel ${harm.fuel.toFixed(2)}  lamps broken ${harm.lamps.join('')}`,
+        `wheels ${wheels.map((w) => (w.detached ? 'lost' : `${w.bend.toFixed(2)}${w.flat ? ' flat' : ''}`)).join(', ')}`,
+      ].join('\n');
+    },
+  });
+  commands.register({
+    name: 'traces',
+    usage: 'traces [on|off|clear]',
+    help: 'Tyre marks, smoke, dust, spray and sparks: how many there are; stop them; wipe the marks away',
+    run: ([word]) => {
+      const { traces } = vw;
+      if (word === 'on' || word === 'off') traces.enabled = traces.marks.mesh.visible = word === 'on';
+      else if (word === 'clear') traces.clear();
+      return JSON.stringify(traces.probe());
+    },
+  });
+  commands.register({
+    name: 'jolt',
+    usage: `jolt <km/h> [${PARTS.join('|')}] [nearest|#id]`,
+    help: 'The people in a vehicle feel a crash of this many km/h (the vehicle itself takes no harm)',
+    run: (args) => {
+      const kmh = numberArg(args, 0, 'km/h');
+      const part = args[1] !== undefined && isPart(args[1]) ? args[1] : 'front';
+      const v = target(args, 2);
+      const { x, y, z } = v.sim.body.translation();
+      const [nx, ny, nz] = PUSHED[part];
+      const n = new THREE.Vector3(nx, ny, nz).applyQuaternion(v.view.root.quaternion);
+      bus.emit('vehicle:impact', {
+        ...{ vehicle: v.id, other: 'structure', otherId: -1, material: 'stone' },
+        ...{ speed: kmh / 3.6, slide: 0, dv: kmh / 3.6, x, y, z, nx: n.x, ny: n.y, nz: n.z },
+      });
+      return `${v.def.name}: a blow of ${kmh} km/h.`;
     },
   });
   commands.register({
@@ -520,7 +651,7 @@ export function setupDriving(
         ? v.sim.wheels
             .map(
               (w) =>
-                `${w.grounded ? 'G' : '-'}${(w.load / 1000).toFixed(1)}k κ${w.slipRatio.toFixed(2)} α${w.slipAngle.toFixed(2)}`,
+                `${w.grounded ? 'G' : '-'}${(w.load / 1000).toFixed(1)}k κ${w.slipRatio.toFixed(2)} α${w.slipAngle.toFixed(2)} μ${w.roadGrip.toFixed(2)}`,
             )
             .join(' | ')
         : '';
@@ -579,6 +710,7 @@ export function setupDriving(
       return `${v.def.name} into the water at ${at.x.toFixed(0)} ${at.z.toFixed(0)} (${speed} m/s).`;
     },
   });
+  probes.register('traces', () => vw.traces.probe());
   probes.register('water', () => {
     const v = controller.vehicle;
     const w = v?.sim.water;
@@ -642,13 +774,20 @@ export function setupDriving(
       locked: v.locked,
       siren: v.siren,
       detachedWheels: v.sim instanceof RaycastVehicle ? v.sim.wheels.filter((w) => w.detached).length : 0,
-      dented: v.view.hasOwnGeometry,
+      dented: v.view.dented,
+      parts: v.view.parts.map(({ bent, lost }, i) => ({ kind: v.view.model.parts[i].kind, bent, lost })),
+      harm: { ...v.harm, lamps: [...v.harm.lamps], tyres: [...v.harm.tyres] },
+      enginePower: v.sim.enginePower,
+      bends: v.sim instanceof RaycastVehicle ? v.sim.wheels.map((w) => w.bend) : [],
       attitude: v.attitude,
       overturned: v.overturned,
       stuck: v.stuck,
       trouble: troubleOf(v),
       righting: v.righting?.kind ?? null,
       cameraBlocked: controller.chase.blocked,
+      // Grip of the road under it (1: dry asphalt), and per wheel.
+      roadGrip: v.sim instanceof RaycastVehicle ? v.sim.roadGrip : 1,
+      wheelGrip: v.sim instanceof RaycastVehicle ? v.sim.wheels.map((w) => w.roadGrip) : [],
     };
   });
   probes.register('vehicles', () => {
@@ -666,6 +805,11 @@ export function setupDriving(
           driver: v.driver,
           locked: v.locked,
           occupied: v.occupant !== null,
+          occupant: v.occupant && {
+            health: v.occupant.health,
+            awake: v.occupant.awake,
+            limp: v.occupant.injury.limp,
+          },
           wrecked: v.wrecked,
           onFire: v.onFire,
           engineHealth: v.engineHealth,
@@ -693,6 +837,8 @@ export function setupDriving(
       fleeing: vw.npcs.npcs.filter((n) => n.state === 'flee' || n.state === 'stumble').length,
       explosions: vw.damage.explosions,
       looseWheels: vw.damage.looseWheelCount,
+      looseParts: vw.damage.loosePartCount,
+      ownShapes: vw.manager.vehicles.filter((v) => v.view.hasOwnShape).length,
       righted: { ...recovery.counters },
       list,
     };

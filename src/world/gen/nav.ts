@@ -1,9 +1,10 @@
 import { SpatialHash2D } from '../../core/spatial-hash';
 import {
   add,
+  cross,
   distance,
+  dot,
   insetPolygon,
-  lineIntersection,
   normalize,
   perpendicular,
   resamplePolyline,
@@ -13,6 +14,7 @@ import {
 } from './geometry2d';
 import { chainCenterline, offsetPolyline3, type Point3 } from './centerline';
 import type { TerrainModel } from './islands';
+import { junctionPath } from './junction-path';
 import { junctionSurfaces, roadEnds } from './junction-surface';
 import type { PlanarGraph } from './planar-graph';
 import { SIDEWALK_HEIGHT } from './props';
@@ -136,6 +138,9 @@ export function buildLaneGraph(
     register(lastNode, { chain: chain.id, incoming: forward, outgoing: backward, dir: endDir, phase: 0 });
   }
 
+  const stubs = new Set(
+    chains.filter((_, i) => polylineLength(centerlines[i]) < STUB_LENGTH).map((c) => c.id),
+  );
   for (const [node, approaches] of endpoints) {
     const junction = junctionByNode.get(node);
     const surface = surfaces.get(node);
@@ -157,26 +162,8 @@ export function buildLaneGraph(
     }
     if (junction?.signalized) assignPhases(approaches);
     for (const a of approaches) {
-      for (const b of approaches) {
-        if (a === b) continue;
-        const inDir = scale(a.dir, -1);
-        const outDir = b.dir;
-        const turn = Math.atan2(
-          inDir.x * outDir.z - inDir.z * outDir.x,
-          inDir.x * outDir.x + inDir.z * outDir.z,
-        );
-        if (Math.abs(turn) > 2.8) continue;
-        const straight = Math.abs(turn) < 0.6;
-        // turn > 0: turning toward +perpendicular of travel = right-hand turn in this frame.
-        const rightTurn = !straight && turn > 0;
-        const pairs: [number, number][] = [];
-        if (straight) {
-          for (let i = 0; i < a.incoming.length; i++) pairs.push([i, Math.min(i, b.outgoing.length - 1)]);
-        } else if (rightTurn) {
-          pairs.push([a.incoming.length - 1, b.outgoing.length - 1]);
-        } else {
-          pairs.push([0, 0]);
-        }
+      const inDir = scale(a.dir, -1);
+      for (const { b, straight, pairs } of waysOn(a, approaches)) {
         for (const [ia, ib] of pairs) {
           const from = lanes[a.incoming[ia]];
           const to = lanes[b.outgoing[ib]];
@@ -186,11 +173,12 @@ export function buildLaneGraph(
           }
           const p0 = laneNodes[from.points[from.points.length - 1]] as Point3;
           const p2 = laneNodes[to.points[0]] as Point3;
-          const hit = lineIntersection(p0, add(p0, inDir), p2, add(p2, outDir));
-          const mid = scale(add(p0, p2), 0.5);
-          const c = hit && distance(hit, mid) < distance(p0, p2) * 1.5 ? hit : mid;
-          const control = { x: c.x, z: c.z, y: (p0.y + p2.y) / 2 };
-          const path = bezier(p0, control, p2, straight ? 3 : 6);
+          const path = junctionPath(
+            { p: p0, dir: inDir, stub: stubs.has(a.chain) },
+            { p: p2, dir: b.dir, stub: stubs.has(b.chain) },
+            junction.polygon,
+            straight ? 4 : 8,
+          );
           if (surface) for (const p of path.slice(1, -1)) p.y = surface.heightAt(p.x, p.z);
           const id = addLane(
             path,
@@ -209,6 +197,52 @@ export function buildLaneGraph(
   }
   return { lanes, laneNodes };
 }
+
+/** Hairpins: closed where the road has another way on, since hardly any car gets round in one go (rad). */
+const SHARP_TURN = 2.1;
+/** Beyond this it would be a turn back (rad). */
+const TURN_BACK = 2.8;
+
+interface WayOn {
+  b: ApproachLanes;
+  /** Positive: to the right. */
+  turn: number;
+  straight: boolean;
+  /** Which lane leads into which, both counted from the centre line. */
+  pairs: [number, number][];
+}
+
+/** Where the lanes of the approach `a` lead: every one of them somewhere, if there is any way on. */
+function waysOn(a: ApproachLanes, approaches: readonly ApproachLanes[]): WayOn[] {
+  const inDir = scale(a.dir, -1);
+  const last = a.incoming.length - 1;
+  const all: WayOn[] = [];
+  for (const b of approaches) {
+    if (a === b) continue;
+    const turn = Math.atan2(cross(inDir, b.dir), dot(inDir, b.dir));
+    if (Math.abs(turn) > TURN_BACK) continue;
+    const straight = Math.abs(turn) < 0.6;
+    const side = b.outgoing.length - 1;
+    const pairs: [number, number][] = straight
+      ? a.incoming.map((_, i) => [i, Math.min(i, side)])
+      : [turn > 0 ? [last, side] : [0, 0]];
+    all.push({ b, turn, straight, pairs });
+  }
+  const gentle = all.filter((w) => Math.abs(w.turn) < SHARP_TURN);
+  const ways = gentle.length > 0 ? gentle : all;
+  if (ways.length === 0) return ways;
+  const easiest = ways.reduce((m, w) => (Math.abs(w.turn) < Math.abs(m.turn) ? w : m));
+  for (let i = 0; i <= last; i++)
+    if (!ways.some((w) => w.pairs.some(([from]) => from === i)))
+      easiest.pairs.push([i, Math.min(i, easiest.b.outgoing.length - 1)]);
+  return ways;
+}
+
+/** Between junctions that reach into each other `trimPolyline3` leaves a stub of 0.25 m of the road (m). */
+const STUB_LENGTH = 0.4;
+
+const polylineLength = (line: readonly Vec2[]): number =>
+  line.reduce((sum, p, i) => (i > 0 ? sum + distance(line[i - 1], p) : 0), 0);
 
 function assignPhases(approaches: ApproachLanes[]): void {
   const ref = approaches[0];

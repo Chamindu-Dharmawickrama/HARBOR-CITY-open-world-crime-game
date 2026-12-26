@@ -136,6 +136,95 @@ export class MeshWriter {
     return this.bone.length - 1;
   }
 
+  /**
+   * Hands the pieces written since vertex `from` (each a set of triangles that hang together) to other bones:
+   * `pick` gets the box around a piece and its bone.
+   */
+  rebind(from: number, pick: (box: THREE.Box3, bone: number) => number): void {
+    const count = this.vertexCount - from;
+    const root = Array.from({ length: count }, (_, i) => i);
+    const find = (i: number): number => {
+      while (root[i] !== i) i = root[i] = root[root[i]];
+      return i;
+    };
+    for (const { array, length } of this.indices)
+      for (let i = 0; i < length; i += 3) {
+        if (array[i] < from) continue;
+        const a = find(array[i] - from);
+        root[find(array[i + 1] - from)] = a;
+        root[find(array[i + 2] - from)] = a;
+      }
+    const boxes = new Map<number, THREE.Box3>();
+    const pos = this.pos.array;
+    for (let i = 0; i < count; i++) {
+      const r = find(i);
+      let box = boxes.get(r);
+      if (!box) boxes.set(r, (box = new THREE.Box3()));
+      const o = (from + i) * 3;
+      box.expandByPoint(v0.set(pos[o], pos[o + 1], pos[o + 2]));
+    }
+    const bone = this.bone.array;
+    const bones = new Map([...boxes].map(([r, box]) => [r, pick(box, bone[from + r])]));
+    for (let i = 0; i < count; i++) bone[from + i] = bones.get(find(i)) ?? bone[from + i];
+  }
+
+  /**
+   * Cuts edges that run farther than `longest` (m) across the vehicle, until none is left: a strip from one side to the
+   * other could not crumple at one end only. Two triangles that share an edge get the same new corner.
+   */
+  splitAcross(longest: number): void {
+    for (const list of this.indices) {
+      const middles = new Map<number, number>();
+      for (let again = true; again;) {
+        again = false;
+        const { array, length } = list;
+        const old = array.slice(0, length);
+        list.length = 0;
+        const wide = (a: number, b: number): number =>
+          Math.abs(this.pos.array[a * 3] - this.pos.array[b * 3]);
+        const add = (a: number, b: number, c: number): void => {
+          list.push(a);
+          list.push(b);
+          list.push(c);
+        };
+        for (let i = 0; i < old.length; i += 3) {
+          // Turned so that the widest edge is a-b.
+          let [a, b, c] = [old[i], old[i + 1], old[i + 2]];
+          if (wide(b, c) > wide(a, b) && wide(b, c) >= wide(c, a)) [a, b, c] = [b, c, a];
+          else if (wide(c, a) > wide(a, b)) [a, b, c] = [c, a, b];
+          if (wide(a, b) <= longest) {
+            add(a, b, c);
+            continue;
+          }
+          again = true;
+          const key = Math.min(a, b) * 0x10000 + Math.max(a, b);
+          let m = middles.get(key);
+          if (m === undefined) middles.set(key, (m = this.between(a, b)));
+          add(a, m, c);
+          add(m, b, c);
+        }
+      }
+    }
+  }
+
+  /** A new corner in the middle between two. */
+  private between(a: number, b: number): number {
+    for (const { list, size, unit } of [
+      { list: this.pos, size: 3, unit: false },
+      { list: this.nor, size: 3, unit: true },
+      { list: this.col, size: 4, unit: false },
+      { list: this.surf, size: 4, unit: false },
+    ]) {
+      const at = (i: number): number => (list.array[a * size + i] + list.array[b * size + i]) / 2;
+      const mean = Array.from({ length: size }, (_, i) => at(i));
+      const l = unit ? Math.hypot(...mean) || 1 : 1;
+      for (const value of mean) list.push(value / l);
+    }
+    this.bone.push(this.bone.array[a]);
+    this.lamp.push(this.lamp.array[a]);
+    return this.bone.length - 1;
+  }
+
   tri(a: number, b: number, c: number): void {
     const list = this.indices[this.pen.group];
     list.push(a);

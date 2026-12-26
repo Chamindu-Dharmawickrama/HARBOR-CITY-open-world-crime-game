@@ -7,15 +7,17 @@ import type { FixedContext, FixedSystem } from '../../ecs/scheduler';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import { createExitSpot, type ExitSpots } from '../../vehicles/recovery/exit-spots';
-import { RECOVERY } from '../../vehicles/recovery/vehicle-recovery';
+import { isJammed, RECOVERY } from '../../vehicles/recovery/vehicle-recovery';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { VehicleDef } from '../../vehicles/vehicle-def';
+import { seatDriver } from '../../vehicles/seats';
 import type { VehicleInstance, VehicleManager } from '../../vehicles/vehicle-manager';
 import type { DistrictId } from '../../world/gen/types';
+import { BackOut } from './back-out';
 import type { IdmParams } from './idm';
 import { createLanePoint, type LaneNetwork, Turn } from './lane-network';
 import { ObstacleField } from './obstacles';
-import { drivePhysicsCar } from './physics-driver';
+import { bodyForward, drivePhysicsCar } from './physics-driver';
 import { type DriverProfile, type TrafficCar, TrafficSim } from './traffic-sim';
 
 /** Which models drive where (content data). */
@@ -67,6 +69,8 @@ export interface TrafficDeps {
   view: () => TrafficView;
   /** Desired number of cars right now (density for the hour and district, already capped). */
   target: () => number;
+  /** Grip of the roads in this weather, 1 when they are dry. */
+  grip: () => number;
   /** Adds everything traffic must not drive into this tick (people, the player, stray vehicles). */
   fillObstacles: (field: ObstacleField, traffic: ReadonlySet<VehicleInstance>) => void;
 }
@@ -80,17 +84,21 @@ interface Entry {
   mode: Mode;
   /** Seconds left standing still after a knock (hazards on). */
   shaken: number;
+  /** The driver leaves the car for good, as soon as they can. */
+  quits: boolean;
   /** Seconds left driving away from gunfire. */
   fleeing: number;
   honkTimer: number;
   /** Lateral distance from the plan last tick (physics). */
   deviation: number;
+  /** Backing away from something it was pushed against (physics). */
+  out: BackOut;
 }
 
 export interface TrafficCounters {
   spawned: number;
   despawned: number;
-  /** Removed by the gridlock detector (stuck out of view). */
+  /** Removed because they were stuck, out of view. */
   gridlockRemovals: number;
   /** Handed over to the player or abandoned after a crash / gunfire. */
   released: number;
@@ -101,11 +109,18 @@ export interface TrafficCounters {
 
 const GROUND = interactionGroups(0xffff, Group.WORLD);
 const BLOCKERS = interactionGroups(0xffff, Group.VEHICLE | Group.CHARACTER | Group.RAGDOLL);
+const BEHIND = interactionGroups(0xffff, Group.WORLD | Group.PROP | Group.VEHICLE | Group.CHARACTER);
+/** Backing up they look this far behind them (m), at this height, with a ray near either side of the car. */
+const LOOK_BACK = { reach: 6, height: 0.75, sides: [-0.45, 0.45] } as const;
+/** Farther away than this (m) drivers are animated only in every fourth picture. */
+const DETAILED_DRIVER = 30;
 /** A hit that changes a car's speed by this much shakes its driver (m/s). */
 const KNOCK = 0.5;
-/** From this change of speed on (m/s) it hurts a leg; it counts like a blow of this share of it. */
-const HURTS = 8;
-const HURT_SHARE = 0.02;
+/** A car that plans to speed up by this much (m/s²) means to drive on. */
+const WANTS_ON = 0.3;
+const heading = { x: 0, z: 1 };
+/** After a daze they need this long before they do anything (s). */
+const COMES_ROUND = 1.5;
 
 /**
  * City traffic: keeps a density-driven number of AI cars around the camera, driven by the
@@ -157,6 +172,11 @@ export class TrafficManager {
       if (e) this.forget(e);
     });
     deps.bus.on('vehicle:impact', ({ vehicle, dv }) => this.onImpact(vehicle, dv));
+    // Knocked out: once they come round they have had enough.
+    deps.bus.on('occupant:hurt', ({ vehicle, result }) => {
+      const e = this.entries.find((c) => c.vehicle.id === vehicle);
+      if (e && result === 'out') e.quits = true;
+    });
     deps.bus.on('combat:shot', ({ x, z }) => this.onShot(x, z));
     deps.bus.on('vehicle:exploded', ({ x, z }) => this.onShot(x, z));
   }
@@ -207,31 +227,51 @@ export class TrafficManager {
       if (e.mode === 'physics') {
         const t = e.sim.body.translation();
         e.deviation = this.sim.track(e.car, t.x, t.z, e.sim.telemetry.forwardSpeed, dt);
-        // Knocked far off its lane, or (once it stands or lies still) short of a wheel or on its side or roof:
+        // Knocked far off its lane, or (once it stands or lies still) out of order or on its side or roof:
         // the driver gives up.
-        const lame = !e.sim.complete && e.sim.speed < 1;
-        if (v.attitude === 'wheels' ? e.deviation > 7 || lame : v.overturned > RECOVERY.climbOutAfter) {
-          this.release(e, true);
-          continue;
+        const lame = this.outOfOrder(e) && e.sim.speed < 1;
+        if (v.attitude === 'wheels' ? e.deviation > 7 || lame : v.overturned > RECOVERY.climbOutAfter)
+          e.quits = true;
+        // Jammed for good: gone if nobody sees it, else left where it is.
+        if (isJammed(v)) {
+          if (!this.isSeen(v)) {
+            this.despawn(e);
+            this.counters.gridlockRemovals++;
+            continue;
+          }
+          e.quits = true;
         }
       }
+      const driver = v.occupant;
+      if (driver && !driver.alive) {
+        // Killed at the wheel: it rolls to a stop.
+        this.release(e, false);
+        continue;
+      }
+      const dazed = driver?.awake === false;
+      if (e.quits && !dazed) {
+        this.release(e, true);
+        continue;
+      }
+      if (dazed) e.shaken = Math.max(e.shaken, COMES_ROUND);
       if (e.shaken > 0) e.shaken -= dt;
       if (e.fleeing > 0) {
         e.fleeing -= dt;
         if (e.fleeing <= 0) e.car.urgency = 1;
       }
-      e.car.hold = v.held || e.shaken > 0 || v.attitude !== 'wheels' || !e.sim.complete;
-      v.hazard = e.shaken > 0;
+      e.car.hold = v.held || e.shaken > 0 || v.attitude !== 'wheels' || this.outOfOrder(e);
+      v.hazard = e.shaken > 0 || (e.sim.flats > 0 && e.fleeing <= 0);
     }
     this.sirens();
     // 2) Plan.
     this.obstacles.clear();
     this.deps.fillObstacles(this.obstacles, this.trafficSet);
+    this.sim.grip = this.deps.grip();
     this.sim.step(dt, ctx.time);
     // 3) Act.
     for (const e of this.entries) {
       const car = e.car;
-      if (e.mode === 'physics') drivePhysicsCar(this.sim, car, e.sim);
+      if (e.mode === 'physics') this.drive(e, dt);
       else this.moveKinematic(e, dt);
       e.vehicle.indicator = this.indicatorFor(car);
       if (car.blockedByObstacle > 2.5 && car.obstacleIsVehicle) {
@@ -263,6 +303,47 @@ export class TrafficManager {
   }
 
   // ---- motion ---------------------------------------------------------------------------------
+
+  /** The pedals and the wheel of a car with real physics: along its lane, or away from what holds it. */
+  private drive(e: Entry, dt: number): void {
+    const { car, sim, out } = e;
+    const c = sim.controls;
+    const speed = sim.telemetry.forwardSpeed;
+    if (out.active && !car.hold && out.step(dt, speed, this.roomBehind(sim))) {
+      c.throttle = 0;
+      c.brake = 1;
+      c.steer = out.steer;
+      c.handbrake = false;
+      c.allowReverse = c.wantsOn = true;
+      return;
+    }
+    drivePhysicsCar(this.sim, car, sim);
+    c.wantsOn = !car.hold && car.accel > WANTS_ON;
+    const { x, z } = sim.body.translation();
+    if (out.watch(dt, x, z, speed, c.wantsOn)) out.start(x, z, Math.sign(c.steer) || 1);
+  }
+
+  /** Free metres behind a car. */
+  private roomBehind({ body, def }: RaycastVehicle): number {
+    const { reach, height, sides } = LOOK_BACK;
+    const { x, y, z } = body.translation();
+    bodyForward(body.rotation(), heading);
+    const rear = def.wheelbase / 2 + def.rearOverhang;
+    let room: number = reach;
+    for (const side of sides) {
+      const rx = x - heading.x * rear - heading.z * side * def.width;
+      const rz = z - heading.z * rear + heading.x * side * def.width;
+      const { physics } = this.deps;
+      if (physics.castRay(rx, y + height, rz, -heading.x, 0, -heading.z, room, this.hit, BEHIND, body))
+        room = this.hit.distance;
+    }
+    return room;
+  }
+
+  private isSeen({ sim, def }: VehicleInstance): boolean {
+    const { x, y, z } = sim.body.translation();
+    return this.deps.npcs.onlooker?.sees(x, y, z, def.height, def.length / 2) ?? false;
+  }
 
   private moveKinematic(e: Entry, dt: number): void {
     const car = e.car;
@@ -409,7 +490,8 @@ export class TrafficManager {
       }
     }
     if (this.deps.rules.majorRoadOnly.includes(pick) && net.rank[lane] < 2) return null;
-    return this.deps.catalogue.find((d) => d.id === pick && d.kind === 'car') ?? null;
+    const def = this.deps.catalogue.find((d) => d.id === pick && d.kind === 'car');
+    return def && this.sim.hasRoom(lane, def.length) ? def : null;
   }
 
   private spawn(def: VehicleDef, lane: number, s: number, view: TrafficView): boolean {
@@ -452,9 +534,11 @@ export class TrafficManager {
       sim: v.sim,
       mode: 'kinematic',
       shaken: 0,
+      quits: false,
       fleeing: 0,
       honkTimer: 0,
       deviation: 0,
+      out: new BackOut(),
     };
     v.sim.setKinematic(true);
     this.entries.push(e);
@@ -516,18 +600,11 @@ export class TrafficManager {
     if (!e) return false;
     if (e.mode === 'kinematic' && !this.promote(e)) return false;
     if (!vehicle.occupant) this.seatDriver(e);
+    if (vehicle.occupant) vehicle.occupant.animStride = 1;
     this.forget(e);
     vehicle.owner = 'free';
     vehicle.hazard = false;
     this.counters.released++;
-    return true;
-  }
-
-  /** Its driver was killed at the wheel: the car leaves traffic and rolls to a stop. */
-  driverKilled(vehicle: VehicleInstance): boolean {
-    const e = this.byVehicle.get(vehicle);
-    if (!e) return false;
-    this.release(e, false);
     return true;
   }
 
@@ -569,6 +646,7 @@ export class TrafficManager {
         this.deps.npcs.remove(v.occupant, 'vehicle');
         v.occupant = null;
       }
+      if (v.occupant) v.occupant.animStride = d2 < DETAILED_DRIVER ** 2 ? 1 : 4;
     }
   }
 
@@ -579,20 +657,7 @@ export class TrafficManager {
     const rng = new Rng(`${this.deps.seed}:traffic-driver:${v.id}`);
     const npc = this.deps.npcs.spawn(this.deps.appearance(rng, v.def), t.x, t.y + 1, t.z);
     npc.handTo('traffic');
-    npc.sit(
-      {
-        anchor: v.view.mesh,
-        body: v.sim.body,
-        seat: v.view.model.seat.clone(),
-        door: (v.view.model.doors.find((d) => d.front && d.side > 0)?.stand ?? v.view.model.seat).clone(),
-        blend: 1,
-        clip: 'sitDrive',
-        steer: 0,
-        hidden: false,
-      },
-      v.id,
-    );
-    v.occupant = npc;
+    seatDriver(v, npc);
   }
 
   private inView(view: TrafficView, dx: number, dz: number, d: number): boolean {
@@ -602,14 +667,18 @@ export class TrafficManager {
 
   // ---- reactions ------------------------------------------------------------------------------
 
+  /** Nobody drives on without a wheel or fuel, and with a flat tyre only as long as they run from something. */
+  private outOfOrder({ sim, vehicle, fleeing }: Entry): boolean {
+    return !sim.complete || vehicle.harm.fuel <= 0 || (sim.flats > 0 && fleeing <= 0);
+  }
+
   private onImpact(vehicleId: number, dv: number): void {
     for (const e of this.entries) {
       if (e.vehicle.id !== vehicleId) continue;
       if (dv < KNOCK) return;
       const v = e.vehicle;
-      if (dv > HURTS) v.occupant?.injury.blow(this.rng.chance(0.5) ? 'legL' : 'legR', dv * HURT_SHARE);
-      // Badly hurt or burning: the driver bails out. Otherwise stop for a moment, hazards on.
-      if (v.onFire || v.engineHealth < v.def.durability * 0.35) this.release(e, true);
+      // Badly damaged or burning: the driver bails out. Otherwise stop for a moment, hazards on.
+      if (v.onFire || v.engineHealth < v.def.durability * 0.35) e.quits = true;
       else e.shaken = Math.max(e.shaken, 2.5 + Math.min(3, dv * 1.5));
       return;
     }
@@ -623,7 +692,7 @@ export class TrafficManager {
       const d2 = (t.x - x) ** 2 + (t.z - z) ** 2;
       if (d2 > 50 * 50) continue;
       if (d2 < 14 * 14 && e.car.v < 3 && e.mode === 'physics') {
-        this.release(e, true);
+        e.quits = true;
         continue;
       }
       e.fleeing = 12;

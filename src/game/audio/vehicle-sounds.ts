@@ -17,6 +17,8 @@ import type { AudioRays } from './audio-rays';
 const MAX_VEHICLES = 1024;
 /** A new car takes a voice from a voiced one only if it is this much closer (hysteresis). */
 const STEAL_FACTOR = 0.75;
+/** Share of the tyre squeal that is gone on a soaked road. */
+const WET_SQUEAL = 0.7;
 
 const inputs: EngineInputs = {
   rpm: 0,
@@ -228,12 +230,13 @@ export class VehicleSounds {
       inputs.health = v.engineHealth / v.def.durability;
       inputs.gear = tel.gear;
       engineVoiceParams(this.profiles[v.def.class], inputs, params);
-      // Tyre squeal from the worst sliding wheel; boats churn a wake.
+      // Tyre squeal from the worst sliding wheel (rubber on something hard; water muffles it); boats churn a wake.
       let squeal = 0;
       if (rv && !rv.kinematic) {
         let slip = 0;
-        for (const w of rv.wheels) if (w.grounded && w.slip > slip) slip = w.slip;
-        squeal = clamp01((slip - 0.75) / 0.8) * clamp01(tel.speed / 4);
+        for (const w of rv.wheels)
+          if (w.grounded && w.slip > slip && w.surface.sound === 'hard') slip = w.slip;
+        squeal = clamp01((slip - 0.75) / 0.8) * clamp01(tel.speed / 4) * (1 - WET_SQUEAL * rv.road.wetness);
       }
       const wash = v.def.kind === 'boat' ? clamp01(tel.speed / 18) : 0;
       // Tyres rolling on the road: the roar that dominates a car at speed.

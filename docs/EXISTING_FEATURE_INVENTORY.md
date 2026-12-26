@@ -100,7 +100,7 @@ Three observations:
 | Grip by surface and weather | – | `tire.ts` has the parameter | **Missing** (C) | V-07 | Surface lookup, weather |
 | Roll, dive, suspension travel | Springs, dampers, anti-roll bars | `raycast-vehicle.ts` | **Partial** (T, E) | Too stiff: 0.5–1.2° per g (V-08) | Handling tests |
 | Wheels and steering on screen | Bones of the vehicle mesh | `vehicles/body/vehicle-view.ts` | **Partial** (T, E) | Not interpolated (R-01) | Rendering |
-| Overturning and recovery | Attitude detection, guided righting, tow to the road | `vehicles/recovery/` | **Working** (T) | Gives lost wheels back (V-11) | Missions, traffic |
+| Overturning and recovery | Attitude detection, guided righting, tow to the road | `vehicles/recovery/` | **Working** (T) | Damage stays, AI cars use it too (P3-08) | Missions, traffic |
 | Getting in and out, carjacking, hot-wiring, bailing out | Phases with walking, smashing the window, seat change | `vehicles/player/player-vehicle-controller.ts` | **Working** (T) | After a bail-out on a slope: K-04 | Characters |
 | Crash damage | Contact force to health, glass, dents | `vehicles/damage/vehicle-damage.ts` | **Partial** (T, E, P) | Saturates at 43 km/h (V-02), one value (V-04) | Contacts |
 | Damage from landing on the roof | – | `raycast-vehicle.ts` | **Broken** (E) | Cabin raises no contact (V-03) | Contacts |

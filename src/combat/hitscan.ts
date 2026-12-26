@@ -2,11 +2,12 @@ import type { RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { Group, interactionGroups, membershipOf } from '../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
+import { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import { toVehicle } from '../vehicles/vehicle-frame';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
 import type { WaterQuery } from '../vehicles/sim/vehicle-sim';
 import { hitboxZone, type HitboxHit } from './hitboxes/hitbox-set';
-import { rayCapsule, raySphere } from './hitboxes/ray-shapes';
+import { rayCapsule, raySphere, rayWheel } from './hitboxes/ray-shapes';
 import type { CombatTarget, TargetRegistry } from './targets';
 import type { HitZone } from './weapons/weapon-def';
 
@@ -22,6 +23,8 @@ export const HITSCAN = {
   coarseRadius: 0.28,
   /** Above this fraction of a vehicle's height a shot is in the window band and can reach occupants. */
   glassBand: 0.55,
+  /** A wheel this far behind the place where a shot meets the same vehicle's body is still hit (m): it sits in its arch. */
+  arch: 0.3,
 } as const;
 
 export type ShotHitKind = 'none' | 'world' | 'prop' | 'vehicle' | 'character' | 'water';
@@ -39,6 +42,8 @@ export interface ShotHit {
   zone: HitZone;
   hitbox: number;
   vehicle: VehicleInstance | null;
+  /** The wheel of that vehicle that is hit (−1: its body). */
+  wheel: number;
   /** The shot went through this vehicle's window to reach its occupant. */
   throughGlass: VehicleInstance | null;
 }
@@ -57,11 +62,14 @@ export function emptyShotHit(): ShotHit {
     zone: 'torso',
     hitbox: -1,
     vehicle: null,
+    wheel: -1,
     throughGlass: null,
   };
 }
 
 const local = new THREE.Vector3();
+const from = new THREE.Vector3();
+const way = new THREE.Vector3();
 
 /**
  * Hitscan: one Rapier ray against the static world, street furniture, vehicles and debris, plus
@@ -98,6 +106,7 @@ export class Hitscan {
     out.target = null;
     out.vehicle = null;
     out.throughGlass = null;
+    out.wheel = -1;
     out.hitbox = -1;
     out.zone = 'torso';
     out.distance = range;
@@ -136,14 +145,19 @@ export class Hitscan {
         out.nz = 0;
       }
     }
+    // 3) Wheels: they are no colliders, and stand in the arches or below the body.
+    if (this.wheelAhead(ox, oy, oz, dx, dy, dz, best, out)) {
+      best = out.distance;
+      worldVehicle = out.vehicle;
+    }
     // Window band of the vehicle hit: occupants of that vehicle can be reached behind it.
     let glassLimit = -1;
-    if (worldVehicle && out.kind === 'vehicle') {
+    if (worldVehicle && out.kind === 'vehicle' && out.wheel < 0) {
       toVehicle(worldVehicle, local.set(ox + dx * best, oy + dy * best, oz + dz * best));
       if (local.y > worldVehicle.def.height * HITSCAN.glassBand)
         glassLimit = best + worldVehicle.def.width * 1.3;
     }
-    // 3) Characters.
+    // 4) Characters.
     const list = this.targets.list;
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
@@ -216,6 +230,57 @@ export class Hitscan {
     out.distance = distance;
     out.zone = zone;
     out.hitbox = hitbox;
+    out.wheel = -1;
+  }
+
+  /** The first wheel nearer than `limit` on the way of a shot; writes it into `out`. */
+  private wheelAhead(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    limit: number,
+    out: ShotHit,
+  ): boolean {
+    if (!this.vehicles) return false;
+    const body = out.vehicle;
+    let found = false;
+    for (const v of this.vehicles.vehicles) {
+      if (!(v.sim instanceof RaycastVehicle)) continue;
+      const p = v.sim.body.translation();
+      const near = raySphere(ox, oy, oz, dx, dy, dz, p.x, p.y + 0.5, p.z, v.def.wheelbase / 2 + 1.2);
+      if (near < 0 || near > limit) continue;
+      const reach = v === body ? limit + HITSCAN.arch : limit;
+      toVehicle(v, from.set(ox, oy, oz));
+      toVehicle(v, way.set(ox + dx, oy + dy, oz + dz)).sub(from);
+      const { wheels } = v.sim;
+      for (let i = 0; i < wheels.length; i++) {
+        const w = wheels[i];
+        if (w.detached) continue;
+        const t = rayWheel(
+          from.x - w.hx,
+          from.y - (w.hy - w.suspensionLength),
+          from.z - w.hz,
+          way.x,
+          way.y,
+          way.z,
+          v.def.wheelRadius,
+          v.def.wheelWidth / 2,
+        );
+        if (t < 0 || t > reach || (found && t >= out.distance)) continue;
+        found = true;
+        out.kind = 'vehicle';
+        out.vehicle = v;
+        out.wheel = i;
+        out.distance = t;
+        out.nx = -dx;
+        out.ny = -dy;
+        out.nz = -dz;
+      }
+    }
+    return found;
   }
 
   /** True if the segment between two points is free of world geometry and vehicles. */

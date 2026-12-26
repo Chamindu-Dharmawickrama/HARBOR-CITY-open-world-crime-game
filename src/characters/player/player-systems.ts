@@ -5,7 +5,7 @@ import { FIXED_STEP_SECONDS } from '../../core/loop';
 import type { InputSystem } from '../../core/input/input-system';
 import { clamp, dampAngle, wrapAngle } from '../../core/math';
 import type { Entity } from '../../ecs/entity';
-import type { FixedSystem, RenderContext, RenderSystem } from '../../ecs/scheduler';
+import { pictureTime, type FixedSystem, type RenderContext, type RenderSystem } from '../../ecs/scheduler';
 import {
   interpolatePose,
   setPose,
@@ -16,13 +16,14 @@ import {
 } from '../../ecs/transform';
 import type { World } from '../../ecs/world';
 import type { PhysicsWorld } from '../../physics/physics-world';
+import type { CameraShake } from '../../rendering/camera/camera-shake';
 import { ORBIT, OrbitCamera, type OrbitTarget } from '../../rendering/camera/orbit-camera';
 import { Animator, courseOf, emptyAnimatorInput, type AimStyle, type CarryStyle } from '../anim/animator';
 import type { ClipLibrary } from '../anim/clip';
 import { NEUTRAL_STYLE, type MotionStyle } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
-import { placeInSeat, type SeatOverride } from '../anim/seat';
-import { slumpSeated } from '../anim/seated-slump';
+import { fitToSeat, placeInSeat, SITS_FROM, type SeatOverride } from '../anim/seat';
+import { slumpToward } from '../anim/seated-slump';
 import type { CharacterView, GroundQuery } from '../rig/character-view';
 import {
   CameraClip,
@@ -99,6 +100,8 @@ export class PlayerPresentation implements RenderSystem {
   /** Hands up (CUFFED). */
   handsUp = false;
   private lastGetUps = 0;
+  /** How far they have sunk forward in the seat (dazed or dead), 0 … 1. */
+  private slumped = 0;
   private readonly pelvis = { x: 0, y: 0, z: 0 };
 
   constructor(
@@ -150,17 +153,19 @@ export class PlayerPresentation implements RenderSystem {
       pose.z = seatWorld.z;
       this.view.setVisible(!seat.hidden);
       const input = this.input;
-      input.seatedClip = seat.blend > 0.2 ? seat.clip : null;
+      input.seatedClip = seat.blend > SITS_FROM ? seat.clip : null;
       input.steer = seat.steer;
       input.mode = 'ground';
       input.speed = 0;
       input.aiming = false;
       input.lookYaw = 0;
       this.animator.update(input, dt, this.pose);
-      if (player.dead) slumpSeated(this.pose);
+      fitToSeat(seat, this.pose, this.view.scale);
+      this.slumped = slumpToward(this.slumped, player.dead || player.dazed > 0, dt, this.pose);
       this.view.applyPose(this.pose);
       return;
     }
+    this.slumped = 0;
     this.input.seatedClip = null;
     // Knocked down: the ragdoll drives the skeleton, then the lying pose, then a blend back up.
     const ragdoll = player.ragdoll;
@@ -258,12 +263,14 @@ export class PlayerCameraSystem implements RenderSystem {
   lookTargetRate = 14;
   /** Extra look deltas each frame (weapon recoil), radians: + pitch = up, + yaw = right. */
   lookOffset: ((dt: number, out: { pitch: number; yaw: number }) => void) | null = null;
+  /** Shakes the picture after a blow. */
+  shake: CameraShake | null = null;
   private readonly offset = { pitch: 0, yaw: 0 };
   private readonly clipCheck: ReturnType<typeof createCameraClipCheck>;
   private snapNext = true;
 
   constructor(
-    camera: THREE.PerspectiveCamera,
+    private readonly camera: THREE.PerspectiveCamera,
     physics: PhysicsWorld,
     private readonly input: InputSystem,
     private readonly player: PlayerCharacter,
@@ -337,6 +344,7 @@ export class PlayerCameraSystem implements RenderSystem {
       ly += this.offset.pitch;
     }
     this.orbit.update(t, lx, ly, ctx.frameSeconds);
+    this.shake?.apply(this.camera, pictureTime(ctx));
     this.presentation.cameraTooClose = this.orbit.distance < 0.7;
 
     // Audit: camera sphere clear of geometry and clear sight lines to the player.

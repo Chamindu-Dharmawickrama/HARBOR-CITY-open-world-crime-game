@@ -53,8 +53,8 @@ export interface BodyShape {
   rearGlass: [number, number] | null;
   /** Windscreen glass band (v range). */
   screenGlass: [number, number];
-  /** Driver seat (root on the cabin floor). */
-  seat: { x: number; y: number; z: number };
+  /** Driver seat (root on the cabin floor); `low`: this much lower than usual, under a low roof (m). */
+  seat: { x: number; y: number; z: number; low: number };
   /** Rows of seats behind the driver (z of each row's root). */
   rearRows: number[];
 }
@@ -113,6 +113,28 @@ export function greenCorner(g: Greenhouse, v: number): number {
 export function greenY(g: Greenhouse, v: number): number {
   return g.yBase + (g.yRoofEdge - g.yBase) * v;
 }
+
+/** Height of the roof `x` off the middle. */
+export function roofAt({ hwRoof, roofRound, yRoofEdge }: Greenhouse, x: number): number {
+  const out = Math.max(0, 1 - Math.max(0, hwRoof - Math.abs(x)) / roofRound);
+  return yRoofEdge + roofRound * Math.sqrt(1 - out * out);
+}
+
+/** From the cabin floor somebody of 1.80 m needs this much room on a usual seat; none is lower than this (m). */
+const HEADROOM = 1.17;
+const LOWEST_SEAT = 0.13;
+
+/** How much lower the seats are so that people fit under the roof. */
+function seatDrop(green: Greenhouse, x: number, floor: number): number {
+  return Math.min(LOWEST_SEAT, Math.max(0, HEADROOM - (roofAt(green, Math.abs(x) + HEAD_HALF) - floor)));
+}
+const HEAD_HALF = 0.09;
+
+/** Where the bonnet lies between windscreen and nose; one shorter than `BONNET_MIN` (buses) does not open. */
+export function bonnetSpan(s: BodyShape): { z0: number; z1: number } {
+  return { z0: s.green.zBaseFront + 0.03, z1: s.zFront - s.bumperDepth - 0.006 };
+}
+export const BONNET_MIN = 0.3;
 
 /** Monotone cubic (Fritsch–Carlson) through (x, y) knots sorted by x; clamped outside. */
 export function monotoneCubic(knots: readonly (readonly [number, number])[], x: number): number {
@@ -346,7 +368,7 @@ export function bodyShapeFor(def: VehicleDef): BodyShape {
         sideZones: zones,
         doors,
         rearGlass: hatch ? [0.12, 0.92] : [0.1, 0.92],
-        seat: { x: seatX, y: seatY, z: seatZ },
+        seat: { x: seatX, y: seatY, z: seatZ, low: seatDrop(green, seatX, seatY) },
         rearRows: def.doors >= 4 ? [rearSeatZ] : [],
       };
     }
@@ -407,7 +429,7 @@ export function bodyShapeFor(def: VehicleDef): BodyShape {
         cladding: 0.14,
         bed: { z0: zRear + 0.04, z1: zBaseRear - 0.06, floor: belt - 0.42 },
         rearGlass: [0.18, 0.86],
-        seat: { x: seatX, y: seatY, z: cabinCentre + 0.05 },
+        seat: { x: seatX, y: seatY, z: cabinCentre + 0.05, low: seatDrop(green, seatX, seatY) },
         rearRows: [cabinCentre + 0.05 - 0.95],
       };
     }
@@ -511,7 +533,7 @@ export function bodyShapeFor(def: VehicleDef): BodyShape {
               ? [0.35, 0.8]
               : null,
         screenGlass: [0.05, 0.93],
-        seat: { x: seatX, y: seatY, z: seatZ },
+        seat: { x: seatX, y: seatY, z: seatZ, low: seatDrop(green, seatX, seatY) },
         rearRows: def.style === 'bus' ? [] : [seatZ - 0.95],
       };
     }

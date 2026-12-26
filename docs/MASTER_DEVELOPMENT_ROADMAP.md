@@ -1,7 +1,7 @@
 # Master development roadmap
 
 State of the code: commit `68aca9c`, audited on 2026-12-23. **Approved by the owner on 2026-12-23. Phase 1 is finished
-(2026-12-24). Phase 2 is built (2026-12-25) and waits for the owner's hand test.** Finished tasks are marked in sections 3 and 4.
+(2026-12-24), Phase 2 as well (2026-12-25), and Phase 3 (2026-12-27).** Finished tasks are marked in sections 3 to 5.
 
 This document says what to build, in which order, and how to tell that it is done. The reasons are in
 `BUGS_AND_TECHNICAL_DEBT.md` (findings such as K-02), the target in `NEXT_GENERATION_GAME_VISION.md`, the technical
@@ -606,7 +606,7 @@ order; this is what the code adds to it.
 ### Result of Phase 2
 
 Tasks P2-01 to P2-10 are built. P2-11 (block, dodge, grab) was left out: it is the owner's decision. All tests pass, 1,338 unit and
-physics tests and 82 browser tests; the limits of `crowd.int.test.ts` are the same as before. **Open: the owner's hand test (HT-4).**
+physics tests and 82 browser tests; the limits of `crowd.int.test.ts` are the same as before. The owner passed the hand test (HT-4) on 2026-12-25.
 
 *Frame time.* Radeon 780M, Medium, 1080p, no vsync, `main` and this phase in turns on a quiet laptop. Main thread per frame in ms,
 average of the runs:
@@ -669,13 +669,303 @@ that; it alters no pose.
 | **P3-07 Camera and controller** | Shake from impacts, roll in the bonnet view, vibration; settings for shake and field of view | R-07 | Low | Medium | Can be switched off; no movement of the camera without a cause |
 | **P3-08 AI drivers and recovery** | Traffic and police drivers plan with the real grip; recovery keeps the damage and serves AI cars; wheels press on loose objects and bodies | V-11, V-12 | Medium | Medium | Ten minutes of rain in the traffic test without a crash caused by a bend |
 
+### The tasks, matched to the code
+
+Started on 2026-12-26 on the branch `phase-3-vehicles`. The owner's order: P3-01 and P3-02 first, then the driving test (HT-2)
+before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 followed. The crash test (HT-3) was passed the same day, which opened P3-05 and P3-06; P3-07 came after that. The table above stays the order; this is what the code adds to it.
+
+**P3-01 · Surfaces and grip** · **done**
+- One table for all kinds of ground, `src/content/surfaces.ts`: grip dry and wet, how much soft ground holds a wheel back, bumps,
+  mark, dust, sound. Wheels, footsteps and tyre squeal read it; marks and dust wait for P3-06.
+- `GameRoad` (`src/game/road-conditions.ts`) answers what a wheel touches: the map for the ground, steel on top of another vehicle,
+  the bed of the harbour under water; wetness comes from the weather. Each wheel asks again after 0.8 m, so two wheels on the
+  verge brake less than two on the road.
+- Steering, stability control and the balance of the motorbike know the grip as well (`RaycastVehicle.roadGrip`). Full lock
+  still means "as hard as the tyres allow", in the rain too.
+- *Result (REG-V07), stopping from 100 km/h against dry asphalt:*
+
+  | | Wet asphalt | Gravel | Grass | Wet grass |
+  |---|---|---|---|---|
+  | Sedan | + 34 % | + 57 % | + 76 % | + 122 % |
+  | The other cars, van, ambulance, both trucks | + 29 to 34 % | + 53 to 59 % | + 72 to 80 % | + 119 to 133 % |
+  | Bus and motorbike | + 18 % | + 38 % | + 55 % | + 92 to 97 % |
+
+  Bus and motorbike lose less because on a dry road the tyres are not their limit: the bus has weak brakes, and the motorbike
+  has to ease its front brake before the rear wheel lifts. All 13 also turn, change lane and brake in
+  a bend on every surface without spinning. On dry asphalt nothing has changed.
+- *Taken from P3-08:* the driver of police, mission and racing cars planned bends with dry grip and missed half of the timed drives
+  in the rain. `PursuitDriver` now plans with the real grip; the same drives in the rain are a test (`drives.int.test.ts`). Traffic needed
+  nothing: it drives so gently that it stays on its lane in the rain. Slower traffic in the rain and the ten-minute test followed in P3-08.
+- *Not done:* the road in the tunnel and under bridges gets as wet as it looks. Dry ground there is P4-08, for look and grip together.
+- *Cost:* about 1 µs per look, 2 to 4 µs per moving car and step.
+- *To look at:* `weather rain 0` and `weather clear 0` on the driving pad; two wheels on the lawn in Linden Heights. `telemetry on` shows the
+  grip per wheel (μ), the probe `vehicle` has `roadGrip` and `wheelGrip`.
+
+**P3-02 · Body motion per class** · **done, approved in the driving test on 2026-12-26**
+- Every model has four numbers (`motion` in `src/content/vehicles.ts`): ride frequency front and rear, lean per g, damping, height of the
+  roll centre. Springs, dampers and anti-roll bars are worked out from them. The lean that is written there is the lean that is measured.
+- *Result (REG-V08), before → now.* Swaying: how long the body takes to be level again after a bend.
+
+  | Class (model) | Lean, ° per g | Nose dip in braking, ° per g | Swaying, s |
+  |---|---|---|---|
+  | Compact (brisa) | 1.2 → 4.1 | 1.5 → 2.3 | 0.4 |
+  | Sedan (meridian) | 1.1 → 3.5 | 1.3 → 2.1 | 0.4 |
+  | Taxi (cab) | 1.1 → 4.2 | 1.3 → 2.5 | 0.4 |
+  | Sports car (vireo) | 0.5 → 2.3 | 0.8 → 1.2 | 0.4 |
+  | Muscle car (brakker) | 0.9 → 3.1 | 1.0 → 1.8 | 0.4 |
+  | Pickup (haul) | 1.2 → 4.7 | 1.6 → 1.8 | 0.7 |
+  | Van (courier) | 0.9 → 5.1 | 2.0 → 2.9 | 0.8 |
+  | Bus (linewalker) | 0.9 → 5.4 | 0.8 → 1.3 | 0.9 |
+  | Police car (interceptor) | 0.8 → 2.7 | 1.0 → 1.4 | 0.4 |
+  | Ambulance (medic) | 0.9 → 4.9 | 1.7 → 2.9 | 0.9 |
+  | SWAT truck (bulwark) | 0.8 → 4.3 | 1.9 → 2.5 | 0.8 |
+  | Armoured truck (vaultline) | 0.9 → 4.3 | 1.8 → 2.4 | 0.9 |
+
+  The motorbike leans as before; its front dips 3.8° per g (3.6° before). All older targets hold without a change: acceleration, top speed, braking,
+  skid pad, lane change, drift, kerb. New in the tests: a swerve from side to side at 70 km/h, in which no vehicle may tip by more than 14°.
+- *Found on the way:* K-11. A flat wall could stop a car that slides along it, before this task as well (own commit). And each axle needs its
+  own end of the travel with its own rubber stop, else the floor hits the road in hard crashes.
+- *Rule 5:* for the driving test, the console command `bodymotion` brought back the suspension from before. After the owner's approval the command
+  and the old values were removed (end of the phase, 2026-12-26).
+- *Not done:* the camera still follows the car as before (P3-07).
+- *Cost:* none; the same calculation with other numbers.
+- *To look at:* `tpplayer pad`, `spawncar <model> enter`.
+
+**P3-03 · Zones of damage** · **done**
+- What is hit decides what goes wrong. The rules and all numbers are in `src/vehicles/damage/harm.ts`:
+
+  | Hit | What follows |
+  |---|---|
+  | Front | The radiator leaks (from a blow of about 30 km/h), the engine gets hot, steams, and keeps half of its power |
+  | Rear | The tank leaks (from about 50 km/h); when it is empty the engine stops |
+  | Beside a wheel | From 20 km/h its suspension is bent: the car pulls to that side, sits lower there, grips less, drags. From 46 the tyre bursts, from 55 the wheel comes off (P1-08) |
+  | A corner | Its lamps break: dark at night, and its beam is gone |
+
+  Damage to the sides and the roof matters for the people inside (P3-05). The condition of the engine is as before: every
+  blow costs the same, whichever side it hits, so smoke, fire and the ramming missions stay as they were. New is that a worn engine
+  loses power little by little, down to 65 % before it burns.
+- *Tyres can be shot.* A bullet that meets a wheel bursts the tyre (one hit of any weapon; the SWAT truck and the armoured truck need several).
+  Bullets elsewhere damage the front, the rear or a lamp besides the engine. The tyres of a story car can be burst only by the player.
+- Traffic drivers with a flat tyre or no fuel stop, get out and leave. While they flee from shots they drive on, on the rim.
+- *Story cars* keep their coolant, fuel and tyres, and bend less, so no drive against the clock is lost to a repair.
+- The dashboard has three more lamps (heat, tyre, fuel), and a few words say what has just happened. Fresh Coat and a repair mend all of it.
+- *Result (REG-V04).* Sedan against a tree with its left front corner, then driven at 50 km/h with the hands off the wheel:
+
+  | Blow | Drifts to the left in 100 m | Engine boils after | 0 to 60 km/h |
+  |---|---|---|---|
+  | None | 0 m | never | 3.9 s |
+  | 30 km/h | 5 m | never | 3.9 s |
+  | 45 km/h | 11 m | 3½ minutes | 3.9 s, boiling 8 s |
+  | 60 km/h | wheel lost, 5 m | 2 minutes | 7 s, boiling 10 s |
+
+  4 % of the steering holds the 45 km/h car straight in town, 7 % at 100 km/h. **Stated severity:** after any one crash at 50 km/h, wall or corner,
+  every car still reaches 60 km/h, with a boiling engine as well.
+- *Found on the way:* smoke and dust were as bright at night as by day. They are darker now.
+- *Not done:* bent axles of motorbikes (no zone for them yet); police cars drive on with flat tyres, as they do over spikes (changed in P3-08).
+- *Cost:* 1 µs per step for 40 vehicles together, 2.5 µs per bullet.
+- *To look at:* `harm` tells what is wrong with the car. `harm front`, `harm bend 0 1`, `harm flat 2`, `harm coolant`, `harm fuel 0.1`, `harm lamps` each damage
+  one thing; `fix` mends all.
+
+**P3-04 · Visible deformation** · **done**
+- A vehicle remembers its dents (up to 8: where, which way, how deep), not moved corners. Every mesh of it (near, far, shadow) is pressed from
+  that same record, so it looks the same from any distance. The code is in `src/vehicles/body/dents.ts` and `dented-shape.ts`.
+- *Light:* the normals turn with the metal, also across the seams between two pieces. The paint shader adds creases and scraped paint where a panel
+  was pushed in.
+- *Parts:*
+
+  | Part | Starts to bend at | Comes off at |
+  |---|---|---|
+  | Bumper | 15 km/h | 50 km/h |
+  | Bonnet | 20 km/h | 65 km/h |
+  | Door (hit from the side) | 22 km/h | 60 km/h |
+
+  Several blows add up. A bent bonnet stands open, a bumper hangs down on the side that was hit, a door stands ajar. What comes off lies on the road
+  for 30 seconds, at most 14 pieces at a time. Where a part is missing one sees the engine, the beam behind the bumper, or the cabin.
+- An exploded car is a bulged shell on bare rims, without its bonnet and about half of its other parts.
+- *Story cars* bend but lose nothing, because scenes are played round them. A repair and Fresh Coat bring everything back.
+- *Limit:* the 12 dented vehicles nearest to the camera have meshes of their own. One farther away is drawn without its dents until it is nearer;
+  its bent and missing parts always show.
+- *Result (REG-V05).* Front against a wall, corner against a tree, fall on the roof. The far mesh was up to 25 cm off, now less than 5 cm. The light was
+  wrong (by more than 5°) at 43 to 54 % of the dented corners, now at 0 to 0.6 %.
+- *Done when:* at 60 m a wreck can be told from a sound car by its open engine bay, its dark nose and its missing windows. Judged in enlarged pictures of
+  a compact car by day (1920 × 1080). The owner passed the hand test (HT-3) on 2026-12-26.
+- *Cost:* the work of one crash is spread over some frames: 0.2 to 1 ms in each, in all 1 to 3 ms. The very first crash after the start takes about 3 ms in one
+  frame. No shader is compiled during a crash. A near car has 2,000 to 3,400 triangles more (now 12,400 to 15,700), because panels as wide as
+  the car could not crumple on one side only. Loading takes about 0.25 s longer (models and one rehearsed crash). The frame rate is measured at
+  the end of the phase.
+- *Not done:* motorbikes and boats have dents but no loose parts; broken glass is as before (all windows at once).
+- *To look at:* `tpplayer barrier`, `spawncar <model> enter`, drive into the wall. Or without a crash: `harm bonnet 0.5`, `harm bumper 0.7`, `harm door 0.6`
+  bend a part, the same with 1 takes it off. `viewcar 40 5` and `viewcar 90 60` show it from near and far.
+
+**P3-05 · Injured occupants** · **done**
+- What counts is the change of speed that the vehicle feels, as for its own damage. The rules are in `src/vehicles/damage/occupant-injury.ts`: nothing
+  up to 40 km/h, then more and more. The owner asked for injuries that are milder than in real life: a wall at 100 km/h costs half of the health.
+- *Protection* belongs to the class (`PROTECTION` in `src/content/vehicles.ts`). Backrests help when the blow comes from behind; a side or a roof that is
+  pushed in helps less, and most on the side where somebody sits. Several blows within half a second count as one crash.
+- *Result (REG-V09).* Health lost by a driver in a crash against a wall:
+
+  | km/h | 30 | 45 | 60 | 80 | 100 | 115 | 130 |
+  |---|---|---|---|---|---|---|---|
+  | Compact | 0 | 5 | 17 | 36 | 58 | 77 | 96 |
+  | Sedan, taxi | 0 | 3 | 13 | 30 | 51 | 67 | 85 |
+  | Sports, muscle | 0 | 3 to 4 | 14 to 15 | 32 to 33 | 53 to 54 | 70 to 71 | 89 to 90 |
+  | Pickup, van | 0 | 2 | 11 to 12 | 26 to 28 | 45 to 47 | 60 to 64 | 77 to 81 |
+  | Police car, ambulance | 0 | 0 to 1 | 9 | 18 to 24 | 40 to 41 | 55 to 56 | 70 to 71 |
+  | Bus | 0 | 0 | 8 | 21 | 38 | 52 | 66 |
+  | SWAT truck, armoured truck | 0 | 0 | 3 to 5 | 13 to 17 | 25 to 31 | 36 to 43 | 47 to 55 |
+
+  Against another car it takes more speed, because both give way.
+- *From about 60 km/h on they are dazed:* they hang over the wheel for 4 to 12 seconds. *From about 95 km/h on* they are unconscious for 35 to 55 seconds, and spare a
+  leg afterwards. Whoever is pulled out of the car in that state falls and lies there.
+- *Traffic:* a dazed driver stands with the hazard lights on and drives on later. After waking up from unconsciousness they get out and limp away. A dead driver stays in the seat.
+- *Police:* a car whose driver cannot drive rolls to a stop; the others get out and go on on foot. Before, a patrol car drove on with a dead driver.
+- *The player:* the same table, but one crash never takes more than 85 of 100. From about 60 km/h on they let go of the wheel for 0.8 to 2.2 seconds: the picture darkens
+  at the edges and everything sounds dull. Killed in a crash, they stay in the seat.
+- *The setting:* Settings → Gameplay → "Injuries in crashes": Off, Mild (as above, the default) or Realistic (1.7 times as much; a wall at about 115 km/h kills).
+- *Motorbikes* still throw the player off at any hard touch. That costs less than before in small crashes (nothing below 21 km/h; before, 20 of 100 at 7 km/h) and
+  as much as before at 60.
+- *Missions stay winnable:* the people of a story, and whoever sits in a car of a story, are thrown about but never hurt. The player survives five crashes at 60 km/h in a row.
+- Whoever knocks out or kills somebody by ramming their car has committed a crime, if there are witnesses.
+- *Not done:* people in cars do not bleed or cry out; nobody calls an ambulance (Phase 5).
+- *Cost:* nothing per step; a few microseconds per crash.
+- *To look at:* `tpplayer barrier`, `spawncar <model> enter`, drive into the wall. Without a crash: `spawncar meridian driver`, then `jolt 70 front nearest` (dazed) or
+  `jolt 110 front nearest` (unconscious). `jolt 80` is for the player at the wheel.
+
+**P3-06 · Traces and particles** · **done**
+- What a wheel leaves behind follows from its slip, its speed, the kind of ground and how wet it is (`src/vehicles/effects/wheel-traces.ts`). Ordinary
+  driving leaves nothing on asphalt.
+
+  | What | When |
+  |---|---|
+  | Tyre marks | The tyre slides beyond its best grip: full braking (mainly the rear tyres, because the ABS holds back the front), handbrake turns, hard cornering, hard starts |
+  | Tyre smoke | The tyre slides faster than 5 m/s: locked or spinning wheels. With the ABS working only a few puffs, at high speed |
+  | Furrows | Any wheel on grass or gravel, deeper when it slides; then bits of soil fly too |
+  | Dust | Grass (little) and gravel (much) while they are dry |
+  | Spray | Wet roads from about 20 km/h on, more with speed, mainly behind the rear wheels |
+  | Sparks | Metal that slides along something hard faster than 11 km/h: a wall, another car, the road under the roof; also the rim of a burst tyre and a hub without a wheel |
+
+- Traffic and police leave the same traces as the player.
+- On a wet road marks are faint and smoke is gone. In dense traffic the vehicles nearest to the camera come first.
+- *Marks* are one mesh and one draw, however many there are (`src/rendering/effects/ground-marks.ts`). About 550 m (Low), 1,500 m (Medium) or 3,000 m (High)
+  are kept, counted per tyre; then the oldest fade. They can be seen up to about 100 m away.
+- *Sparks are short lines now* instead of dots, also those of bullets and explosions.
+- *Result (REG-V10).* A sedan that brakes fully from 80 km/h stops after 25 m and leaves about 20 m per tyre, dark at the rear and pale in front; the test asks for at least 10 m
+  from each rear tyre, within 2 cm of the road. No shader is compiled while driving.
+- *Cost:* 0.02 ms per step for 40 vehicles together. With 330 m of marks in view the graphics card (Medium, 1920 × 1080) needs as long as without them: 6.5 ms,
+  the difference is smaller than what can be measured. Smoke and spray share the particles that were there before, and leave a third of them to
+  fires and explosions. The whole phase is measured at its end.
+- *Not done:* marks are not saved, and rain does not wash away old ones. There is no sound for scraping (Phase 6).
+- *To look at:* `tpplayer pad`, `spawncar brakker enter`, then brake hard or turn with the handbrake; `viewcar rear 14 11` shows it from above. `weather rain 0` for the
+  spray, `harm flat 0` for a rim on the road. `traces off` and `traces on` compare, `traces clear` wipes the marks away.
+
+**P3-07 · Camera and controller** · **done**
+- The picture moves only when something hits the player. The rules are in one place (`src/game/felt-forces.ts`):
+
+  | Cause | Felt from | Strongest at |
+  |---|---|---|
+  | Crash of the own vehicle | A change of speed of 6 km/h | 75 km/h |
+  | Blast | 5 times its radius (45 m for a grenade), weaker with every metre | The centre |
+  | Hit by a vehicle on foot | Any touch | Thrown over |
+  | Landing on their feet | A drop of 2 m; a jump is nothing | 10 m |
+
+- *How it moves* (`src/rendering/camera/camera-shake.ts`): first a nod the way the head goes (forward in a frontal crash, to the side that is hit), then a short
+  trembling, all of it over after 0.4 to 1.1 s. It only turns the picture and never moves the camera, so it cannot end up in a wall. The limit is 4° up or
+  down at 100 %; a light blow never cuts off what is left of a hard one. Through a scope it is not worse than without.
+- *Views from the bonnet and the seat* lean with the vehicle: about 3° in a fast bend, all the way round in a rollover. On its roof the bonnet view was below
+  the ground; now it comes closer to the car. The views from behind stay level.
+- *The controller vibrates* with the same blows, and shortly with wounds and own shots. These two do not move the picture, because that would spoil the aim. Chrome, Edge and
+  Safari can do it with most controllers; elsewhere nothing happens. Only while the player is using the controller.
+- *Settings → Gameplay:* "Camera shake" (0 to 100 %, starts at 60 %), "Field of view" (50 to 85°, starts at 62° as before), "View leans with the vehicle" and "Controller
+  vibration". At 0 % nothing moves. Old settings are kept (version 7).
+- *Not done:* no shaking from bad roads, scraping along a wall or a hard landing on the wheels. Vibration is tested with a pretended controller only: a real one has to be
+  tried by hand.
+- *Cost:* nothing while nothing happens; a few sums per picture for a second after a blow.
+- *To look at:* `tpplayer barrier`, `spawncar meridian enter`, drive into the wall. `jolt 30`, `jolt 80` or `jolt 60 left` give a blow without a crash. V changes the view; `flip left` and
+  `flip roof` lay the car down. For a blast: stand beside a car and use `explode`.
+
+**P3-08 · AI drivers and recovery** · **done**
+- *Traffic plans with the grip of the road.* Every lane knows its bends, and drivers brake for them in time. In the rain they drive slower, keep a longer gap,
+  brake earlier and wait for a larger gap at a junction.
+- *Result.* Ten minutes of rain at five places of the city: no crash. Before there were 80 (56 on dry roads). Most of them had nothing to do with
+  bends: cars did not see each other (K-15), street furniture stood on the lanes (K-13) and some ways through junctions could not be driven (K-14). All three
+  are fixed.
+- *Police cars and cars of a story* brake for bends with the grip they have, also with a flat tyre. A police car that drove at full speed through the city hit something 44 times,
+  now never; it leaves the middle of its lane by 2 to 3 m at most, and reaches 165 km/h.
+- *An AI car that is jammed:*
+
+  | Who | What they do |
+  |---|---|
+  | All | After 1.8 to 2.5 s in front of something they back out, farther each time, and drive round it. That takes 11 to 13 s |
+  | Police | If that fails: a car that nobody sees is put back on the road; else the crew goes on on foot. With two flat tyres they get out, too |
+  | Cars of a story | Put back on the road unseen, or before the eyes of the player after 25 s, so no mission is lost |
+  | Traffic | Disappears if nobody sees it; else the driver gets out and leaves the car there |
+
+  They wait patiently for people, for the car of the player and 12 s for other cars with a driver.
+- *Recovery repairs nothing any more.* A lost wheel stays lost, and so does the rest of the damage. A car on three wheels can still drive away. The player is not
+  asked to press G when the car has no driven wheel left.
+- *Wheels press on what they stand on.* A van feels the car on its roof (within 5 % of its weight), and both come to rest within 4 seconds. A flat thing on the road
+  lifts the wheel that rolls over it. Somebody who lies on the road is felt, and moved, by the car that drives over them.
+- *People fit in their seats* (V-13). Shoes stand on the cabin floor, hands hold the steering wheel, and no head comes through a roof, from 1.55 to 1.98 m and in every
+  model. The seats of the sports car and the muscle car are lower and lean back, and the view from the seat is inside the car now.
+- *Cost:* the frame rate is measured at the end of the phase. Fitting somebody to a seat takes 4 µs per picture; drivers farther away than 30 m are animated only in every
+  fourth one, which saves more than that.
+- *Not done:* in a very tight hairpin (3 m radius, near (−223, 412)) police cars still swing wide. Somebody who lies on the road is pushed but not hurt again. A wedge of ground
+  on one lane (K-16) and the hands of motorbike riders (V-14) are open.
+- *To look at:* `weather rain 0` and `time 08:00` for traffic in the rain. `spawncar vireo enter`, then `viewcar left 3.2 0.9` for the seat. `spawncar courier`, then a second car on its
+  roof for the weight.
+
+**K-12 · Roadblocks** · **done** (own commit)
+- The police cars of a roadblock were set up inside each other and flew 2.5 to 5 m into the air. They now stand side by side across the road. The
+  fault is older than this phase; a browser test that failed now and then led to it.
+
 ### Acceptance criteria
 
-- REG tests for V-04, V-05, V-07 to V-12 and R-07 pass.
+- REG tests for V-04, V-05, V-07 to V-13 and R-07 pass.
 - The handling suite passes with extended targets (surface, roll per class).
 - The owner has driven all 13 road vehicles in dry and wet conditions. **This hand test is a gate:** without approval the
   tuning is changed or taken back.
 - All driving missions, races and police pursuits pass; the street scenario rises by at most 0.3 ms.
+
+### Result of Phase 3
+
+Tasks P3-01 to P3-08 are built, and the owner has passed all hand tests (driving, crashes, and everything after them). On the way five more
+faults were found and fixed (K-11 to K-15). All tests pass, 1,582 unit and physics tests and 86 browser tests. The suspension from before and its console
+command are removed. **Phase 3 is completed (2026-12-27).**
+
+*Frame time.* Radeon 780M, Medium, 1080p, `main` and this phase in turns. Main thread per frame in ms, at the same speed of the machine
+(see below), with the standard error of the difference:
+
+| Scenario | Runs each | `main` | Phase 3 | Difference | Draws `main` | Draws Phase 3 |
+|---|---|---|---|---|---|---|
+| PT-1 `street` | 9 | 11.4 | 11.3 | 0.0 ± 0.2 | 176 | 180 |
+| PT-2 `traffic` | 4 | 12.9 | 12.9 | 0.0 ± 0.9 | 205 | 174 |
+| PT-3 `combat` | 4 | 5.9 | 5.9 | 0.0 ± 0.1 | 56 | 56 |
+| PT-4 `police` | 5 | 16.0 | 15.7 | − 0.3 ± 0.2 | 276 | 283 |
+| PT-5 `flythrough` | 5 | 9.0 | 9.0 | 0.0 ± 0.5 | 145 | 144 |
+| PT-6 `crash` | 7 | 12.9 | 13.5 | + 0.6 ± 0.2 | 263 | 275 |
+| PT-7 `panic` | 4 | 12.6 | 12.6 | + 0.1 ± 0.2 | 189 | 193 |
+
+- *Limits:* `street` does not rise (0.3 ms allowed), `panic` stays below 16 ms, and at most 113 bodies are awake in `crash` (150 allowed).
+- *The same speed of the machine:* a program that does not belong to the game kept four processor cores busy all evening, at times up to ten, and the
+  laptop changes its clock as well. One and the same build took between 8.9 and 13.2 ms in the street. So every run was scaled by the systems that this phase did not
+  touch (city, people's animation, map, sound), and the work per physics step was counted for 80 pictures a second. Without that, the averages of the new build are
+  higher in some rows (street 12.0 against 11.6, crash 14.6 against 13.7) and lower in others (traffic 13.2 against 13.8).
+- *What the new things cost in the street:* wheels that know their ground 0.07 ms, traffic that knows its bends 0.04, tyre marks and spray 0.03.
+- *Where the time goes in a pile-up:* 0.4 for drawing (dents, and parts that lie on the road), the rest in small pieces for physics, tyre marks, sparks and
+  people near cars. For the last one, people who were already tumbling were compared with every car again; that is gone now.
+- *Long frames, with vsync:* above 50 ms were 5 in two runs of `crash` (`main`: 8), 2 in one run of `police` (2), none in one flythrough (none) and
+  1 in two runs of `street` (6). Without vsync, `crash` and `police` have more of them than `main` when several cars crash at the same moment.
+- No shader was compiled while playing, and there was no error, in any run.
+
+*Missions in the real build.* The script of Phase 2 played all ten, with pedestrians and police: ten of ten passed, no console error, no fault.
+
+| Missions | Result |
+|---|---|
+| 2 to 8 and 10 | Passed without a retry |
+| 1 and 9 | Passed with one retry each: the script was arrested on the last drive, and its car was destroyed on the bridge. Both happened in Phase 2 as well |
+
+*Open, none of it stops the phase:* K-16 (a wedge of ground on one lane), V-14 (the hands of motorbike riders), police cars that swing wide in one very tight hairpin, and
+people who lie on the road and are run over are moved but not hurt again. Vibration still has to be tried with a real controller.
 
 ## 6 Phase 4: Physical world
 
@@ -854,7 +1144,7 @@ of damage (P3-03) and injuries (P2-08) are missing.
 |---|---|---|
 | Start with Phase 1 as described? | Now | Yes |
 | People (Phase 2) or vehicles (Phase 3) first? | End of Phase 1 | People |
-| How fragile should cars be, and how much should a crash hurt the player? | P1-08, P3-05 | More forgiving than reality, with a setting |
+| How fragile should cars be, and how much should a crash hurt the player? | P1-08, P3-05 | More forgiving than reality, with a setting. **Decided on 2026-12-26:** injuries milder than in real life, with a setting |
 | How much body roll? | P3-02 | Decide by driving, class by class |
 | Tone of the voices (language, how drastic)? | P6-03 | As in the present dialogue |
 | Hand-made clips only, or converted motion data as well? | End of Phase 2 | Hand-made first, then compare |

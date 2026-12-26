@@ -124,6 +124,8 @@ export class PlayerCharacter {
    * knows where the seat is. The air runs out in `BREATH.trappedSeconds`.
    */
   seatSubmerged = false;
+  /** Dazed by a crash for so long (s): hands off the wheel, no getting out. */
+  dazed = 0;
   /** The head is under water this step (seated or not). */
   headUnderwater = false;
   /**
@@ -284,6 +286,11 @@ export class PlayerCharacter {
     this.bus.emit('player:died', { cause, x: p.x, y: p.y, z: p.z });
   }
 
+  /** Stunned by a crash for a moment (only in a seat). */
+  daze(seconds: number): void {
+    if (this.seated && !this.dead && !this.invulnerable) this.dazed = Math.max(this.dazed, seconds);
+  }
+
   /** Climbs into a vehicle seat (collider off, no self-movement). */
   sit(): void {
     this.leaveCover();
@@ -300,6 +307,7 @@ export class PlayerCharacter {
   stand(x: number, y: number, z: number, yaw: number, vx = 0, vy = 0, vz = 0): void {
     this.seated = false;
     this.seatSubmerged = false;
+    this.dazed = 0;
     this.motor.collider.setEnabled(true);
     this.motor.teleport(x, y, z);
     this.motor.yaw = yaw;
@@ -363,6 +371,8 @@ export class PlayerCharacter {
         this.deadTime += dt;
         if (this.deadTime >= PLAYER.respawnDelay) this.respawn();
       }
+      // Cold water wakes anybody.
+      this.dazed = this.seatSubmerged || this.dead ? 0 : Math.max(0, this.dazed - dt);
       updateStamina(this.vitals, dt, 0);
       this.breathe(dt, this.seatSubmerged, BREATH.trappedSeconds);
       return;
@@ -565,6 +575,15 @@ export class PlayerCharacter {
     this.stunned = 0;
     this.motor.collider.setEnabled(false);
     return true;
+  }
+
+  get liesStill(): boolean {
+    return this.downState === 'down' && !this.ragdoll;
+  }
+
+  /** Lying still, they can be moved again: something comes over them. */
+  loosen(): void {
+    if (this.liesStill) this.startRagdoll(0, 0, 0);
   }
 
   private endRagdoll(): void {

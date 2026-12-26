@@ -7,6 +7,7 @@ import {
   defaultGameplaySettings,
   defaultGraphicsSettings,
   defaultSettings,
+  GAMEPLAY_LIMITS,
   GRAPHICS_LIMITS,
   migrateSettings,
   SETTINGS_KEY,
@@ -149,6 +150,30 @@ describe('SettingsStore', () => {
     expect(s.audio.muted.ui).toBe(true);
     expect(s.graphics).toEqual(defaultGraphicsSettings());
     expect(s.gameplay).toEqual(defaultGameplaySettings());
+  });
+
+  it('migrates v5 settings to v6: injuries in crashes start mild, and only known levels are read', () => {
+    const v5 = migrateSettings({ version: 5, gameplay: { manualGearbox: true, hints: false } });
+    expect(v5.gameplay).toEqual({ ...defaultGameplaySettings(), manualGearbox: true, hints: false });
+    expect(v5.gameplay.crashInjuries).toBe('mild');
+    const read = (crashInjuries: unknown): string =>
+      migrateSettings({ version: SETTINGS_VERSION, gameplay: { crashInjuries } }).gameplay.crashInjuries;
+    expect([read('off'), read('real'), read('deadly'), read(true)]).toEqual(['off', 'real', 'mild', 'mild']);
+  });
+
+  it('migrates v6 settings to v7: the camera and vibration start at their defaults, and stay in range', () => {
+    const v6 = migrateSettings({ version: 6, gameplay: { crashInjuries: 'real', lockOn: false } });
+    expect(v6.gameplay).toEqual({ ...defaultGameplaySettings(), crashInjuries: 'real', lockOn: false });
+    const read = (gameplay: object): object =>
+      migrateSettings({ version: SETTINGS_VERSION, gameplay }).gameplay;
+    const chosen = { cameraShake: 0, fieldOfView: 80, cameraTilt: false, vibration: false };
+    expect(read(chosen)).toMatchObject(chosen);
+    expect(read({ cameraShake: 7, fieldOfView: 10, cameraTilt: 'no' })).toMatchObject({
+      cameraShake: GAMEPLAY_LIMITS.cameraShake.max,
+      fieldOfView: GAMEPLAY_LIMITS.fieldOfView.min,
+      cameraTilt: true,
+    });
+    expect(read({ cameraShake: null, fieldOfView: '90' })).toEqual(defaultGameplaySettings());
   });
 
   it('migrates v3 settings to v4: the music channel starts at the old radio level and mute', () => {

@@ -122,6 +122,20 @@ export interface GameEvents {
     y: number;
     z: number;
   };
+  /**
+   * Somebody (not the player) is hurt by a crash of the vehicle they sit in: `share` of their full health. Dazed they can
+   * do nothing for a few seconds, out for most of a minute. `cause`: the vehicle that began it.
+   */
+  'occupant:hurt': {
+    person: number;
+    vehicle: number;
+    cause: number;
+    share: number;
+    result: 'hurt' | 'dazed' | 'out' | 'killed';
+    x: number;
+    y: number;
+    z: number;
+  };
   'ped:panicked': { count: number; x: number; z: number };
   /** The player broke the law (`crime` is a crime id from content/crimes.ts), witnessed or not. */
   'crime:committed': { crime: string; x: number; z: number };
@@ -138,6 +152,7 @@ export interface GameEvents {
   /** Money taken from (negative) or given to the player. */
   'player:money': { amount: number; balance: number; reason: string };
   'vehicle:resprayed': { vehicle: number; colour: number; heatCleared: boolean };
+  /** A tyre goes flat: a bullet, a crash, spikes (`byPlayer`: shot by the player, or on the car they drive). */
   'vehicle:tyreBurst': { vehicle: number; wheel: number; byPlayer: boolean };
   /**
    * A story mission started (or restarted from its first step). `job`: a side-activity job run by

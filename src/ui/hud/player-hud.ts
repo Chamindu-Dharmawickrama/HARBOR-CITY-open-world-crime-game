@@ -39,6 +39,9 @@ export class PlayerHud {
   private exhausted = false;
   private staminaVisible = false;
   private breathVisible = false;
+  /** Dark at the edges of the picture while the player is dazed. */
+  private readonly veil = document.createElement('div');
+  private veiled = false;
 
   constructor(parent: HTMLElement) {
     this.element = document.createElement('div');
@@ -46,6 +49,10 @@ export class PlayerHud {
     this.element.dataset['testid'] = 'hud-vitals';
     this.element.append(this.health.root, this.armor.root, this.stamina.root, this.breath.root);
     parent.appendChild(this.element);
+    this.veil.className = 'hc-dazed';
+    this.veil.dataset['testid'] = 'dazed';
+    this.veil.setAttribute('aria-hidden', 'true');
+    parent.appendChild(this.veil);
     this.stamina.root.classList.add('hc-hidden');
     this.breath.root.classList.add('hc-hidden');
   }
@@ -54,7 +61,11 @@ export class PlayerHud {
     this.element.hidden = !visible;
   }
 
-  update(v: VitalsSource): void {
+  update(v: VitalsSource, dazed = false): void {
+    if (dazed !== this.veiled) {
+      this.veiled = dazed;
+      this.veil.classList.toggle('hc-dazed-on', dazed);
+    }
     this.set(0, this.health, v.maxHealth > 0 ? v.health / v.maxHealth : 0);
     this.set(1, this.armor, v.maxArmor > 0 ? v.armor / v.maxArmor : 0);
     this.set(2, this.stamina, v.maxStamina > 0 ? v.stamina / v.maxStamina : 0);

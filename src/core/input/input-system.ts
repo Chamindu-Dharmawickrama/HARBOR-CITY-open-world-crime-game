@@ -149,6 +149,12 @@ export class InputSystem {
     this.pendingReleased.fill(0);
   }
 
+  /** Shakes the controller, if the player is using one (see `Rumble`). */
+  readonly vibrate = (strong: number, weak: number, seconds: number): void => {
+    if (this.activeDevice !== 'gamepad') return;
+    for (const source of this.sources) source.vibrate?.(strong, weak, seconds);
+  };
+
   /** Drops latched edges and look motion (used when pausing or opening the console). */
   clearPending(): void {
     this.pendingPressed.fill(0);

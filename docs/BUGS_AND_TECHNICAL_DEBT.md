@@ -44,18 +44,26 @@ finding is fixed; its text below still describes the state at the audit.
 | K-08 | Every flat roof collides 1.1 m above the drawn roof | High | test, play | P1-11, done |
 | K-09 | Pitched and sawtooth roofs have no collider | Low | test | P4-07 |
 | K-10 | One walks and drives through dock cranes and roof equipment | Medium | play | P1-11, done |
+| K-11 | A flat wall stops a car that slides along it | High | test | P3-02, done |
+| K-12 | The police cars of a roadblock fly into the air | High | test, play | P3-03, done |
+| K-13 | Traffic lights and bins stand in the way of the traffic | Medium | test | P3-08, done |
+| K-14 | Some ways through junctions cannot be driven | Medium | test | P3-08, done |
+| K-15 | Cars of the traffic do not see each other where two junctions, a turn or an overtaking car meet | Medium | test | P3-08, done |
+| K-16 | A wedge of open ground, 12 cm high, between two junctions | Low | test | open |
 | V-01 | Wheels never come off | Medium | test | P1-08, done |
 | V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08, done |
 | V-03 | Landing on the roof does no damage | High | test | P1-08, done |
-| V-04 | One health value for the whole vehicle | Medium | code | P3-03 |
-| V-05 | Dents show only up close and with wrong shading | Medium | code | P3-04 |
+| V-04 | One health value for the whole vehicle | Medium | code | P3-03, done |
+| V-05 | Dents show only up close and with wrong shading | Medium | code | P3-04, done |
 | V-06 | Damage is placed with the drawn pose and one arbitrary contact point | Medium | code | P1-08, done |
-| V-07 | Surface and weather do not change grip | High | code | P3-01 |
-| V-08 | Bodies hardly roll or dive | Medium | test | P3-02 |
-| V-09 | Crashes never hurt the people inside | Medium | code | P3-05 |
-| V-10 | No tyre marks, tyre smoke, dust, spray or scrape sparks | Medium | code | P3-06 |
-| V-11 | Recovery repairs wheels; only the player's car can be "stuck" | Low | code | P3-08 |
-| V-12 | Wheels push nothing and do not feel props | Low | code | P3-08 |
+| V-07 | Surface and weather do not change grip | High | code | P3-01, done |
+| V-08 | Bodies hardly roll or dive | Medium | test | P3-02, done |
+| V-09 | Crashes never hurt the people inside | Medium | code | P3-05, done |
+| V-10 | No tyre marks, tyre smoke, dust, spray or scrape sparks | Medium | code | P3-06, done |
+| V-11 | Recovery repairs wheels; only the player's car can be "stuck" | Low | code | P3-08, done |
+| V-12 | Wheels push nothing and do not feel props | Low | code | P3-08, done |
+| V-13 | The driver's shoes stick out under the floor of the car | Low | play | P3-08, done |
+| V-14 | The hands of a motorbike rider are beside the tank, not on the handlebar | Low | play | open |
 | C-01 | The ragdoll limit freezes people in mid-air | High | test | P1-06, done |
 | C-02 | Ragdolls are limp and their ball joints have no limits | Medium | code | P2-07, done |
 | C-03 | Locomotion knows the speed but not the direction | High | code | P2-05, done |
@@ -81,11 +89,11 @@ finding is fixed; its text below still describes the state at the audit.
 | F-02 | Fighters and officers only know the player and do not dodge cars | Medium | code | P5-06 |
 | F-03 | The player is blamed for any vehicle hit within 8 m | Medium | code | P1-04, done; P5-05 |
 | F-04 | Police helicopter and cameras cannot be hit | Low | code | P4-07 |
-| F-05 | Bullets never go through anything, and only spikes burst tyres | Low | code | P3-03, P5-09 |
+| F-05 | Bullets never go through anything, and only spikes burst tyres | Low | code | P3-03 (tyres), done; P5-09 |
 | W-01 | Blasts and bullets move only vehicles and people | High | code | P4-02 |
 | W-02 | Twelve kinds of props, five can be knocked over, none breaks | Medium | code | P4-01, P4-03 to P4-05 |
 | W-03 | Trees and lamps stand in the walking line | Medium | test, play | P2-03, done; P4-04 |
-| W-04 | The surface lookup returns grass or plaza on roads | Medium | test | P1-12, done; P3-01 |
+| W-04 | The surface lookup returns grass or plaza on roads | Medium | test | P1-12, P3-01, done |
 | W-05 | Weather and time of day change only looks and sound | Medium | code | P4-08 |
 | W-06 | It rains under bridges and in the tunnel | Low | code | P4-06 |
 | W-07 | Junctions on slopes meet their roads with a step of up to 2.5 m | High | test, play | P1-16, done |
@@ -103,7 +111,7 @@ finding is fixed; its text below still describes the state at the audit.
 | R-04 | A crashed mesh worker leaves holes in the city | Medium | code | P1-10, done |
 | R-05 | Half of the main thread goes into draw submission; street level has little reserve | High | measured | P1-14, done; P7-01 |
 | R-06 | Quality never adapts to the machine | Medium | code | P7-02 |
-| R-07 | Crashes and blasts do not move the camera or the controller | Medium | code | P3-07 |
+| R-07 | Crashes and blasts do not move the camera or the controller | Medium | code | P3-07, done |
 | R-08 | Every person has a unique mesh | Medium | code | P7-03 |
 | R-09 | Small avoidable costs | Low | code | P7-04 |
 | R-10 | A lost graphics context leaves a white screen while the game runs on | Medium | play | P1-10, done |
@@ -218,7 +226,7 @@ at 7 to 23 m/s and the engine stays above 94 % (E40).
 
 **Added in P1-01.** In the test with real deliveries a van runs wide in a bend, touches a bin and stands in front of it
 until the time is up. The bin does not give way, and `PursuitDriver` only counts itself as stuck while it wants to drive
-faster than 3 m/s, which an obstacle right ahead prevents. The recovery of AI cars is P3-08.
+faster than 3 m/s, which an obstacle right ahead prevents. Fixed in P3-08: it backs out and drives round.
 
 **Risk.** Props freed by a near miss would fall over for no reason, so the test needs the real path and a minimum
 speed. Trees, containers and bollards must stay fixed. A flying lamp can hit people, which then needs K-05.
@@ -771,6 +779,80 @@ player drives cars; cover and bullets on the mission roofs; cameras. **Fix.** Co
 boxes for a crane, one or two for the others. **Risk.** Low. Paths of missions and jobs at the docks need a check, and
 one box per type is no longer enough in the data.
 
+### K-11 · A flat wall stops a car that slides along it
+
+Confirmed (test) · Found and fixed in P3-02 · Test: REG-K11
+
+**What happens.** After a glancing hit a car slides along the wall. In 3 of 18 slides along one smooth wall it got a
+second blow out of nowhere, up to 9 m/s (32 km/h), with the damage and the sound of a crash. **Why.** When the hull of a
+car lies a hair's breadth inside the wall, Rapier can get the direction of the contact wrong, by 6 to 20°, so part of
+the push goes against the car's way. It happens with the convex hull only, not with a box. **Responsible.**
+`RaycastVehicle.createColliders()`. **Also affected.** Any car that slides along walls, barriers or other cars, also the
+AI's. **Fix.** The hull keeps 5 mm away from what it touches (contact skin): no such blow in 28 different slides. **Risk.** Low:
+the hull is 5 mm larger all round.
+
+### K-12 · The police cars of a roadblock fly into the air
+
+Confirmed (test, play) · Found and fixed in P3-03 · Test: REG-K12
+
+**What happens.** The cars of a roadblock jumped 2.5 to 5 m into the air as soon as they were set up and landed anywhere, so
+the road was often open. **Why.** One car was set up per 4.4 m of road at most, nose to tail, and a police car is 5 m
+long: they stood inside each other and the solver pushed them apart. Also only the middle of the road was checked for
+room, not the places of the outer cars. **Responsible.** `PoliceManager.roadblockAhead()`. **Also affected.** Spike
+strips (cars drove round them), the browser test of the spike strip, which failed now and then. **Fix.** `carsAcross()`:
+the same number of cars, side by side at an angle that fits the road. Only one-way lanes of up to 5.5 m get one car
+instead of two: it fills them. Every place is checked for room. **Risk.** Low.
+
+### K-13 · Traffic lights and bins stand in the way of the traffic
+
+Confirmed (test) · Found and fixed in P3-08 · Test: REG-K13
+
+**What happens.** 33 traffic lights, bins, benches and trees of the city stood less than a metre from the middle of a lane, some
+right on it. Cars drove into them again and again. The same in every city (26 and 27 with two other seeds). **Why.** What
+stands at a junction is placed along its kerbs. Where two junctions are close together they reach into each other, and
+the kerb of one lies on the road of the other. **Responsible.** `placeProps()` (it does not know the lanes, which are laid out
+later). **Fix.** `clearLanes()`: once the lanes are known, whatever is closer than 1.7 m to the middle of one moves to
+the nearest clear place, up to 9 m away. The numbers of the props stay, so the lights still show the right signal. **Risk.**
+Low.
+
+### K-14 · Some ways through junctions cannot be driven
+
+Confirmed (test) · Found and fixed in P3-08 · Test: REG-K14
+
+**What happens.** Cars of the traffic ran up to 6 m wide in junctions, met others or hit walls. Of the 3,573 ways through the
+junctions of the city 62 folded back on themselves, 143 turned more sharply than 2 m of radius (a car needs 4 to 5 m), and
+for some lanes a right turn of 130° and more was the only way on. A few lanes ended in a tiny hook: a car that did not
+reach its tip stayed on that lane for good and drove straight on, across the next junctions. **Why.** The way was a curve
+toward the point where the lines of both lanes cross, also when that lies behind the car. The hook came from a corner of
+the road a hand's breadth before its end, moved sideways for the lane. **Responsible.** `buildLaneGraph()`,
+`trimPolyline3()`. **Fix.** `junctionPath()` starts and ends along the lanes, turns as gently as there is room for and stays
+on the road. Turns sharper than 120° are closed where the road has another way on, and every lane leads somewhere. Corners
+less than 1 m before the end of a road are left out. **Also.** Because the ways of all turns now lie side by side for
+longer, a police or mission car that planned its route anew inside a junction could be put on the wrong one; it now goes
+on from the one it has begun. **Risk.** Medium: every route in the city changes a little. The missions, jobs and timed drives
+were tested again.
+
+### K-15 · Cars of the traffic do not see each other
+
+Confirmed (test) · Found and fixed in P3-08 · Test: REG-K15
+
+**What happens.** In ten minutes of traffic with real cars there were 56 crashes on dry roads and 80 in the rain, nearly all
+in or beside junctions. **Why.** A car knew only who drives on its own lane and through its own junction. It did not see a car
+in a neighbouring junction that reaches into this one, the tail of a car that turns off in front of it, or the car it
+pulls out to pass. Besides that it knew no bends: it took every one at the speed of the lane. **Responsible.** `LaneNetwork`
+(crossings of ways), `TrafficSim`. **Fix.** Ways that cross are found over junction borders too, whoever drives behind a car
+that turns off or is being passed keeps behind its tail, and every lane knows its bends. **Now.** No crash in ten minutes of rain
+at five places. **Risk.** Medium: the traffic flows a little slower.
+
+### K-16 · A wedge of open ground between two junctions
+
+Confirmed (test) · Found in P3-08 · Open
+
+**What happens.** Near (32, 68) a wedge of ground, up to 12 cm high, stands between the surfaces of two junctions, right on a
+lane. Low cars touch it and lose a little speed. **Why.** The surfaces of the two junctions do not quite meet, and the open ground
+shows in the gap. **Fix.** Close the gap between junction surfaces that touch (Phase 4, with the other work on the
+ground). **Risk.** Changes the ground of the whole city a little.
+
 ### V-01 · Wheels never come off
 
 Confirmed (test) · Fix: P1-08 · Test: REG-V01
@@ -1167,8 +1249,10 @@ run per phase. **Risk.** The reference laptop often has background load; compare
 | ID | What happens | Why, and where | Also affected | Fix | Risk |
 |---|---|---|---|---|---|
 | K-09 | One sinks into the pitched roofs of 629 houses and through the 27 sawtooth roofs | `buildingHulls()` ends at the top of the walls | Bodies, grenades, anyone who gets up there | Add a wedge per roof (P4-07) | More hull points per chunk |
-| V-11 | Righting a car also puts torn-off wheels back; only the player's car is recognised as stuck | `VehicleRecovery.setDown()` re-attaches wheels; `stuck` is only counted for the player | Damage model, traffic | Keep the damage, let AI cars use recovery (P3-08) | A three-wheeled car must still be able to drive away |
-| V-12 | A car on top of a body or another car does not press on it; wheels do not feel props | `RaycastVehicle` applies the wheel force only to itself; `WHEEL_RAY_GROUPS` leaves props out | Pile-ups, debris under a car | Apply the opposite force to dynamic bodies (P3-08) | Jitter in stacks |
+| V-11 | Righting a car also puts torn-off wheels back; only the player's car is recognised as stuck | `VehicleRecovery.setDown()` re-attaches wheels; `stuck` is only counted for the player | Damage model, traffic | Done in P3-08: damage stays, cars with an AI driver back out, drive round or are helped | A three-wheeled car must still be able to drive away: tested |
+| V-12 | A car on top of a body or another car does not press on it; wheels do not feel props | `RaycastVehicle` applies the wheel force only to itself; `WHEEL_RAY_GROUPS` leaves props out. Whoever lies still has no body in the simulation at all | Pile-ups, debris under a car | Done in P3-08: the opposite force goes to whatever carries the wheel; people who lie still are solid again when a vehicle comes over them | Jitter in stacks: they come to rest within 4 s |
+| V-13 | The driver's shoes stick out under the floor, seen on the sedan from the side; in the sports car (vireo) the head comes through the roof | One seated pose for all people and all cars: shoes 26 to 33 cm under the floor in every model, heads up to 21 cm through the roof of the two low ones | Any car with a person in it; the view from the seat of the sports car was above its roof | Done in P3-08: the pose is fitted to the seat (`src/characters/anim/sitting.ts`) | None |
+| V-14 | The hands of a motorbike rider are beside the tank, not on the handlebar | The pose `sitRide` is made of fixed angles. Found in P3-08 | Every motorbike | Fit it like the pose in cars, with the grips as the place of the hands | None |
 | C-07 | Feet stand level on a slope and hover at the toe or heel | Foot IK adapts the height only (`CharacterView`) | Hills in Linden Heights | Tilt the foot to the ground normal (P2-06) | None |
 | C-08 | Player melee has light combos, a bat and a sneak takedown; no block, dodge or grab | `Melee`, `WeaponState` | Fist fights in missions | Optional (P2-11) | Scope |
 | C-09 | Whoever runs against a wall stands still but keeps the full running speed inside (4.6 m/s), and leaves at once with it when the wall ends | `CharacterMotor.slideAlongWalls()` reads `normal2` as pointing away from the wall; it points at it. Found in P1-03 | Starting along a wall, jumping up beside one | Use `normal1`, then check jumping, climbing and steps (P2-06) | Jumping onto ledges relies on the speed that is kept |

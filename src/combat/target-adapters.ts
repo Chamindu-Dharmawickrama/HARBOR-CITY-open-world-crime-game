@@ -33,7 +33,7 @@ function hitBone(hit: CombatHit): BoneName {
 
 /** Where a hit does its harm. A vehicle gets the leg on its side. */
 function hurtZone(npc: NpcCharacter, hit: CombatHit): HitReactZone {
-  if (hit.kind !== 'vehicle') return reactionZone(hitBone(hit));
+  if (hit.kind !== 'vehicle' && hit.kind !== 'crash') return reactionZone(hitBone(hit));
   const { yaw } = npc.motor;
   return hit.dx * Math.cos(yaw) - hit.dz * Math.sin(yaw) > 0 ? 'legR' : 'legL';
 }
@@ -99,6 +99,9 @@ export class NpcTarget implements CombatTarget {
   get down(): boolean {
     return this.npc.knockedDown;
   }
+  get liesStill(): boolean {
+    return !this.npc.ragdoll && this.npc.liesStill;
+  }
   get speed(): number {
     return this.npc.motor.speed;
   }
@@ -120,7 +123,7 @@ export class NpcTarget implements CombatTarget {
       return;
     }
     let amount = hit.damage;
-    if (npc.armor > 0 && hit.kind !== 'fire') {
+    if (npc.armor > 0 && hit.kind !== 'fire' && hit.kind !== 'crash') {
       const absorbed = Math.min(npc.armor, amount * ARMOR_ABSORB);
       npc.armor -= absorbed;
       amount -= absorbed;
@@ -133,9 +136,8 @@ export class NpcTarget implements CombatTarget {
     out.killed = killed;
     const helpless = npc.hurt(hurtZone(npc, hit), dealt, hit.dx, hit.dz);
     if (npc.seat) {
-      // In a vehicle: no ragdoll inside the cabin.
-      if (killed) npc.slump();
-      else npc.animator.flinch(1);
+      // In a vehicle: no ragdoll inside the cabin (the dead slump by themselves).
+      if (!killed) npc.animator.flinch(1);
     } else if ((killed || helpless) && canCrumple(npc, hit)) {
       npc.die(hitBone(hit), hit.dx, hit.dz, hit.push);
       out.knockedDown = true;
@@ -168,6 +170,10 @@ export class NpcTarget implements CombatTarget {
 
   shove(dx: number, dz: number): void {
     this.npc.motor.shift(dx, dz);
+  }
+
+  loosen(): void {
+    this.npcs.loosen(this.npc);
   }
 }
 
@@ -215,6 +221,9 @@ export class PlayerTarget implements CombatTarget {
   }
   get down(): boolean {
     return this.player.knockedDown;
+  }
+  get liesStill(): boolean {
+    return this.player.liesStill;
   }
   get speed(): number {
     return this.player.motor.speed;
@@ -264,5 +273,9 @@ export class PlayerTarget implements CombatTarget {
 
   shove(dx: number, dz: number): void {
     this.player.motor.shift(dx, dz);
+  }
+
+  loosen(): void {
+    this.player.loosen();
   }
 }

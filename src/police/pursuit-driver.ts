@@ -1,14 +1,20 @@
+import type { Collider } from '@dimforge/rapier3d-compat';
+import { BackOut } from '../ai/traffic/back-out';
 import { bodyForward } from '../ai/traffic/physics-driver';
 import { clamp } from '../core/math';
+import { Group, membershipOf } from '../physics/collision-groups';
 import { steeringLimit } from '../vehicles/physics/chassis';
 import type { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
+import type { VehicleManager } from '../vehicles/vehicle-manager';
 import { emptyLocation, type LaneRouter, RouteFollower } from './lane-router';
 
 export const PURSUIT = {
-  /** Cornering acceleration planned for on lane routes (m/s²). */
+  /** Cornering acceleration planned for on lane routes, on a dry road (m/s²). */
   lateralAccel: 7.5,
-  /** Planned braking (m/s²). */
+  /** Planned braking, on a dry road (m/s²). */
   brakeDecel: 6.5,
+  /** Bends are looked for as far ahead as it takes to brake for them, and this much farther (m). */
+  bendsAhead: 15,
   /** Within this distance and in sight the target is chased directly, off the lanes (m). */
   directRange: 55,
   /** Always direct this close, seen or not. */
@@ -19,9 +25,25 @@ export const PURSUIT = {
   /** PIT: the tap lasts this long, then this long before trying again (s). */
   pitTap: 1,
   pitCooldown: 3.5,
-  /** Below this speed for this long while meaning to move: back up (s). */
-  stuckTime: 1.8,
-  reverseTime: 1.3,
+  /** It means to get on when it wants to drive faster than this (m/s). */
+  meansTo: 3,
+  /** It stops this far before an obstacle, and counts as blocked within this distance (m). */
+  gap: 2.5,
+  blocked: 3.5,
+  /** With a flat tyre: no faster than this (m/s), and with this much less grip for each, two at most. */
+  flatSpeed: 20,
+  flatGrip: 0.25,
+  /**
+   * Round an obstacle: along a line this far to its side, farther with every try (m), looking this far ahead (m) and
+   * until past its front by this much (m); slowly (m/s), closer to it than usual (m), and not for longer than this (s).
+   */
+  roundAhead: 4.5,
+  pastFront: 4,
+  beside: 2.1,
+  wider: 0.8,
+  roundSpeed: 6,
+  roundGap: 0.7,
+  roundTime: 8,
 } as const;
 
 export type PursuitOrderKind = 'goto' | 'chase' | 'stop';
@@ -75,7 +97,26 @@ export function emptyOrders(): PursuitOrders {
   };
 }
 
-/** Free distance ahead of the car (m) ignoring the chase target; `max` when clear. */
+/** What the sensor found, for the driver. */
+export interface Sensed {
+  /** How long the driver waits for it to go away (s) before they back out and drive round it. */
+  patience: number;
+}
+
+/** Cars with somebody at the wheel mostly drive on (s). */
+const DRIVES_ON = 12;
+
+/** How long to wait for what stands in the way: people walk on, things and empty cars do not. */
+export function patienceWith(collider: Collider | null, vehicles: VehicleManager): number {
+  if (!collider) return 0;
+  if (membershipOf(collider.collisionGroups()) & Group.CHARACTER) return Infinity;
+  const body = collider.parent();
+  const v = body ? vehicles.byBody(body.handle) : undefined;
+  if (!v || v.driver === 'none' || v.wrecked || v.attitude !== 'wheels') return 0;
+  return v.driver === 'player' ? Infinity : DRIVES_ON;
+}
+
+/** Free distance in a direction from a point of the car (m) ignoring the chase target; `max` when clear. */
 export type AheadSensor = (
   x: number,
   y: number,
@@ -84,6 +125,7 @@ export type AheadSensor = (
   dz: number,
   halfWidth: number,
   max: number,
+  sensed: Sensed,
 ) => number;
 
 export type DriveState = 'idle' | 'route' | 'direct' | 'pit' | 'reverse' | 'stopped';
@@ -106,12 +148,16 @@ export class PursuitDriver {
   private readonly route: number[] = [];
   private readonly loc = emptyLocation();
   private readonly goalLoc = emptyLocation();
-  private readonly look = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+  private readonly aim = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
   private readonly planned = { x: Infinity, z: Infinity };
   private planTimer = 0;
-  private stuck = 0;
-  private reverse = 0;
-  private reverseSteer = 0;
+  /** How far the vehicle is from its route (m; tests). */
+  off = Infinity;
+  /** Backing out when something is in the way; then round it, along a line beside it. */
+  readonly out = new BackOut();
+  private readonly sensed: Sensed = { patience: 0 };
+  private readonly round = { x: 0, z: 0, fx: 0, fz: 1, length: 0, time: 0 };
+  private room = 0;
   private pitTimer = 0;
   private pitCool = 0;
   private side = 1;
@@ -135,18 +181,27 @@ export class PursuitDriver {
     const p = body.translation();
     bodyForward(body.rotation(), fwd);
     const speed = v.telemetry.forwardSpeed;
+    // All distances and speeds are planned with the grip there is.
+    const grip = Math.min(1, v.roadGrip) * (1 - PURSUIT.flatGrip * Math.min(2, v.flats));
     c.handbrake = false;
     this.planTimer -= dt;
     this.pitCool = Math.max(0, this.pitCool - dt);
-    if (this.reverse > 0) {
-      this.reverse -= dt;
-      this.state = 'reverse';
-      c.allowReverse = true;
-      c.throttle = 0;
-      c.brake = 1;
-      c.steer = this.reverseSteer;
-      if (this.reverse <= 0) this.stuck = 0;
-      return;
+    c.wantsOn = o.kind !== 'stop' || this.out.active;
+    this.senseTimer -= dt;
+    if (this.out.active) {
+      if (this.senseTimer <= 0) {
+        this.senseTimer = 0.1;
+        this.room = this.look(p, -1, 8, 0);
+      }
+      if (this.out.step(dt, speed, this.room)) {
+        this.state = 'reverse';
+        c.allowReverse = true;
+        c.throttle = 0;
+        c.brake = 1;
+        c.steer = this.out.steer;
+        return;
+      }
+      this.senseTimer = 0;
     }
     c.allowReverse = false;
     if (o.kind === 'stop') {
@@ -156,20 +211,11 @@ export class PursuitDriver {
       return;
     }
     // Obstacles ahead (sensed ten times a second).
-    this.senseTimer -= dt;
     if (this.senseTimer <= 0) {
       this.senseTimer = 0.1;
-      const reach = 4 + (speed * speed) / (2 * PURSUIT.brakeDecel) + speed * 0.4;
-      const front = v.def.length / 2 - v.def.rearOverhang;
-      this.free = this.ahead(
-        p.x + fwd.x * front,
-        p.y,
-        p.z + fwd.z * front,
-        fwd.x,
-        fwd.z,
-        v.def.width / 2,
-        reach,
-      );
+      const reach = 4 + (speed * speed) / (2 * PURSUIT.brakeDecel * grip) + speed * 0.4;
+      this.free = this.look(p, 1, reach, 0);
+      if (this.free >= reach) this.free = Infinity;
     }
     let aimX: number;
     let aimZ: number;
@@ -189,7 +235,7 @@ export class PursuitDriver {
         // On foot or stopped: pull up short of it.
         this.state = 'direct';
         const gap = Math.max(0, d - o.stopDistance);
-        desired = o.ram ? o.maxSpeed : Math.sqrt(2 * 4.5 * gap);
+        desired = o.ram ? o.maxSpeed : Math.sqrt(2 * 4.5 * grip * gap);
       } else {
         this.state = 'direct';
         // Right of the target's travel, and where we are relative to it.
@@ -253,28 +299,41 @@ export class PursuitDriver {
       this.ensureRoute(p.x, p.z, o.x, o.z, fwd.x, fwd.z, o.kind === 'chase');
       const f = this.follower;
       if (f?.active) {
-        const off = f.track(p.x, p.z);
-        if (off > 10) this.planTimer = 0;
+        this.off = f.track(p.x, p.z);
+        if (this.off > 10) this.planTimer = 0;
         const ld = Math.max(5, Math.min(18, 4 + 0.6 * Math.abs(speed)));
-        f.lookahead(ld - v.def.wheelbase / 2, this.look);
-        aimX = this.look.x;
-        aimZ = this.look.z;
+        f.lookahead(ld - v.def.wheelbase / 2, this.aim);
+        aimX = this.aim.x;
+        aimZ = this.aim.z;
         const remaining = f.remaining + (o.kind === 'chase' ? 30 : 0);
         desired = Math.min(
-          f.cornerSpeed(45, PURSUIT.lateralAccel, o.maxSpeed),
-          Math.sqrt(2 * PURSUIT.brakeDecel * Math.max(0, remaining - 4)) + 2,
+          f.cornerSpeed(
+            PURSUIT.bendsAhead + (speed * speed) / (2 * PURSUIT.brakeDecel * grip),
+            PURSUIT.lateralAccel * grip,
+            PURSUIT.brakeDecel * grip,
+            o.maxSpeed,
+          ),
+          Math.sqrt(2 * PURSUIT.brakeDecel * grip * Math.max(0, remaining - 4)) + 2,
         );
       } else {
         aimX = o.x;
         aimZ = o.z;
-        desired = Math.min(o.maxSpeed, Math.sqrt(2 * 4 * Math.max(0, d - 4)));
+        desired = Math.min(o.maxSpeed, Math.sqrt(2 * 4 * grip * Math.max(0, d - 4)));
       }
     }
-    desired = Math.min(desired, o.maxSpeed);
+    desired = Math.min(desired, o.maxSpeed, v.flats > 0 ? PURSUIT.flatSpeed : Infinity);
+    const wants = desired > PURSUIT.meansTo;
+    const round = this.passing(dt, p);
+    if (round) {
+      aimX = this.aim.x;
+      aimZ = this.aim.z;
+      desired = Math.min(desired, PURSUIT.roundSpeed);
+    }
     // Something in the way (not the target): brake for it.
-    if (this.free < Infinity) {
-      const room = Math.max(0, this.free - 2.5);
-      if (this.state !== 'pit' && !(direct && o.ram)) desired = Math.min(desired, Math.sqrt(2 * 7 * room));
+    const yields = this.state !== 'pit' && !(direct && o.ram);
+    if (yields) {
+      const room = Math.max(0, this.free - (round ? PURSUIT.roundGap : PURSUIT.gap));
+      desired = Math.min(desired, Math.sqrt(2 * 7 * grip * room));
     }
     this.steerAt(aimX, aimZ, p.x, p.z, speed);
     this.hold(c, speed, desired);
@@ -283,21 +342,69 @@ export class PursuitDriver {
       const min = 0.8;
       if (Math.abs(c.steer) < min) c.steer = (c.steer >= 0 ? 1 : -1) * min;
     }
-    // Stuck against something: back up, wheels the other way.
-    if (desired > 3 && Math.abs(speed) < 0.8) this.stuck += dt;
-    else this.stuck = Math.max(0, this.stuck - dt * 2);
-    if (this.stuck > PURSUIT.stuckTime) {
-      this.reverse = PURSUIT.reverseTime;
-      this.reverseSteer = -Math.sign(this.lastSteer || 1);
-      this.stuck = 0;
-      this.planTimer = 0;
+    // Against something or before something that stays there: back out, and round it.
+    const blocked = yields && this.free < PURSUIT.blocked;
+    if (this.out.watch(dt, p.x, p.z, speed, wants, blocked, this.sensed.patience)) this.backOut(p, blocked);
+    c.wantsOn = wants && !this.out.waiting;
+  }
+
+  /** Free metres before (`way` 1) or behind (−1) the car, `aside` metres to the right of it. */
+  private look(p: { x: number; y: number; z: number }, way: 1 | -1, reach: number, aside: number): number {
+    const { length, rearOverhang, wheelbase, width } = this.vehicle.def;
+    const end = way > 0 ? length / 2 - rearOverhang : -(wheelbase / 2 + rearOverhang);
+    this.sensed.patience = 0;
+    return this.ahead(
+      p.x + fwd.x * end - fwd.z * aside,
+      p.y,
+      p.z + fwd.z * end + fwd.x * aside,
+      fwd.x * way,
+      fwd.z * way,
+      width / 2,
+      reach,
+      this.sensed,
+    );
+  }
+
+  private backOut(p: { x: number; y: number; z: number }, blocked: boolean): void {
+    const { out, round, vehicle } = this;
+    // The nose goes where the wheels wanted to go …
+    let side = Math.sign(this.lastSteer) || 1;
+    if (blocked) {
+      // … or to the side of the obstacle where there is more room; the other one next time.
+      const { length, rearOverhang, width } = vehicle.def;
+      const beside = width / 2 + PURSUIT.beside + PURSUIT.wider * out.tries;
+      const [left, right] = [this.look(p, 1, 9, -beside), this.look(p, 1, 9, beside)];
+      side = right > left ? 1 : -1;
+      if (out.tries % 2 === 1) side = -this.side;
+      this.side = side;
+      round.fx = fwd.x;
+      round.fz = fwd.z;
+      round.x = p.x - fwd.z * side * beside;
+      round.z = p.z + fwd.x * side * beside;
+      round.length = length / 2 - rearOverhang + this.free + PURSUIT.pastFront;
+      round.time = PURSUIT.roundTime;
     }
+    out.start(p.x, p.z, side);
+    this.room = Infinity;
+    this.senseTimer = 0;
+    this.planTimer = 0;
+  }
+
+  /** Where to steer on the way round an obstacle (`aim`); false once it is behind. */
+  private passing(dt: number, p: { x: number; z: number }): boolean {
+    const r = this.round;
+    if (r.time <= 0) return false;
+    r.time -= dt;
+    const along = (p.x - r.x) * r.fx + (p.z - r.z) * r.fz;
+    if (along > r.length) r.time = 0;
+    this.aim.x = r.x + r.fx * (along + PURSUIT.roundAhead);
+    this.aim.z = r.z + r.fz * (along + PURSUIT.roundAhead);
+    return r.time > 0;
   }
 
   /** Backs straight up for a while (s), whatever the orders say. */
   backUp(seconds: number): void {
-    this.reverse = Math.max(this.reverse, seconds);
-    this.reverseSteer = 0;
+    this.out.back(seconds);
   }
 
   /** Drops the route (new orders elsewhere). */
@@ -306,6 +413,8 @@ export class PursuitDriver {
     this.planned.x = Infinity;
     this.planTimer = 0;
     this.pitTimer = 0;
+    this.round.time = 0;
+    this.out.stop();
   }
 
   /** Someone chased may be on either side of the road (`chase`); a trip ends on the goal's own lane. */
@@ -331,8 +440,14 @@ export class PursuitDriver {
       f.set(this.route, this.loc.s);
       return;
     }
+    // In a junction the ways of all turns lie side by side: a new route goes on from the one already begun.
+    const begun = f.inJunction && this.off < 3;
+    if (begun) {
+      this.loc.lane = f.lanes[f.index];
+      this.loc.s = f.s;
+    }
     if (
-      !router.locate(x, z, 14, this.loc, hx, hz) ||
+      (!begun && !router.locate(x, z, 14, this.loc, hx, hz)) ||
       !router.locate(gx, gz, 60, this.goalLoc, 0, 0, false) ||
       !router.route(this.loc.lane, this.goalLoc.lane, this.route)
     ) {
@@ -362,7 +477,7 @@ export class PursuitDriver {
       const d2 = Math.max(1, ahead * ahead + left * left);
       delta = Math.atan((v.def.wheelbase * 2 * left) / d2);
     }
-    const limit = steeringLimit(v.def.steering, Math.abs(speed));
+    const limit = steeringLimit(v.def.steering, Math.abs(speed), v.roadGrip);
     c.steer = clamp(-delta / Math.max(1e-3, limit), -1, 1);
     this.lastSteer = c.steer;
   }

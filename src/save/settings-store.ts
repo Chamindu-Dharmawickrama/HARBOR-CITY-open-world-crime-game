@@ -2,7 +2,7 @@ import { cloneBindings, DEFAULT_BINDINGS, parseBindings, type BindingMap } from 
 import { DEFAULT_INPUT_SETTINGS } from '../core/input/input-system';
 
 /** Bump when the stored shape changes; add a migration step below. */
-export const SETTINGS_VERSION = 5;
+export const SETTINGS_VERSION = 7;
 export const SETTINGS_KEY = 'harbor-city:settings';
 
 export interface ControlSettings {
@@ -53,6 +53,10 @@ export type GraphicsPreset = (typeof GRAPHICS_PRESETS)[number];
 export const SCREEN_MODES = ['fullscreen', 'window'] as const;
 export type ScreenMode = (typeof SCREEN_MODES)[number];
 
+/** How badly crashes hurt the player (`vehicles/damage/occupant-injury`). */
+export const CRASH_INJURIES = ['off', 'mild', 'real'] as const;
+export type CrashInjuries = (typeof CRASH_INJURIES)[number];
+
 export interface GraphicsSettings {
   /** Full screen (from the first click or key press) or window; applies at once. */
   screenMode: ScreenMode;
@@ -77,7 +81,22 @@ export interface GameplaySettings {
   subtitles: boolean;
   /** Tutorial hints at the top of the screen. */
   hints: boolean;
+  /** What a crash does to the player in the vehicle. */
+  crashInjuries: CrashInjuries;
+  /** How far crashes and blasts shake the picture: 0 (not at all) … 1. */
+  cameraShake: number;
+  /** The views from the bonnet and the seat lean with the vehicle. */
+  cameraTilt: boolean;
+  /** Up and down, in degrees, on foot and at walking pace. */
+  fieldOfView: number;
+  /** The controller vibrates. */
+  vibration: boolean;
 }
+
+/** The gameplay options that are on or off. */
+export type GameplaySwitch = {
+  [K in keyof GameplaySettings]: GameplaySettings[K] extends boolean ? K : never;
+}[keyof GameplaySettings];
 
 export interface GameSettings {
   version: typeof SETTINGS_VERSION;
@@ -92,6 +111,11 @@ export interface GameSettings {
 export const CONTROL_LIMITS = {
   mouseSensitivity: { min: 0.0004, max: 0.008, step: 0.0001 },
   padLookSpeed: { min: 1, max: 7, step: 0.1 },
+} as const;
+
+export const GAMEPLAY_LIMITS = {
+  cameraShake: { min: 0, max: 1, step: 0.05 },
+  fieldOfView: { min: 50, max: 85, step: 1 },
 } as const;
 
 export const GRAPHICS_LIMITS = {
@@ -125,6 +149,11 @@ export function defaultGameplaySettings(): GameplaySettings {
     minimapRotates: true,
     subtitles: true,
     hints: true,
+    crashInjuries: 'mild',
+    cameraShake: 0.6,
+    cameraTilt: true,
+    fieldOfView: 62,
+    vibration: true,
   };
 }
 
@@ -185,10 +214,15 @@ function readGraphics(data: unknown, out: GraphicsSettings): void {
 function readGameplay(data: unknown, out: GameplaySettings): void {
   if (typeof data !== 'object' || data === null) return;
   const g = data as Record<string, unknown>;
-  for (const key of Object.keys(out) as (keyof GameplaySettings)[]) {
+  const { crashInjuries, cameraShake, fieldOfView, ...switches } = out;
+  for (const key of Object.keys(switches) as GameplaySwitch[]) {
     const value = g[key];
     if (typeof value === 'boolean') out[key] = value;
   }
+  out.crashInjuries = CRASH_INJURIES.find((c) => c === g['crashInjuries']) ?? crashInjuries;
+  const { cameraShake: s, fieldOfView: f } = GAMEPLAY_LIMITS;
+  out.cameraShake = clampNumber(g['cameraShake'], s.min, s.max, cameraShake);
+  out.fieldOfView = clampNumber(g['fieldOfView'], f.min, f.max, fieldOfView);
 }
 
 /**
@@ -200,6 +234,8 @@ function readGameplay(data: unknown, out: GameplaySettings): void {
  * v3 → v4: the radio's songs moved to their own `music` channel; it starts at the old radio
  * level and mute (that slider was mostly music), the radio channel keeps the talk.
  * v4 → v5: the screen mode starts at full screen.
+ * v5 → v6: injuries in crashes start at mild.
+ * v6 → v7: camera shake, leaning views, field of view and vibration start at their defaults.
  */
 export function migrateSettings(data: unknown): GameSettings {
   const result = defaultSettings();

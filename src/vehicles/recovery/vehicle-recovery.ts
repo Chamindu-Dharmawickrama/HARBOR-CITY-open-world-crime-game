@@ -5,6 +5,7 @@ import type { FixedSystem } from '../../ecs/scheduler';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import { RaycastVehicle } from '../sim/raycast-vehicle';
+import type { Onlooker } from '../../world/onlooker';
 import type { WaterQuery } from '../sim/vehicle-sim';
 import type { VehicleInstance, VehicleManager } from '../vehicle-manager';
 import { Righting, type VehiclePose } from './righting';
@@ -24,6 +25,9 @@ export const RECOVERY = {
   /** On its wheels but going nowhere: this long on the pedals (s) without getting this far (m). */
   stuckAfter: 3.5,
   stuckWithin: 1.6,
+  /** AI drivers back out and try again by themselves; after this long (s) within this distance (m) it is no use. */
+  jammedAfter: 14,
+  jammedWithin: 7,
   /** Share of the hull under water above which a car cannot be helped (it is sinking). */
   wet: 0.15,
   /** Steepest ground to stand on (rise over run) and how uneven it may be under the wheels (m). */
@@ -64,6 +68,8 @@ export interface RightOptions {
   readonly pusher?: { readonly x: number; readonly z: number } | null;
   /** Where there is no room to stand: move it to the nearest clear road (default true). */
   readonly far?: boolean;
+  /** Only if the player sees neither the vehicle nor the place where it is put. */
+  readonly unseen?: boolean;
 }
 
 const GROUND = interactionGroups(0xffff, Group.WORLD);
@@ -90,24 +96,34 @@ export function rightable(v: VehicleInstance): boolean {
 export function troubleOf(v: VehicleInstance): 'over' | 'stuck' | null {
   if (!rightable(v)) return null;
   if (v.overturned >= RECOVERY.readyAfter) return 'over';
-  return v.stuck >= RECOVERY.stuckAfter ? 'stuck' : null;
+  return v.stuck >= RECOVERY.stuckAfter && canDrive(v) ? 'stuck' : null;
+}
+
+/** An AI driver has tried in vain for long enough to get on: only help from outside gets it out of there. */
+export function isJammed(v: VehicleInstance): boolean {
+  return v.driver === 'npc' && v.stuck >= RECOVERY.jammedAfter && rightable(v);
+}
+
+/** Is there a wheel left that the engine turns? Without one another place on the road is no help. */
+function canDrive({ sim }: VehicleInstance): boolean {
+  return !(sim instanceof RaycastVehicle) || sim.wheels.some((w) => w.driven && !w.detached);
 }
 
 /**
  * Overturned and stranded vehicles. Every step it notes how each vehicle lies (`attitude`), how long it
- * has lain still off its wheels (`overturned`) and how long the player has tried in vain to drive off
+ * has lain still off its wheels (`overturned`) and how long its driver has tried in vain to drive off
  * (`stuck`). `right()` puts one back on its wheels: rolled over where it lies if there is room, else
- * moved to the nearest clear road.
+ * moved to the nearest clear road. It repairs nothing.
  */
 export class VehicleRecovery {
   /** Clear road to fall back on (null: none, e.g. the test course). */
   roads: RoadSpots | null = null;
+  /** What the player sees (null: nothing). */
+  onlooker: Onlooker | null = null;
   /** Vehicles put back so far (tests, probes): rolled over in place, moved to the road. */
   readonly counters = { rolled: 0, moved: 0 };
   private readonly hit = createRayHit();
   private readonly heights = [0, 0, 0, 0, 0];
-  /** Where the player's vehicle stood when it last got anywhere. */
-  private readonly anchor = { vehicle: -1, x: 0, z: 0 };
 
   constructor(
     private readonly physics: PhysicsWorld,
@@ -138,13 +154,19 @@ export class VehicleRecovery {
     const far = options.far ?? true;
     const over = v.attitude !== 'wheels';
     const to = this.pose();
+    const unseen = options.unseen ?? false;
+    if (unseen) {
+      const t = v.sim.body.translation();
+      if (this.isSeen(v, t.x, t.y, t.z)) return null;
+    }
     // One that is stuck on its wheels gains nothing where it stands.
     const near = over && (v.def.kind === 'boat' ? this.afloat(v, to, 1) : this.nearby(v, to));
     let kind: 'roll' | 'move' = 'roll';
     if (!near) {
       if (!far) return null;
       kind = 'move';
-      if (!this.elsewhere(v, to)) {
+      if (!this.elsewhere(v, to, unseen)) {
+        if (unseen) return null;
         // Nowhere at all (no road near, everything taken): onto its wheels right here.
         kind = 'roll';
         this.here(v, to);
@@ -156,6 +178,17 @@ export class VehicleRecovery {
     if (kind === 'roll') v.sim.setKinematic(true);
     this.counters[kind === 'roll' ? 'rolled' : 'moved']++;
     return kind;
+  }
+
+  /**
+   * Helps an AI driver who is jammed: puts the car on the nearest clear road, if the player sees neither the car nor
+   * that place, and after `inSight` seconds of trying even if they do. Looks for a place once a second.
+   */
+  helpOut(v: VehicleInstance, inSight = Infinity): boolean {
+    const { heldAt } = v;
+    if (!isJammed(v) || v.stuck < heldAt.asked + 1) return false;
+    heldAt.asked = v.stuck;
+    return this.right(v, { unseen: v.stuck < inSight }) !== null;
   }
 
   /** Forgets about it (the vehicle is put somewhere else by hand). */
@@ -186,21 +219,23 @@ export class VehicleRecovery {
     v.stuck = this.struggle(v, dt);
   }
 
-  /** Seconds the player has pressed the pedals without getting anywhere (also to and fro in a gap). */
+  /** Seconds the driver has meant to drive on without getting anywhere (also to and fro in a gap). */
   private struggle(v: VehicleInstance, dt: number): number {
-    if (v.driver !== 'player') return 0;
-    const a = this.anchor;
+    const ai = v.driver === 'npc' && v.aiDriven;
+    if (v.driver !== 'player' && !ai) return 0;
+    const from = v.heldAt;
     const t = v.sim.body.translation();
-    const away = Math.hypot(t.x - a.x, t.z - a.z) > RECOVERY.stuckWithin;
-    if (a.vehicle !== v.id || away || v.attitude !== 'wheels') {
-      a.vehicle = v.id;
-      a.x = t.x;
-      a.z = t.z;
+    const within = ai ? RECOVERY.jammedWithin : RECOVERY.stuckWithin;
+    if (Math.hypot(t.x - from.x, t.z - from.z) > within || v.attitude !== 'wheels') {
+      from.x = t.x;
+      from.z = t.z;
+      from.asked = 0;
       return 0;
     }
+    const c = v.sim.controls;
+    if (ai) return c.wantsOn ? v.stuck + dt : v.stuck;
     // One pedal, not both (a burnout), and the handbrake off. The brake alone holds a car for a moment
     // before it reverses: `stuckAfter` is far longer.
-    const c = v.sim.controls;
     const trying = c.throttle > 0.6 !== c.brake > 0.6 && !c.handbrake && v.sim.engineOn;
     return trying ? v.stuck + dt : v.stuck;
   }
@@ -244,11 +279,7 @@ export class VehicleRecovery {
     v.attitude = 'wheels';
     v.spawnGrace = RECOVERY.grace;
     if (v.driver !== 'none') v.sim.engineOn = !v.wrecked && !v.sim.water.drowned;
-    if (v.sim instanceof RaycastVehicle) {
-      // One that cannot roll would only be stranded again.
-      for (const w of v.sim.wheels) w.detached = false;
-      v.sim.balanced = true;
-    }
+    if (v.sim instanceof RaycastVehicle) v.sim.balanced = true;
   }
 
   private finish(v: VehicleInstance, moved: boolean): void {
@@ -297,14 +328,19 @@ export class VehicleRecovery {
     return false;
   }
 
-  /** The nearest clear road (boats: open water). */
-  private elsewhere(v: VehicleInstance, out: VehiclePose): boolean {
+  private isSeen(v: VehicleInstance, x: number, y: number, z: number): boolean {
+    return this.onlooker?.sees(x, y, z, v.def.height, v.def.length / 2) ?? false;
+  }
+
+  /** The nearest clear road (boats: open water), out of the player's sight if it must be. */
+  private elsewhere(v: VehicleInstance, out: VehiclePose, unseen = false): boolean {
     if (v.def.kind === 'boat') return this.afloat(v, out, RECOVERY.water.length);
     const roads = this.roads;
     if (!roads) return false;
     const c = this.middle(v, new THREE.Vector3());
     const accept = (x: number, y: number, z: number, yaw: number): boolean =>
-      this.stands(v, x, z, y + 2.5, yaw, RECOVERY.roadRoom, KEEP_CLEAR, out);
+      this.stands(v, x, z, y + 2.5, yaw, RECOVERY.roadRoom, KEEP_CLEAR, out) &&
+      !(unseen && this.isSeen(v, x, y, z));
     return RECOVERY.roadRadii.some((r) => roads.nearest(c.x, c.y, c.z, r, accept));
   }
 

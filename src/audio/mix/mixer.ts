@@ -3,6 +3,7 @@ import { REVERB_SPACES, renderImpulseResponse, type ReverbSpace } from './impuls
 
 /** Under water: low-pass corner (Hz) and level of the world and radio. */
 export const MUFFLE = { frequency: 480, gain: 0.7 } as const;
+const DAZED = { frequency: 650, gain: 0.55 } as const;
 
 /** Buses that go quiet while the game is paused. */
 const WORLD_BUSES: ReadonlySet<AudioBusName> = new Set(['sfx', 'vehicles', 'voice', 'ambience']);
@@ -41,6 +42,9 @@ export class Mixer {
   private readonly muffle: BiquadFilterNode;
   private readonly muffleGain: GainNode;
   private underwater = false;
+  private dazed = false;
+  /** Time in which the dull sound opens again (s). */
+  private clears = 0.12;
   private readonly master: GainNode;
   private readonly reverbIn: GainNode;
   private readonly reverbMix: Record<ReverbSpace, GainNode>;
@@ -212,9 +216,23 @@ export class Mixer {
   setUnderwater(on: boolean): void {
     if (on === this.underwater) return;
     this.underwater = on;
+    this.setMuffle();
+  }
+
+  /** Dazed by a blow: dull as well, and it clears slowly. */
+  setDazed(on: boolean): void {
+    if (on === this.dazed) return;
+    this.dazed = on;
+    this.setMuffle();
+  }
+
+  private setMuffle(): void {
+    const { underwater, dazed, muffle, muffleGain } = this;
+    const how = underwater ? MUFFLE : dazed ? DAZED : null;
     const t = this.ctx.currentTime;
-    this.muffle.frequency.setTargetAtTime(on ? MUFFLE.frequency : this.openFrequency, t, on ? 0.04 : 0.12);
-    this.muffleGain.gain.setTargetAtTime(on ? MUFFLE.gain : 1, t, 0.06);
+    muffle.frequency.setTargetAtTime(how?.frequency ?? this.openFrequency, t, how ? 0.04 : this.clears);
+    muffleGain.gain.setTargetAtTime(how?.gain ?? 1, t, how ? 0.06 : this.clears / 2);
+    this.clears = dazed ? 0.6 : 0.12;
   }
 
   get isUnderwater(): boolean {

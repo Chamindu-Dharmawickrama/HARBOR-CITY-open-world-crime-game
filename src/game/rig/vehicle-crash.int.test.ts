@@ -75,6 +75,20 @@ describe('REG-K01: one impact per crash, with direction', () => {
     expect(scrapes[1].data.seconds).toBeGreaterThan(0.3);
   });
 
+  it('REG-K11: a flat wall does not catch a car that slides along it', () => {
+    for (const kmh of [40, 60])
+      for (let angle = 10; angle <= 34; angle += 3) {
+        const r = crash(rapier, { speed: kmh * KMH, into: { kind: 'wall', angle }, seconds: 3 });
+        const face = (angle * Math.PI) / 180;
+        for (const { data } of r.eventsOf('vehicle:impact')) {
+          const square = Math.abs(data.nx * Math.cos(face) + data.nz * Math.sin(face));
+          const off = Math.acos(Math.min(1, square)) * (180 / Math.PI);
+          const what = `${kmh} km/h at ${angle}°: direction of a push of ${data.dv.toFixed(1)} m/s`;
+          expect(off, what).toBeLessThan(3);
+        }
+      }
+  });
+
   it('in a pile-up of ten cars no car reports the same neighbour twice', () => {
     const rig = new CollisionRig(rapier);
     const { length } = vehicleModel('meridian');
@@ -273,7 +287,7 @@ describe('REG-V06: the dent is where the car was hit', () => {
   it('a hit across the whole front dents both corners', () => {
     const r = wall(80);
     given(dentOf(r.vehicle) !== null, 'the crash leaves a dent');
-    const now = r.vehicle.view.ownGeometry().getAttribute('position').array;
+    const now = r.vehicle.view.dentedGeometry().getAttribute('position').array;
     const was = r.vehicle.view.model.geometry.getAttribute('position').array;
     const nose = noseOf('meridian');
     const deepest = { left: 0, right: 0 };

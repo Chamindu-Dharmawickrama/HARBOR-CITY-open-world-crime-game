@@ -34,6 +34,9 @@ export interface HandlingTargets {
   topSpeedKmh: readonly [number, number];
   brake100To0: readonly [number, number];
   skidpadG: readonly [number, number];
+  /** Lean in a bend (a motorbike: of bike and rider), and how far the nose dips under braking (° per g). */
+  rollPerG: readonly [number, number];
+  divePerG: readonly [number, number];
 }
 
 export interface BoatSpec {
@@ -99,6 +102,10 @@ export interface VehicleDef {
   seats: number;
   /** Engine health (hit points before it catches fire and then explodes). */
   durability: number;
+  /** How well it protects the people inside in a crash: 1 = a sedan, 2 = a blow is half as hard for them. */
+  protection: number;
+  /** Bullet damage that a tyre takes before it bursts. */
+  tyreToughness: number;
   /** Police / emergency light bar on the roof. */
   lightBar: boolean;
   boat?: BoatSpec;

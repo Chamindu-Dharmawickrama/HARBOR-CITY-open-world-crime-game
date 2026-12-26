@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { VehicleDef } from '../vehicle-def';
 import {
+  bonnetSpan,
   bottomAt,
   flareAt,
   greenCorner,
@@ -71,6 +72,26 @@ export const FAR_BODY: BodyDetail = {
   roofSteps: [90],
   roofRings: [0.65],
   edge: [-1, 0],
+  cornerAngles: [90, 45],
+  openCabin: false,
+};
+
+/**
+ * Far mesh of a damaged vehicle: panels small enough to be bent like those of the near mesh, and what lies behind
+ * the parts that come off.
+ */
+export const WRECK_BODY: BodyDetail = {
+  side: [0, 0.07, 0.3, 0.55, 0.8, 1],
+  corner: [50, 90],
+  top: [0.03, 0.35, 0.7, 1],
+  planSteps: 3,
+  archSteps: 6,
+  fill: 0.3,
+  seams: false,
+  greenLevels: [0.45],
+  roofSteps: [90],
+  roofRings: [0.35, 0.7],
+  edge: [-1, -0.5, 0, 0.5],
   cornerAngles: [90, 45],
   openCabin: false,
 };
@@ -218,6 +239,10 @@ function apply(w: MeshWriter, f: Finish, bone: number): void {
 export interface BodyBones {
   /** Bone per door span: [left (+X), right (−X)]. */
   doors: [number, number][];
+  /** 0: part of the body. */
+  bonnet: number;
+  bumperFront: number;
+  bumperRear: number;
 }
 
 /** Lower body: lofted skin with doors cut out (and drawn on their bones), end faces, seams. */
@@ -250,6 +275,7 @@ export function writeLowerBody(
   const rear = s.zRear + s.bumperDepth;
   const ys: number[] = [0, 0, 0, 0];
   const cabin = d.openCabin ? cabinFootprint(s) : null;
+  const bonnet = bonnetSpan(s);
   for (let i = 0; i + 1 < zs.length; i++) {
     const zc = (zs[i] + zs[i + 1]) / 2;
     for (let c = 0; c + 1 < cols; c++) {
@@ -266,9 +292,13 @@ export function writeLowerBody(
       for (let k = 0; k < 4; k++) ys[k] = quad[k].y;
       const ym = (ys[0] + ys[1] + ys[2] + ys[3]) / 4;
       let finish = paint.body;
+      let bone = 0;
       const inFrontBumper = zc > front && ym > s.bumperFront[0] - 0.2 && ym < s.bumperFront[1] && r < S + 1;
       const inRearBumper = zc < rear && ym > s.bumperRear[0] - 0.2 && ym < s.bumperRear[1] && r < S + 1;
-      if (inFrontBumper || inRearBumper) finish = paint.bumper;
+      if (inFrontBumper || inRearBumper) {
+        finish = paint.bumper;
+        bone = inFrontBumper ? bones.bumperFront : bones.bumperRear;
+      } else if (r >= S + C && zc > bonnet.z0 && zc < bonnet.z1) bone = bones.bonnet;
       else if (r < S && ym < s.sill + s.cladding) finish = paint.trim;
       if (d.seams) {
         const frontStrip = zc > front - SEAM && zc < front;
@@ -284,11 +314,11 @@ export function writeLowerBody(
         if (lidBand && !s.boxy && !s.bed && zc < s.green.zBaseRear - 0.03 && zc > rear + SEAM)
           finish = paint.seam;
       }
-      apply(w, finish, 0);
+      apply(w, finish, bone);
       emitQuad(w, quad, qn);
     }
   }
-  writeCaps(w, s, rows, n, paint);
+  writeCaps(w, s, rows, n, paint, bones);
   writeDoors(w, def, s, d, paint, bones);
 }
 
@@ -316,6 +346,7 @@ function writeCaps(
   rows: THREE.Vector3[][],
   n: number,
   paint: PaintScheme,
+  bones: BodyBones,
 ): void {
   for (const [row, facing] of [
     [rows[rows.length - 1], 1],
@@ -329,15 +360,9 @@ function writeCaps(
       const la = row[2 * n - 2 - i];
       const lb = row[2 * n - 3 - i];
       const ym = (ra.y + rb.y) / 2;
-      apply(
-        w,
-        ym > band[0] - 0.2 && ym < band[1]
-          ? paint.bumper
-          : ym < s.sill + s.cladding
-            ? paint.trim
-            : paint.body,
-        0,
-      );
+      if (ym > band[0] - 0.2 && ym < band[1])
+        apply(w, paint.bumper, facing > 0 ? bones.bumperFront : bones.bumperRear);
+      else apply(w, ym < s.sill + s.cladding ? paint.trim : paint.body, 0);
       if (facing > 0) w.flatQuad(ra, la, lb, rb);
       else w.flatQuad(la, ra, rb, lb);
     }

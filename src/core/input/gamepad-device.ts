@@ -6,6 +6,7 @@ export class GamepadDevice implements InputSource {
   readonly kind = 'gamepad' as const;
   readonly raw = new RawInputState();
   name = '';
+  private pad: Gamepad | null = null;
 
   constructor(private readonly nav: Navigator = navigator) {}
 
@@ -19,6 +20,7 @@ export class GamepadDevice implements InputSource {
       }
     }
     const raw = this.raw;
+    this.pad = pad;
     if (!pad) {
       if (raw.padConnected) {
         raw.releaseAll();
@@ -36,5 +38,21 @@ export class GamepadDevice implements InputSource {
       const button = pad.buttons[i];
       raw.setPadButton(i, button ? Math.max(button.value, button.pressed ? 1 : 0) : 0);
     }
+  }
+
+  /** Chrome, Edge and Safari can do this with most controllers; elsewhere nothing happens. */
+  vibrate(strong: number, weak: number, seconds: number): void {
+    const motors = this.pad?.vibrationActuator as GamepadHapticActuator | null | undefined;
+    if (typeof motors?.playEffect !== 'function') return;
+    const effect =
+      strong > 0 || weak > 0
+        ? motors.playEffect('dual-rumble', {
+            duration: seconds * 1000,
+            strongMagnitude: strong,
+            weakMagnitude: weak,
+          })
+        : motors.reset();
+    // Unplugged in the middle of it, or not allowed to: that is no fault of the game.
+    effect.catch(() => undefined);
   }
 }

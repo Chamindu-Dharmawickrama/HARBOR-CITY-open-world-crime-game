@@ -1,5 +1,5 @@
 import { BONE_INDEX, DEFAULT_BODY, restOffsets, type BoneName } from '../rig/skeleton-def';
-import { multiplyInto, type Pose } from './pose';
+import { conjugateInto, multiplyInto, type Pose } from './pose';
 
 const REST = restOffsets(DEFAULT_BODY);
 const HIPS_Y = REST.hips[1];
@@ -160,16 +160,16 @@ export function placeAnkle(
   az += v[2];
   between(ax, ay, az, tx, ty, tz);
   multiplyInto(twist, 0, thigh, 0, thigh, 0);
-  conjugate(rot, HIPS);
+  conjugateInto(rot, HIPS, inverse, 0);
   multiplyInto(inverse, 0, thigh, 0, rot, u);
   // The foot stays as it was in the world, apart from its turn.
   multiplyInto(thigh, 0, rot, l, shin, 0);
-  conjugate(shin, 0);
+  conjugateInto(shin, 0, inverse, 0);
   multiplyInto(inverse, 0, sole, 0, rot, f);
 }
 
-/** v = (x, y, z) turned by q[o…]. */
-function rotate(q: Float32Array, o: number, x: number, y: number, z: number): void {
+/** (x, y, z) turned by q[o…]. The next call overwrites what this one returned; so with the two below. */
+export function rotate(q: Float32Array, o: number, x: number, y: number, z: number): Float64Array {
   const qx = q[o];
   const qy = q[o + 1];
   const qz = q[o + 2];
@@ -180,18 +180,28 @@ function rotate(q: Float32Array, o: number, x: number, y: number, z: number): vo
   v[0] = x + qw * cx + qy * cz - qz * cy;
   v[1] = y + qw * cy + qz * cx - qx * cz;
   v[2] = z + qw * cz + qx * cy - qy * cx;
+  return v;
 }
 
-function about(x: number, y: number, z: number, angle: number): void {
+/** The turn by `angle` about an axis of length 1. */
+export function about(x: number, y: number, z: number, angle: number): Float32Array {
   const s = Math.sin(angle / 2);
   twist[0] = x * s;
   twist[1] = y * s;
   twist[2] = z * s;
   twist[3] = Math.cos(angle / 2);
+  return twist;
 }
 
-/** `twist` = the shortest turn from direction a to direction b. */
-function between(ax: number, ay: number, az: number, bx: number, by: number, bz: number): void {
+/** The shortest turn from direction a to direction b. */
+export function between(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+): Float32Array {
   const k = Math.sqrt((ax * ax + ay * ay + az * az) * (bx * bx + by * by + bz * bz)) || 1;
   const x = ay * bz - az * by;
   const y = az * bx - ax * bz;
@@ -202,11 +212,5 @@ function between(ax: number, ay: number, az: number, bx: number, by: number, bz:
   twist[1] = y / len;
   twist[2] = z / len;
   twist[3] = w / len;
-}
-
-function conjugate(q: Float32Array, o: number): void {
-  inverse[0] = -q[o];
-  inverse[1] = -q[o + 1];
-  inverse[2] = -q[o + 2];
-  inverse[3] = q[o + 3];
+  return twist;
 }

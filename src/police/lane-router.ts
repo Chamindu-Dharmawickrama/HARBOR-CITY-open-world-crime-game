@@ -278,22 +278,28 @@ export class LaneRouter {
   }
 }
 
+/** A driver is slow enough for a bend this far before it (m): the pedals follow the plan a little late. */
+const SLOW_BEFORE = 3;
+
 /**
  * Follows a lane route: tracks progress along it from the vehicle position and gives look-ahead
- * points and the sharpest turn ahead (for speed planning).
+ * points and the speed for the bends ahead.
  */
 export class RouteFollower {
   readonly lanes: number[] = [];
   index = 0;
   s = 0;
   private readonly proj: LaneProjection = { s: 0, lat: 0, dist: 0 };
-  private readonly a = createLanePoint();
-  private readonly b = createLanePoint();
 
   constructor(private readonly net: LaneNetwork) {}
 
   get active(): boolean {
     return this.lanes.length > 0;
+  }
+
+  /** Is the vehicle on its way through a junction? */
+  get inJunction(): boolean {
+    return this.active && this.net.connector[this.lanes[this.index]] === 1;
   }
 
   /** Distance left to the end of the route (m). */
@@ -350,27 +356,22 @@ export class RouteFollower {
   }
 
   /**
-   * Speed (m/s) at which the turns within `horizon` metres can be taken with `lateralAccel`, given
-   * the current speed limit `cap`.
+   * Speed (m/s) at which the bends within `horizon` metres can be taken with `lateralAccel`, braking for them
+   * with `decel` (m/s²), given the current speed limit `cap`.
    */
-  cornerSpeed(horizon: number, lateralAccel: number, cap: number): number {
+  cornerSpeed(horizon: number, lateralAccel: number, decel: number, cap: number): number {
+    const { length, bendFirst, bendFrom, bendTo, bendRadius } = this.net;
     let v = cap;
-    this.lookahead(0, this.a);
-    let hx = this.a.dx;
-    let hz = this.a.dz;
-    for (let d = 6; d <= horizon; d += 6) {
-      this.lookahead(d, this.b);
-      const turn = Math.abs(Math.atan2(hx * this.b.dz - hz * this.b.dx, hx * this.b.dx + hz * this.b.dz));
-      if (turn > 0.08) {
-        // Radius of the bend from the heading change over the 6 m step, then the speed that
-        // can still brake down to it in the distance left.
-        const radius = 6 / turn;
-        const vTurn = Math.sqrt(lateralAccel * radius);
-        const vHere = Math.sqrt(vTurn * vTurn + 2 * 6.5 * Math.max(0, d - 6));
-        v = Math.min(v, vHere);
+    // Metres from here to the start of the lane.
+    let start = -this.s;
+    for (let i = this.index; i < this.lanes.length && start < horizon; i++) {
+      const lane = this.lanes[i];
+      for (let k = bendFirst[lane]; k < bendFirst[lane + 1]; k++) {
+        if (start + bendTo[k] < 0) continue;
+        const room = Math.max(0, start + bendFrom[k] - SLOW_BEFORE);
+        v = Math.min(v, Math.sqrt(lateralAccel * bendRadius[k] + 2 * decel * room));
       }
-      hx = this.b.dx;
-      hz = this.b.dz;
+      start += length[lane];
     }
     return v;
   }

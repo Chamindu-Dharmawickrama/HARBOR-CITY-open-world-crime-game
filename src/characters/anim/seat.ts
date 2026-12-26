@@ -1,6 +1,9 @@
 import type { RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { headingOf } from '../../core/attitude';
+import { smoothstep } from '../../core/math';
+import type { Pose } from './pose';
+import { sitIn, type SeatRoom } from './sitting';
 
 /**
  * Seat placement while getting in, sitting in and getting out of a vehicle (filled in by the
@@ -15,6 +18,8 @@ export interface SeatOverride {
   door: THREE.Vector3;
   blend: number;
   clip: 'sitDrive' | 'sitRide' | 'sitPassenger';
+  /** What they have to fit in; null: astride, or in the open. */
+  room: SeatRoom | null;
   steer: number;
   /** Interior camera: hide the body. */
   hidden: boolean;
@@ -22,6 +27,14 @@ export interface SeatOverride {
 
 const upright = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** From this much of the way into the seat somebody is sitting down, not standing any more. */
+export const SITS_FROM = 0.2;
+
+/** Fits the animated pose to the seat, the more the further they are in it. */
+export function fitToSeat({ room, blend }: SeatOverride, pose: Pose, scale: number): void {
+  if (room) sitIn(pose, scale, room, smoothstep(SITS_FROM, 1, blend));
+}
 
 /**
  * Where someone in `seat` is and how they are turned: seated they lean with the vehicle, at the door

@@ -200,7 +200,17 @@ removes the mark. When a test starts to pass by accident, Vitest reports that as
 
 | File in `src/game/rig` | Covers |
 |---|---|
-| `vehicle-crash.int.test.ts` | REG-K01, REG-K02, REG-V01 to REG-V03, REG-V06, REG-A04 (glass) |
+| `vehicle-crash.int.test.ts` | REG-K01, REG-K02, REG-K11, REG-V01 to REG-V03, REG-V06, REG-A04 (glass) |
+| `vehicle-damage.int.test.ts` | REG-V04, REG-F05 (tyres) |
+| `vehicle-wrecks.int.test.ts` | REG-V05 |
+| `occupants.int.test.ts` | REG-V09 |
+| `traces.int.test.ts` | REG-V10 |
+| `forces.int.test.ts` | REG-R07 |
+| `city-traffic.int.test.ts` | P3-08: ten minutes of rain; REG-K15 with real cars |
+| `pursuit-drives.int.test.ts` | P3-08: police cars at full speed through the city, dry, wet and with a flat tyre |
+| `jammed.int.test.ts` | REG-V11 |
+| `wheels.int.test.ts` | REG-V12 |
+| `seats.int.test.ts` | REG-V13 |
 | `people-and-cars.int.test.ts` | REG-K03, REG-K05 to REG-K07, REG-S02 |
 | `falls.int.test.ts` | REG-K04, REG-C01 |
 | `display-rate.int.test.ts` | REG-R01, REG-R02, PV-7 |
@@ -266,7 +276,7 @@ owner asked for.
 | INV-1 | A vehicle does not turn its wheels while it stands still | Below 0.1 m/s and without throttle: wheels below 0.05 rad/s | `vehicle-world.int.test.ts` (engine idling, all three kinds of drive, reverse gear) | Traffic at a red light, after a crash, on slopes, after being righted, and the *drawn* wheel |
 | INV-2 | People do not disappear unexpectedly | Nobody is removed while in view and larger than a few pixels | Nothing | Record a reason for each removal; REG-N09, REG-F01 |
 | INV-3 | Characters do not shake in normal movement | No reversal of heading, height within 4 mm per step on level ground | `crowd.int.test.ts`, `character-motor.int.test.ts`, `people.spec.ts` | Slopes, stairs, crowds at an obstacle, 90 and 144 Hz (REG-R01) |
-| INV-4 | Vehicles behave correctly after rolling over | They can be righted or left, and drive on | `vehicle-recovery.int.test.ts`, `rollover.int.test.ts`, `rollover.spec.ts` | Damage from the landing (REG-V03), damage that stays (REG-V11), AI drivers |
+| INV-4 | Vehicles behave correctly after rolling over | They can be righted or left, and drive on | `vehicle-recovery.int.test.ts`, `rollover.int.test.ts`, `rollover.spec.ts` | – |
 | INV-5 | Characters and vehicles interact correctly with water | They float, sink, swim and drown by the rules | `hull-water.int.test.ts`, `boat-sim.int.test.ts`, `character-motor.int.test.ts`, `water.spec.ts` | Ragdolls, props and traffic cars that fall into the water |
 | INV-6 | Collisions trigger the right responses | Each pair of bodies in section 8.2 has its result | One wall crash, one pedestrian, one prop | The whole matrix |
 | INV-7 | Sound corresponds to the physical event | One sound per event, right material, at most two frames late | `footsteps.test.ts` and `m9-audio.spec.ts` for steps and sirens | Crashes, scraping, glass, props, bodies (REG-A01, REG-A04) |
@@ -298,6 +308,10 @@ section 4.
 | **REG-K08** | Height of every flat roof against its collider; walking against the parapet | At most 2 cm of difference; the parapet blocks | 1.10 m on all 605 roofs | City | P1-11 |
 | **REG-K09** | A box dropped on every pitched and sawtooth roof | It rests on the drawn roof, ± 10 cm | Sinks in | City | P4-07 |
 | **REG-K10** | Player and car against crane, water tank, air-conditioning unit, billboard | Both are stopped | No resistance | City, Browser | P1-11 |
+| **REG-K11** | Sedan at 40 and 60 km/h along a flat wall, at 10 to 34° | Every push is square to the wall, ± 3° | Up to 20° off, up to 9 m/s against the way of the car | Rig | P3-02 |
+| **REG-K13** | All lanes of three cities, all props | Nothing lower than 3 m within 1.25 m of the middle of a lane | 36 props in the way | City data | P3-08 |
+| **REG-K14** | All ways through the junctions of three cities; a car at the end of every lane | None folds back; no car stays behind on its lane | 17 to 36 folded per city, cars lost on 3 lanes | City data, traffic model | P3-08 |
+| **REG-K15** | Ways of junctions side by side; a car turns off in front of another; a car passes another | Crossing ways are known; the bodies never touch | 56 crashes in 10 minutes, 80 in the rain | City data, traffic model, Rig | P3-08 |
 
 ### Vehicles
 
@@ -310,11 +324,12 @@ section 4.
 | **REG-V05** | One crash, then compare near and far mesh and their normals | Same dent within 5 cm, normals within 5° of the surface; at most 1 ms | Far mesh unchanged | Unit, Browser | P3-04 |
 | **REG-V06** | Hit at 30 m/s; a wide hit | Dent within 10 cm of the contact; several dents for a wide hit | Up to 0.5 m beside it | Rig | P1-08 |
 | **REG-V07** | Braking from 100 km/h on dry and wet asphalt, grass, gravel | Wet + 35 % (± 10), grass + 80 % (± 20) | No difference | Rig | P3-01 |
-| **REG-V08** | Skid pad and braking per class | Roll 2 to 6° per g by class, sedan 3 to 4°; all other targets unchanged | 0.5 to 1.2° | Rig | P3-02 |
-| **REG-V09** | Driver in a wall crash at 30, 60, 100 and 130 km/h | None at 30, severe above 100, never less with more speed | No injury | Rig | P3-05 |
-| **REG-V10** | Full braking from 80 km/h; sliding along a wall; driving on grass | A mark of at least 10 m, sparks, dust; one draw for all marks | Nothing | Browser | P3-06 |
-| **REG-V11** | A damaged car is righted; an AI car is jammed | Damage and missing wheel stay; the AI car is free within 30 s | Repaired; AI cars not covered | Rig | P3-08 |
-| **REG-V12** | A car on top of a car and of a body; a wheel over a bin | The lower one feels the weight, the wheel is lifted; the stack rests after 10 s | No force | Rig | P3-08 |
+| **REG-V08** | Steady bend, braking and a swerve from side to side, per class | Roll 2 to 6° per g by class, sedan 3 to 4°; dive by class; level again within 1.6 s; at most 14° from upright; all other targets unchanged | 0.5 to 1.2° | Rig | P3-02 |
+| **REG-V09** | Driver in a wall crash at 30, 60, 100 and 130 km/h | None at 30, severe above 100, never less with more speed | No injury | Rig, Browser | P3-05 |
+| **REG-V10** | Full braking from 80 km/h; sliding along a wall; driving on grass | A mark of at least 10 m, sparks, dust; one draw for all marks | Nothing | Rig, Browser | P3-06 |
+| **REG-V11** | A damaged car is righted; an AI car is jammed: something in its way, a parked car, its nose at a wall, walls all round | Damage and missing wheel stay; the AI car is free within 30 s | Repaired; AI cars not covered | Rig | P3-08 |
+| **REG-V12** | A car on top of a car; the lower one drives off; wheels over a flat slab and over somebody who lies there | The lower one feels the weight (± 5 %), the wheel is lifted; the stack rests after 10 s | No force | Rig | P3-08 |
+| **REG-V13** | People of 1.55 to 1.95 m on every seat of every car | Shoes at most 4 cm under the cabin floor, 2 cm of air above the head, hands on the wheel | 26 to 33 cm too low, up to 21 cm through the roof | Rig | P3-08 |
 | **REG-S09** | The player leaves a car with a running engine, or one on its roof, by 330 m and comes back | It stands where it was, ± 10 cm | Fell out of the world | City | P1-15 |
 
 ### Characters
@@ -395,7 +410,7 @@ section 4.
 | **REG-R04** | A worker is stopped while chunks are on their way | All chunks arrive within 10 s | They never arrive | Unit | P1-10 |
 | **REG-R05** | Street scenario against the last build | At least 1.2 ms less after P1-14; bones are not part of the scene | 10.7 ms | Bench | P1-14, P7-01 |
 | **REG-R06** | Processor slowed to half | At least 45 frames per second after 20 s; at most one change in 10 s | No reaction | Unit, Bench | P7-02 |
-| **REG-R07** | A crash and a blast with the setting on and off | The camera moves within its limit; no movement when off | None | Unit | P3-07 |
+| **REG-R07** | A crash and a blast with the setting on and off | The camera moves within its limit; no movement when off | None | Unit, Rig, Browser | P3-07 |
 | **REG-R08** | 200 people are created | At most 16 body shapes, below 0.5 ms per person | One mesh each, 6 ms | Unit | P7-03 |
 | **REG-R09** | Ten minutes without change in stashes; 500 vehicles come and go | No uploads without a change; the maps are empty again | Uploads every frame, map grows | Unit | P7-04 |
 | **REG-R10** | Take away and return the graphics context (`WEBGL_lose_context`) | Pause with a message; same brightness within 3 % afterwards | White, then darker | Browser | P1-10 |
@@ -622,6 +637,8 @@ Five layers protect them:
 5. Look at the main thread and p95, not only at the average frame rate. No shader may compile while recording; the bench
    lists them.
 6. Record every result in the performance section of `README.md`, as before.
+7. When the same build varies by more than the difference in question, make at least four runs per build and scale each run by the systems that did not
+   change between the builds (the results list the time of every system). At the end of Phase 3 this brought the uncertainty in the street down to 0.2 ms.
 
 ## 12 Hand tests
 
@@ -632,7 +649,7 @@ what you see, then compare it with the last phase.
 |---|---|---|---|
 | HT-1 | Walk through two districts, up a hill, along a wall; aim and move sideways | `tpplayer spawn`, `viewplayer 90 4` | Do feet slide? Does anything shake? Do people walk through things? |
 | HT-2 | Drive five classes on the driving pad, dry and wet | `course`, `tpplayer pad`, `spawncar <model> enter`, `weather rain 0` | Does each one feel different? Can you catch a slide? |
-| HT-3 | Crash into wall, bin, lamp, car, each at three speeds | `course`, `tpplayer barrier`, `viewcar front` | Does the damage match the speed? Is anything too fragile? |
+| HT-3 | Crash into wall, bin, lamp, car, each at three speeds; drive on with the damaged car | `course`, `tpplayer barrier`, `viewcar front`, `harm` | Does the damage match the speed? Does a wreck look like one, near and far? Is anything too fragile? Is it still fun to drive on? |
 | HT-4 | Stand in a busy street for three minutes, then cause a bump, a crash, a shot | `time 12:00`, `gunshot` | How many different reactions? Too much, too little? |
 | HT-5 | Escape from heat 2, 3 and 4; get arrested once | `heat 3`, `roadblock` | Fair? Do officers do silly things? |
 | HT-6 | Drive into the harbour, swim, take a boat | `dunk`, `course`, `tpplayer mooring` | Is it clear what happens? |
@@ -641,8 +658,8 @@ what you see, then compare it with the last phase.
 | HT-9 | Missions 1, 3 and 5, one race, one taxi fare | `mission start <n>`, `job taxi` | Harder or easier than before? Any dead end? |
 | HT-10 | The start and ten minutes of play on another machine and in another browser | – | Does it start, look and sound the same? |
 
-Two of them are **gates**: HT-2 for Phase 3, and HT-4 for Phases 2 and 5. Without the owner's approval the phase is not
-merged.
+Two of them are **gates**: HT-2 for Phase 3 (passed on 2026-12-26), and HT-4 for Phases 2 and 5. Without the owner's approval the phase is not
+merged. HT-3 was passed on 2026-12-26 as well, after P3-04, and the test of the whole phase on the same day.
 
 ## 13 When what runs
 

@@ -5,6 +5,8 @@ import { SHOT_GROUPS } from '../../combat/hitscan';
 import { SHOT_HEIGHT } from '../../combat/player/player-combat';
 import { EXPORT_CRANE } from '../../content/activities';
 import { MISSION_PLACES } from '../../content/missions/catalog';
+import { CITY } from '../../content/city';
+import { SURFACES } from '../../content/surfaces';
 import { given } from '../../core/testing/known-bug';
 import type { MissionPlace } from '../../missions/mission-world';
 import { resolvePlaces } from '../../missions/places';
@@ -16,7 +18,10 @@ import { GroundSurface, type PropSpec, type PropType } from '../../world/gen/typ
 import { createChunkColliders } from '../../world/streaming/chunk-streamer';
 import { buildingHulls } from '../../world/mesh/building-mesh';
 import { SurfaceIndex } from '../../world/mesh/surface-index';
+import { SEA_FLOOR } from '../../world/gen/islands';
+import { GameRoad } from '../road-conditions';
 import { PROP_PHYSICS } from '../../world/props/prop-library';
+import type { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { VehicleInstance } from '../../vehicles/vehicle-manager';
 import { CollisionRig } from './collision-rig';
 import { noseOf, stateOf } from './scenarios';
@@ -189,6 +194,30 @@ describe('what is solid leaves the ways free', () => {
   const nearest = (p: { x: number; y: number; z: number }, list: readonly PropSpec[]): number =>
     list.reduce((gap, prop) => Math.min(gap, gapTo(prop, p)), Infinity);
 
+  // Junctions close to each other: the lights of one stood in the middle of the other.
+  it('REG-K13: nothing stands in the way of the traffic', () => {
+    for (const seed of [undefined, 1, 7]) {
+      const { model, net } = testCity(seed);
+      const at = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+      const furniture = new Map<string, PropSpec[]>();
+      const cell = (x: number, z: number): string => `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
+      for (const p of model.layout.props)
+        for (let a = -4; a <= 4; a += 4)
+          for (let b = -4; b <= 4; b += 4) {
+            const key = cell(p.x + a, p.z + b);
+            furniture.set(key, [...(furniture.get(key) ?? []), p]);
+          }
+      const inTheWay = new Set<string>();
+      for (const { id } of model.layout.lanes)
+        for (let s = 0; s < net.length[id]; s += 0.5) {
+          net.sample(id, s, at);
+          for (const p of furniture.get(cell(at.x, at.z)) ?? [])
+            if (gapTo(p, at) < 1.25) inTheWay.add(`${p.type} ${p.id}`);
+        }
+      expect([...inTheWay], `seed ${model.layout.seed}`).toEqual([]);
+    }
+  });
+
   it('no crane or roof equipment stands on a lane, a path, a parking spot or a place of the story', () => {
     const props = big();
     given(props.length > 1000, 'the city has them');
@@ -268,6 +297,22 @@ describe('REG-V01: a car of the traffic loses a wheel', () => {
   });
 });
 
+describe('REG-V04: a car of the traffic gets a flat tyre', () => {
+  it('while somebody shoots, the driver drives on; then they stop, and leave the car', () => {
+    const { rig, traffic, entry } = carOnFreeRoad();
+    entry.sim.wheels[1].flat = true;
+    entry.fleeing = 4;
+    const from = { ...entry.sim.body.translation() };
+    rig.run(3);
+    const t = entry.sim.body.translation();
+    expect(Math.hypot(t.x - from.x, t.z - from.z), 'gets away').toBeGreaterThan(8);
+    rig.run(9);
+    expect(entry.sim.speed).toBeLessThan(0.5);
+    expect(traffic.entries).not.toContain(entry);
+    expect(entry.vehicle.occupant).toBeNull();
+  });
+});
+
 describe('REG-N06: traffic stops for everybody on foot', () => {
   /** Someone stands in the lane 32 m ahead of a car. Returns the smallest distance the car keeps. */
   const gapInFrontOf = (
@@ -277,6 +322,8 @@ describe('REG-N06: traffic stops for everybody on foot', () => {
     const { car, vehicle } = entry;
     const at = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
     city.net.sample(car.lane, car.front + 32, at);
+    // The crowd takes away whoever is far from the camera.
+    rig.engine.gfx.camera.position.set(at.x, at.y + 1.7, at.z);
     const npc = enter(rig, at);
     const nose = noseOf(vehicle.def.id);
     let gap = Infinity;
@@ -476,5 +523,62 @@ describe('REG-W04: a road is a road', () => {
       }
     given(above > 20, 'the tunnel runs under the city');
     expect(roads / above).toBeLessThan(0.8);
+  });
+});
+
+describe('REG-V07: in the city every wheel knows its ground', () => {
+  it('a car on a road stands on asphalt, in a park on grass; rain makes the road slippery', () => {
+    const { layout, terrain } = city.model;
+    const at = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+    const park = layout.blocks.find((b) => b.use === 'park' && pointInPolygon(centroid(b.inner), b.inner));
+    const lane = city.net.spawnLanes.find((l) => city.net.length[l] > 60);
+    given(park !== undefined && lane !== undefined, 'there is a park and a street');
+    city.net.sample(lane, 30, at);
+    const green = centroid(park.inner);
+    const standOn = (x: number, z: number, wetness: number): VehicleInstance => {
+      const rig = new CollisionRig(rapier, { ground: { kind: 'city', x, z, radius: 60 }, wetness });
+      rig.engine.gfx.camera.position.set(x, terrain.heightAt(x, z) + 2, z);
+      const v = rig.park('meridian', {
+        x,
+        y: terrain.heightAt(x, z) + 0.3,
+        z,
+        yaw: Math.atan2(at.dx, at.dz),
+      });
+      rig.run(1);
+      return v;
+    };
+    const wheels = (v: VehicleInstance): RaycastVehicle['wheels'] => (v.sim as RaycastVehicle).wheels;
+    const street = standOn(at.x, at.z, 0);
+    expect(wheels(street).map((w) => w.surface)).toEqual(Array(4).fill(SURFACES.asphalt));
+    expect((street.sim as RaycastVehicle).roadGrip).toBeCloseTo(1, 2);
+    const lawn = standOn(green.x, green.z, 0);
+    expect(wheels(lawn).map((w) => w.surface)).toEqual(Array(4).fill(SURFACES.grass));
+    expect((lawn.sim as RaycastVehicle).roadGrip).toBeCloseTo(SURFACES.grass.dry, 2);
+    const wet = standOn(at.x, at.z, 1);
+    expect((wet.sim as RaycastVehicle).roadGrip).toBeCloseTo(SURFACES.asphalt.wet, 2);
+  });
+
+  it('a pier over the water is solid ground, the bed of the harbour below it is not', () => {
+    const { layout, graph, terrain } = city.model;
+    const surfaces = new SurfaceIndex(layout, graph);
+    const road = new GameRoad(
+      (x, y, z) => surfaces.underfoot(x, y, z, terrain),
+      { wetness: 0 },
+      new PhysicsWorld(rapier).contacts,
+    );
+    const { minX: x, minZ: z } = CITY.bounds;
+    given(!terrain.isLand(x, z), 'open water');
+    expect(road.under(x, 1.5, z, null)).toBe(SURFACES.concrete);
+    expect(road.under(x, SEA_FLOOR, z, null)).toBe(SURFACES.seabed);
+  });
+
+  it('wheels on another vehicle stand on steel', () => {
+    const rig = new CollisionRig(rapier, {});
+    const bus = rig.park('linewalker', { x: 0, z: 0 });
+    const car = rig.park('brisa', { x: 0, y: bus.def.height + 0.3, z: 0 });
+    rig.run(1.5);
+    const on = (car.sim as RaycastVehicle).wheels.filter((w) => w.grounded).map((w) => w.surface);
+    given(on.length >= 2, 'the car stands on the bus');
+    expect(new Set(on)).toEqual(new Set([SURFACES.steel]));
   });
 });

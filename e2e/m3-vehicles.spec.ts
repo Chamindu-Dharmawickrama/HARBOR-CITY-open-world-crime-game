@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { bootGame, probe, runCommand, screenshot, waitTicks } from './helpers';
+import { bootGame, probe, runCommand, screenshot, waitProbe, waitTicks } from './helpers';
 
 interface VehicleProbe {
   phase: string;
@@ -234,6 +234,228 @@ test.describe('M3 — vehicles', () => {
     await screenshot(page, 'M3', 'explosion');
     const vehicles = await probe<VehiclesProbe>(page, 'vehicles');
     expect(vehicles.list.some((x) => x.wrecked)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test('REG-V05: a hard crash leaves a wreck from near and far, without compiling a shader', async ({
+    page,
+  }) => {
+    const errors = await bootGame(page, BOOT);
+    await toPad(page, 'barrier');
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    await waitTicks(page, 30);
+    const programs = async (): Promise<string[]> =>
+      (await probe<{ name: string; key: string }[]>(page, 'programs')).map(({ name }) => name).sort();
+    const before = await programs();
+    await key(page, 'KeyW', true);
+    const wreck = await waitProbe<VehicleProbe & { parts: { kind: string; lost: boolean }[] }>(
+      page,
+      'vehicle',
+      (v) => v !== null && v.parts.some((part) => part.lost),
+      30,
+    );
+    await key(page, 'KeyW', false);
+    expect(wreck.dented).toBe(true);
+    const { ownShapes, looseParts } = await probe<{ ownShapes: number; looseParts: number }>(
+      page,
+      'vehicles',
+    );
+    expect(ownShapes).toBe(1);
+    expect(looseParts).toBeGreaterThan(0);
+    await command(page, 'viewcar 40 5 1.8');
+    await waitTicks(page, 10);
+    await screenshot(page, 'M3', 'wreck-near');
+    await command(page, 'viewcar 90 60 5');
+    await waitTicks(page, 10);
+    await screenshot(page, 'M3', 'wreck-60m');
+    expect(await programs()).toEqual(before);
+    expect(errors).toEqual([]);
+  });
+
+  test('REG-V09: a crash hurts and dazes the driver, unless the menu says otherwise', async ({ page }) => {
+    const errors = await bootGame(page, BOOT);
+    await toPad(page, 'barrier');
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    const health = async (): Promise<number> => (await probe<{ health: number }>(page, 'player')).health;
+    const choose = async (injuries: string): Promise<void> => {
+      await page.keyboard.press('Escape');
+      await page.getByTestId('menu-settings').click();
+      await page.getByTestId('option-crashInjuries').selectOption(injuries);
+      await page.getByTestId('menu-back').click();
+      await page.getByTestId('menu-resume').click();
+      await expect(page.getByTestId('pause-menu')).toBeHidden();
+    };
+    await choose('off');
+    await command(page, 'jolt 100');
+    await waitTicks(page, 5);
+    expect(await health()).toBe(100);
+    await choose('mild');
+    // Into the wall, foot down.
+    await key(page, 'KeyW', true);
+    await waitProbe<{ health: number }>(page, 'player', (p) => p.health < 100, 30);
+    await expect(page.getByTestId('dazed')).toHaveClass(/hc-dazed-on/);
+    await screenshot(page, 'M3', 'dazed');
+    await key(page, 'KeyW', false);
+    expect(await health()).toBeGreaterThan(40);
+    await waitTicks(page, 180);
+    await expect(page.getByTestId('dazed')).not.toHaveClass(/hc-dazed-on/);
+    expect(errors).toEqual([]);
+  });
+
+  test('REG-V10: marks on the road, sparks along a wall, dust and furrows on grass', async ({ page }) => {
+    interface Traces {
+      pieces: number;
+      metres: number;
+      dust: number;
+      soil: number;
+      sparks: number;
+    }
+    const errors = await bootGame(page, BOOT);
+    const traces = (): Promise<Traces> => probe<Traces>(page, 'traces');
+    const programs = async (): Promise<string[]> =>
+      (await probe<{ name: string }[]>(page, 'programs')).map(({ name }) => name).sort();
+    const before = await programs();
+
+    // Full braking from 80 km/h: both rear tyres leave their mark.
+    await toPad(page);
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    await waitTicks(page, 30);
+    await key(page, 'KeyW', true);
+    await vehicleOver(page, 'speedKmh', 80);
+    await key(page, 'KeyW', false);
+    const { metres } = await traces();
+    await key(page, 'KeyS', true);
+    await waitProbe<VehicleProbe>(page, 'vehicle', (v) => (v.speedKmh ?? 99) < 15, 10);
+    await key(page, 'KeyS', false);
+    expect((await traces()).metres - metres).toBeGreaterThan(20);
+    await command(page, 'viewcar rear 9 4');
+    await waitTicks(page, 10);
+    await screenshot(page, 'M3', 'tyre-marks');
+    await command(page, 'fly off');
+
+    // Beside the crash barrier, facing along it, then steered against it.
+    await toPad(page, 'barrier');
+    const { x, z } = await probe<{ x: number; z: number }>(page, 'player');
+    await command(page, 'camlook 180');
+    await key(page, 'KeyW', true);
+    await waitTicks(page, 30);
+    await key(page, 'KeyW', false);
+    await command(page, `tpplayer ${x + 58.2} ${z - 42}`);
+    await settle(page);
+    expect((await traces()).sparks).toBe(0);
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    await waitTicks(page, 30);
+    await key(page, 'KeyW', true);
+    await vehicleOver(page, 'speedKmh', 40);
+    await key(page, 'KeyA', true);
+    await waitProbe<Traces>(page, 'traces', (t) => t.sparks > 30, 10);
+    await screenshot(page, 'M3', 'sparks');
+    await key(page, 'KeyA', false);
+    await key(page, 'KeyW', false);
+
+    // A lawn in Linden.
+    await command(page, 'tpplayer 120 -596');
+    await settle(page);
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    await waitTicks(page, 30);
+    const road = await traces();
+    await key(page, 'KeyW', true);
+    await vehicleOver(page, 'speedKmh', 40);
+    await waitTicks(page, 60);
+    const lawn = await traces();
+    await screenshot(page, 'M3', 'furrows');
+    await key(page, 'KeyW', false);
+    expect(lawn.dust).toBeGreaterThan(road.dust);
+    expect(lawn.soil).toBeGreaterThan(road.soil);
+    expect(lawn.pieces).toBeGreaterThan(road.pieces);
+    expect(await programs()).toEqual(before);
+    expect(errors).toEqual([]);
+  });
+
+  test('REG-R07: a crash shakes the picture and the bonnet view leans, unless the menu says otherwise', async ({
+    page,
+  }) => {
+    interface Forces {
+      blows: number;
+      pulses: number;
+      shaken: number;
+      horizon: number;
+    }
+    const errors = await bootGame(page, BOOT);
+    await toPad(page, 'barrier');
+    await command(page, 'spawncar meridian enter');
+    await phase(page, 'driving');
+    /** Furthest the shake turns the picture in the next simulated 1.5 s, looked at in every frame (degrees). */
+    const shaken = (): Promise<number> =>
+      page.evaluate(async () => {
+        const api = window.__HARBOR__;
+        if (!api) return -1;
+        const end = api.tick() + 90;
+        let most = 0;
+        while (api.tick() < end) {
+          most = Math.max(most, (api.probe('forces') as { shaken: number }).shaken);
+          await new Promise((done) => requestAnimationFrame(done));
+        }
+        return most;
+      });
+    const forces = (): Promise<Forces> => probe<Forces>(page, 'forces');
+
+    // Setting off moves nothing; the wall does.
+    await key(page, 'KeyW', true);
+    await waitTicks(page, 20);
+    expect(await forces()).toMatchObject({ blows: 0, pulses: 0, shaken: 0 });
+    await waitProbe<Forces>(page, 'forces', (f) => f.blows > 0, 30);
+    await key(page, 'KeyW', false);
+    expect((await forces()).pulses).toBeGreaterThan(0);
+    await waitTicks(page, 240);
+    expect((await forces()).shaken).toBe(0);
+    await command(page, 'jolt 45');
+    const most = await shaken();
+    expect(most).toBeGreaterThan(0.4);
+    expect(most).toBeLessThan(5);
+
+    // On its side, seen from the bonnet.
+    await tap(page, 'KeyV');
+    await waitTicks(page, 5);
+    await tap(page, 'KeyV');
+    await command(page, 'flip left');
+    await waitTicks(page, 60);
+    expect(Math.abs((await forces()).horizon)).toBeGreaterThan(60);
+    await screenshot(page, 'M3', 'bonnet-on-its-side');
+
+    // All of it off, and a wider view.
+    await page.keyboard.press('Escape');
+    await page.getByTestId('menu-settings').click();
+    await expect(page.getByTestId('option-cameraShake')).toHaveValue('12');
+    await page.getByTestId('option-cameraShake').fill('0');
+    await page.getByTestId('option-fieldOfView').fill('80');
+    await page.getByTestId('option-cameraTilt').uncheck();
+    await page.getByTestId('option-vibration').uncheck();
+    await screenshot(page, 'M3', 'settings-camera');
+    await page.getByTestId('menu-back').click();
+    await page.getByTestId('menu-resume').click();
+    await expect(page.getByTestId('pause-menu')).toBeHidden();
+    const { pulses } = await forces();
+    await command(page, 'jolt 45');
+    expect(await shaken()).toBe(0);
+    expect(await forces()).toMatchObject({ pulses });
+    expect((await forces()).horizon).toBeCloseTo(0, 3);
+    expect((await probe<{ fov: number }>(page, 'playerCamera')).fov).toBeCloseTo(80, 1);
+
+    // Thrown off a motorbike they are no longer on it, but they have felt it.
+    await toPad(page, 'barrier');
+    await command(page, 'spawncar sprint enter');
+    await phase(page, 'driving');
+    const { blows } = await forces();
+    await key(page, 'KeyW', true);
+    await phase(page, 'foot');
+    await key(page, 'KeyW', false);
+    expect((await forces()).blows).toBeGreaterThan(blows);
     expect(errors).toEqual([]);
   });
 

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { Crowd } from '../../ai/pedestrians/crowd';
-import type { TrafficManager } from '../../ai/traffic/traffic-manager';
 import { HandItems } from '../../characters/npc/hand-items';
 import type { NpcCharacter } from '../../characters/npc/npc-character';
 import { randomAppearance } from '../../characters/rig/appearance';
@@ -9,6 +8,7 @@ import { emptyBlast } from '../../combat/explosions';
 import { PlayerCombat } from '../../combat/player/player-combat';
 import { NpcTarget, PlayerTarget } from '../../combat/target-adapters';
 import { emptyHit, type CombatTarget, type HitOutcome } from '../../combat/targets';
+import { Occupants } from '../../combat/occupants';
 import { PeopleAndVehicles } from '../../combat/people-and-vehicles';
 import type { WeaponDef } from '../../combat/weapons/weapon-def';
 import { PLAYER_APPEARANCE } from '../../characters/rig/appearance';
@@ -146,6 +146,7 @@ export function setupCombatCore(engine: Engine, vw: VehicleWorld, water: WaterQu
   };
   const { targets, gunfire } = world;
   const people = new PeopleAndVehicles(physics, bus, vw.manager, targets, gunfire, onOwnFeet);
+  new Occupants(physics, bus, vw.manager, targets, gunfire, rngs.get('occupants'), () => engine.clock.time);
   scheduler.addFixed({
     name: 'peopleAndVehicles',
     phase: 'prePhysics',
@@ -171,7 +172,6 @@ export function setupCombat(
   handle: PlayerHandle,
   driving: PlayerVehicleController,
   water: WaterQuery,
-  traffic: TrafficManager | null,
   crowd: Crowd | null,
 ): CombatHandle {
   const { gfx, scheduler, commands, probes, bus, input, rngs, root } = engine;
@@ -331,16 +331,6 @@ export function setupCombat(
     blast.vehicles = false;
     blast.effects = false;
     world.explosions.detonate(blast);
-  });
-  bus.on('combat:hit', ({ target, killed }) => {
-    const t = world.targets.get(target);
-    if (!t || t === playerTarget) return;
-    const npc = (t as NpcTarget).npc;
-    if (killed && npc.seat) {
-      // Killed at the wheel: the car leaves traffic and rolls to a stop.
-      const v = vw.manager.vehicles.find((c) => c.occupant === npc);
-      if (v) traffic?.driverKilled(v);
-    }
   });
   if (crowd) frightenVictims(bus, world, crowd);
 

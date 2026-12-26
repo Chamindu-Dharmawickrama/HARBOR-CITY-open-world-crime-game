@@ -5,6 +5,8 @@ import { FADE_SECONDS } from '../../rendering/fading';
 import { SHADOW_PROXY_LAYER } from '../../rendering/shadow-layers';
 import type { WheelState } from '../sim/raycast-vehicle';
 import type { VehicleDef } from '../vehicle-def';
+import { cutOut, freeShape, ownShape, prepareSheet, press } from './dented-shape';
+import { DENT, Dents, type Dent } from './dents';
 import {
   createLightMaterial,
   type LightUniforms,
@@ -18,11 +20,30 @@ export type { VehicleMaterials } from './vehicle-materials';
 export type GlassState = 'intact' | 'cracked' | 'shattered';
 
 const DOOR_OPEN = 1.15;
+/**
+ * How far bent parts stand out (rad): a door open and drooping, a bonnet up and askew, a bumper hanging down and out
+ * on the side that was hit.
+ */
+const BENT = {
+  door: { open: 0.34, droop: 0.05 },
+  bonnet: { up: 0.3, askew: 0.07 },
+  bumper: { down: 0.09, out: 0.14 },
+} as const;
 /** Steering-wheel turns per road-wheel angle (visual). */
 const STEERING_RATIO = 7;
 const steerQ = new THREE.Quaternion();
 const Y = new THREE.Vector3(0, 1, 0);
 const X = new THREE.Vector3(1, 0, 0);
+const Z = new THREE.Vector3(0, 0, 1);
+const tilt = new THREE.Quaternion();
+const middle = new THREE.Vector3();
+
+/** One level of detail of a dented vehicle: the sound mesh, its own copy, and what is not pressed into that yet. */
+interface Shape {
+  readonly rest: THREE.BufferGeometry;
+  own: THREE.BufferGeometry | null;
+  due: Dent | 'all' | null;
+}
 
 /** Deterministic 0..1 from an integer seed and a channel (no Math.random). */
 function hash01(seed: number, channel: number): number {
@@ -39,6 +60,9 @@ function hash01(seed: number, channel: number): number {
  * see-through glass) and far (coarse shell, opaque glass); the shadow always comes from the far
  * geometry on a single-material proxy (one draw per cascade). The paint material is the
  * vehicle's own (colour, metal flake, grime); lights are driven by per-vehicle uniforms.
+ *
+ * Damage: the dents are remembered (`dents`), and both levels are pressed from that record when they are drawn next, so
+ * they always look the same. Doors, bonnet and bumpers bend on their bones and come off.
  */
 export class VehicleView {
   readonly root = new THREE.Group();
@@ -59,9 +83,16 @@ export class VehicleView {
   readonly doorOpen: number[];
   readonly doorTarget: number[];
   private readonly rest: THREE.Vector3[];
+  readonly dents = new Dents();
+  /** Of each part of the model: how far it is bent (0 … 1), to which side it leans (−1 … 1, + = left), is it gone. */
+  readonly parts: { bent: number; lean: number; lost: boolean }[];
+  /** May have meshes of its own for its dents (only so many vehicles at a time do). */
+  private shaped = true;
+  private readonly nearShape: Shape;
+  private readonly farShape: Shape;
+  /** Shows the far mesh for damaged vehicles. */
+  private damaged = false;
   private blink = 0;
-  private nearGeometry: THREE.BufferGeometry;
-  private geometryOwned = false;
   /** Suspension, steering, turn and size of each wheel as last drawn. */
   private readonly wheelDrawn: Float64Array;
   private steeredTo = 0;
@@ -81,7 +112,9 @@ export class VehicleView {
     this.paint = materials.createPaint(colour);
     this.farPaint = materials.createPaint(colour, this.paint);
     this.styleFinish(seed);
-    this.nearGeometry = model.geometry;
+    this.nearShape = { rest: model.geometry, own: null, due: null };
+    this.farShape = { rest: model.wreckGeometry, own: null, due: null };
+    this.parts = model.parts.map(() => ({ bent: 0, lean: 0, lost: false }));
     this.mesh = new THREE.SkinnedMesh(model.farGeometry, [this.farPaint, materials.farGlass, light.material]);
     this.mesh.name = `vehicle:${def.id}`;
     this.mesh.castShadow = false;
@@ -133,7 +166,8 @@ export class VehicleView {
     if (near === this.near) return;
     this.endFade();
     this.near = near;
-    this.mesh.geometry = near ? this.nearGeometry : this.model.farGeometry;
+    if (near && this.shaped) this.pressShape(this.nearShape);
+    this.showShapes();
     if (this.burnt) return;
     this.setMaterial(0, near ? this.paint : this.farPaint);
     this.applyGlass();
@@ -238,10 +272,7 @@ export class VehicleView {
       if (open === target) continue;
       open += Math.max(-dt * 3, Math.min(dt * 3, target - open));
       this.doorOpen[i] = open;
-      const door = doors[i];
-      if (!door) continue;
-      const eased = open * open * (3 - 2 * open);
-      this.bones[door.bone].quaternion.setFromAxisAngle(Y, -door.side * eased * DOOR_OPEN);
+      this.posePart(i);
     }
     this.blink = (this.blink + dt) % 1;
   }
@@ -267,6 +298,11 @@ export class VehicleView {
     l.uBar.value = barPhase;
   }
 
+  /** Which corners have lost their lamps (1: broken; front left, front right, rear left, rear right). */
+  setLamps(broken: readonly [number, number, number, number]): void {
+    this.lights.uBroken.value.set(...broken);
+  }
+
   setGlass(state: GlassState): void {
     if (this.burnt) return;
     this.endFade();
@@ -284,29 +320,156 @@ export class VehicleView {
     this.setMaterial(2, m.burnt);
   }
 
-  /** Copy-on-write detailed geometry (dents) — the shared model geometry is cloned on first use. */
-  ownGeometry(): THREE.BufferGeometry {
-    if (!this.geometryOwned) {
-      this.nearGeometry = this.model.geometry.clone();
-      this.geometryOwned = true;
-      if (this.near) this.mesh.geometry = this.nearGeometry;
+  /** Pushes the body in where it is touched (`area`, in its own axes) along `way`, by `depth` (m). */
+  dent(area: THREE.Box3, way: THREE.Vector3Like, depth: number, sameBlow = false): void {
+    const full = this.dents.list.length === DENT.most;
+    const dent = this.dents.add(area, way, depth, sameBlow);
+    // A full record may have dropped one: then everything is pressed anew.
+    for (const shape of [this.nearShape, this.farShape])
+      shape.due = shape.due === null && !full ? dent : shape.due === dent ? dent : 'all';
+    this.damaged = true;
+  }
+
+  get dented(): boolean {
+    return this.dents.list.length > 0;
+  }
+
+  /** Does something of its shape have to be worked out before it is drawn? */
+  get shapeDue(): boolean {
+    return (
+      this.dented && this.shaped && (this.farShape.due !== null || (this.near && this.nearShape.due !== null))
+    );
+  }
+
+  /** Presses the dents into one mesh (0.2 to 0.7 ms): the one that is shown, and the next time the one of the shadow. */
+  refreshShape(): void {
+    if (!this.shapeDue) return;
+    this.pressShape(this.near && this.nearShape.due !== null ? this.nearShape : this.farShape);
+    this.showShapes();
+  }
+
+  /** Whether it may have meshes of its own. Without them it is drawn undented; the record stays. */
+  setShaped(on: boolean): void {
+    if (on === this.shaped) return;
+    this.shaped = on;
+    if (!on) this.freeShapes();
+  }
+
+  /** It has meshes of its own. */
+  get hasOwnShape(): boolean {
+    return this.nearShape.own !== null || this.farShape.own !== null;
+  }
+
+  /** The detailed mesh with all dents in it. */
+  dentedGeometry(): THREE.BufferGeometry {
+    if (this.dented) this.pressShape(this.nearShape);
+    return this.nearShape.own ?? this.nearShape.rest;
+  }
+
+  private pressShape(shape: Shape): void {
+    if (shape.due === null) return;
+    shape.own ??= ownShape(shape.rest);
+    press(
+      shape.own,
+      shape.rest,
+      prepareSheet(shape.rest, this.model.rigid),
+      this.dents.list,
+      shape.due === 'all' ? null : shape.due,
+    );
+    shape.due = null;
+  }
+
+  private showShapes(): void {
+    const { model } = this;
+    const far = this.farShape.own ?? (this.damaged ? model.wreckGeometry : model.farGeometry);
+    this.mesh.geometry = this.near ? (this.nearShape.own ?? model.geometry) : far;
+    this.shadowCaster.geometry = far;
+  }
+
+  private freeShapes(): void {
+    const old = [this.nearShape, this.farShape].map((shape) => {
+      const { own } = shape;
+      shape.own = null;
+      shape.due = this.dented ? 'all' : null;
+      return own;
+    });
+    this.showShapes();
+    for (const own of old) if (own) freeShape(own);
+  }
+
+  /** Bends a door, the bonnet or a bumper (index into `model.parts`); `lean`: the side that was hit, + = left. */
+  bendPart(index: number, bent: number, lean: number): void {
+    const part = this.parts[index];
+    part.bent = bent;
+    part.lean = lean;
+    this.damaged = true;
+    this.posePart(index);
+    this.showShapes();
+  }
+
+  /** A part is gone (its remains are somebody else's: `cutPart`). */
+  losePart(index: number): void {
+    this.parts[index].lost = true;
+    this.damaged = true;
+    this.bones[this.model.parts[index].bone].scale.setScalar(0.0001);
+    this.showShapes();
+  }
+
+  /** A part as a mesh of its own round its middle, with its dents, as detailed as the vehicle is drawn now. */
+  cutPart(index: number): THREE.BufferGeometry {
+    const { bone, box } = this.model.parts[index];
+    const shape = this.near ? this.nearShape : this.farShape;
+    if (this.dented && this.shaped) this.pressShape(shape);
+    const sheet = prepareSheet(shape.rest, this.model.rigid);
+    return cutOut(shape.own ?? shape.rest, sheet, bone, box.getCenter(middle));
+  }
+
+  /** Where a part is: a door as far as it is open, and whatever is bent. */
+  private posePart(index: number): void {
+    const { kind, bone, box } = this.model.parts[index];
+    const { bent, lean } = this.parts[index];
+    const { quaternion, position } = this.bones[bone];
+    if (kind === 'door') {
+      const { side } = this.model.doors[index];
+      const open = this.doorOpen[index];
+      const ajar = (bent * BENT.door.open) / DOOR_OPEN;
+      const swing = ajar + (1 - ajar) * open * open * (3 - 2 * open);
+      quaternion.setFromAxisAngle(Y, -side * swing * DOOR_OPEN);
+      if (bent > 0) quaternion.multiply(tilt.setFromAxisAngle(X, -bent * BENT.door.droop));
+    } else if (kind === 'bonnet') {
+      quaternion.setFromAxisAngle(X, -bent * BENT.bonnet.up);
+      quaternion.multiply(tilt.setFromAxisAngle(Z, bent * lean * BENT.bonnet.askew));
+    } else {
+      // It turns about its far end.
+      const down = -lean * bent * BENT.bumper.down;
+      const out = -lean * bent * BENT.bumper.out * Math.sign(this.rest[bone].z);
+      quaternion.setFromAxisAngle(Z, down).multiply(tilt.setFromAxisAngle(Y, out));
+      const half = (box.max.x - box.min.x) / 2;
+      position.copy(this.rest[bone]);
+      position.y -= Math.abs(Math.sin(down)) * half;
+      position.z += Math.abs(Math.sin(out)) * half * Math.sign(this.rest[bone].z);
     }
-    return this.nearGeometry;
+  }
+
+  /** As it left the works: no dents, every part in its place. */
+  mend(): void {
+    this.dents.clear();
+    this.damaged = false;
+    this.freeShapes();
+    this.parts.forEach((part, i) => {
+      part.bent = part.lean = 0;
+      part.lost = false;
+      this.bones[this.model.parts[i].bone].scale.setScalar(1);
+      this.posePart(i);
+    });
+    if (!this.burnt) this.setGlass('intact');
   }
 
   /** New paint (Fresh Coat): the colour changes and the dents are gone. */
   repaint(colour: number): void {
     this.paint.paintUniforms.uPaint.value.setHex(colour, THREE.SRGBColorSpace);
     this.paint.paintUniforms.uDirt.value *= 0.3;
-    if (this.geometryOwned) this.nearGeometry.dispose();
-    this.geometryOwned = false;
-    this.nearGeometry = this.model.geometry;
-    if (this.near) this.mesh.geometry = this.nearGeometry;
-    if (!this.burnt) this.setGlass('intact');
-  }
-
-  get hasOwnGeometry(): boolean {
-    return this.geometryOwned;
+    this.mend();
   }
 
   dispose(): void {
@@ -315,7 +478,7 @@ export class VehicleView {
     this.lightMaterial.dispose();
     this.paint.dispose();
     this.farPaint.dispose();
-    if (this.geometryOwned) this.nearGeometry.dispose();
+    for (const { own } of [this.nearShape, this.farShape]) if (own) freeShape(own);
   }
 
   /** Metal flake and road grime vary per vehicle (work and service vehicles are kept clean). */

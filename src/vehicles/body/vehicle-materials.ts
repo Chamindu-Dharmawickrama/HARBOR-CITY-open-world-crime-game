@@ -32,6 +32,8 @@ export interface LightUniforms {
   /** Light bar phase 0..1 (0 = off); red and blue alternate. */
   uBar: { value: number };
   uBarOn: { value: number };
+  /** 1 where the lamps of a corner are broken: front left, front right, rear left, rear right. */
+  uBroken: { value: THREE.Vector4 };
 }
 
 /** Per-vehicle paint: colour, how metallic it is, and how dirty the vehicle is. */
@@ -52,6 +54,38 @@ interface VehicleUniformHolder {
 const SRGB_TO_LINEAR = /* glsl */ `
 vec3 hc_srgbToLinear( vec3 c ) {
   return mix( c / 12.92, pow( ( c + 0.055 ) / 1.055, vec3( 2.4 ) ), step( vec3( 0.04045 ), c ) );
+}`;
+
+/**
+ * Crumpled metal: small facets of uneven shape, each tilted its own way, with folds between them. Gives the tilt (in the
+ * axes of the vehicle) at `p`, and how near the next fold is (0 … 1).
+ */
+const GLSL_CRUMPLE = /* glsl */ `
+vec3 hc_crumple( vec3 p, out float crease ) {
+  p += 0.55 * vec3( hc_noise( p.yz * 1.7 ), hc_noise( p.zx * 1.9 ), hc_noise( p.xy * 1.6 ) );
+  vec3 base = floor( p - 0.5 );
+  float d1 = 9.0;
+  float d2 = 9.0;
+  vec3 c1 = base;
+  vec3 c2 = base;
+  for ( int i = 0; i < 8; i++ ) {
+    vec3 cell = base + vec3( float( i & 1 ), float( ( i >> 1 ) & 1 ), float( i >> 2 ) );
+    vec3 at = cell + 0.25 + 0.5 * vec3( hc_hash13( cell ), hc_hash13( cell + 17.3 ), hc_hash13( cell + 41.7 ) );
+    float d = distance( p, at );
+    if ( d < d1 ) {
+      d2 = d1;
+      c2 = c1;
+      d1 = d;
+      c1 = cell;
+    } else if ( d < d2 ) {
+      d2 = d;
+      c2 = cell;
+    }
+  }
+  crease = 1.0 - smoothstep( 0.0, 0.3, d2 - d1 );
+  vec3 t1 = vec3( hc_hash13( c1 + 5.1 ), hc_hash13( c1 + 23.9 ), hc_hash13( c1 + 61.3 ) );
+  vec3 t2 = vec3( hc_hash13( c2 + 5.1 ), hc_hash13( c2 + 23.9 ), hc_hash13( c2 + 61.3 ) );
+  return mix( t1, t2, 0.5 * crease ) * 2.0 - 1.0;
 }`;
 
 /** Vertex declarations + varyings shared by the vehicle materials (colours are sRGB bytes). */
@@ -114,6 +148,10 @@ export function createPaintMaterial(
     shader.uniforms['uNight'] = holder.shared.uNight;
     bindWeatherUniforms(shader.uniforms, holder.shared);
     patchVertex(shader);
+    // How far a corner has been pushed in (0 … 1). Only dented meshes have it: without it, it reads 0.
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aDent;\nvarying float vDent;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDent = aDent;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -122,10 +160,13 @@ uniform vec3 uPaint;
 uniform float uPaintMetal;
 uniform float uDirt;
 uniform float uNight;
+uniform mat3 normalMatrix;
+varying float vDent;
 varying vec4 vSurf;
 varying vec3 vVehWorld;
 varying vec3 vVehLocal;
 ${GLSL_NOISE}
+${GLSL_CRUMPLE}
 ${GLSL_WEATHER}`,
       )
       .replace(
@@ -151,12 +192,41 @@ diffuseColor.rgb *= mix( vec3( 1.0 ), uPaint, vSurf.w );
   hcCoat *= 1.0 - hcGrime * 0.8;
   if ( uWet > 0.001 ) hcRough = mix( hcRough, hcRough * 0.45, uWet );
 }
+vec3 hcTilt = vec3( 0.0 );
+if ( vDent > 0.02 ) {
+  // Creased sheet metal, and the paint scraped off where it was hit hardest: first to the primer, then bare.
+  float hcCrease;
+  hcTilt = hc_crumple( vVehLocal * vec3( 5.0, 7.5, 5.5 ), hcCrease ) * 0.5 * smoothstep( 0.0, 0.5, vDent );
+  // Scratches run along the road and up and down, in patches.
+  float hcPatchy = hc_fbm( vVehLocal.xz * 4.0 + vVehLocal.y * vec2( 5.0, 3.0 ) );
+  float hcStreaks = hc_noise( vec2( ( vVehLocal.x + vVehLocal.z ) * 6.0, vVehLocal.y * 70.0 ) );
+  float hcWorn = 0.75 * vDent + 1.3 * ( hcPatchy - 0.47 ) + 0.35 * ( hcStreaks - 0.5 );
+  float hcScraped = smoothstep( 0.66, 0.84, hcWorn ) * vSurf.w;
+  float hcBare = smoothstep( 0.85, 1.05, hcWorn ) * vSurf.w;
+  diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.1, 0.1, 0.105 ), vec3( 0.23, 0.23, 0.24 ), hcBare ), hcScraped * 0.85 );
+  hcRough = mix( hcRough, mix( 0.8, 0.45, hcBare ), hcScraped );
+  hcMetal = mix( hcMetal, hcBare * 0.8, hcScraped );
+  hcCoat *= 1.0 - hcScraped;
+  hcAO *= 1.0 - 0.25 * hcCrease * hcCrease * smoothstep( 0.1, 0.6, vDent );
+}
 if ( !gl_FrontFacing ) {
   diffuseColor.rgb = vec3( 0.028, 0.028, 0.03 );
   hcRough = 0.92;
   hcMetal = 0.0;
   hcCoat = 0.0;
 }`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+normal = normalize( normal + normalMatrix * hcTilt );`,
+      )
+      .replace(
+        '#include <clearcoat_normal_fragment_begin>',
+        `#include <clearcoat_normal_fragment_begin>
+#ifdef USE_CLEARCOAT
+clearcoatNormal = normal;
+#endif`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -189,7 +259,7 @@ if ( uNight > 0.001 && gl_FrontFacing ) {
 }`,
       );
   };
-  material.customProgramCacheKey = () => 'vehicle-paint-v3';
+  material.customProgramCacheKey = () => 'vehicle-paint-v4';
   return Object.assign(material, { paintUniforms: paint });
 }
 
@@ -297,6 +367,8 @@ export function createLightMaterial(like?: LightUniforms): {
     uIndicatorRight: { value: 0 },
     uBar: { value: 0 },
     uBarOn: { value: 0 },
+    // (Without numbers its fourth one is 1.)
+    uBroken: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
   const material = new THREE.MeshStandardMaterial({
     name: 'vehicleLights',
@@ -315,6 +387,8 @@ export function createLightMaterial(like?: LightUniforms): {
         '#include <common>',
         `#include <common>
 varying float vLight;
+varying vec3 vVehLocal;
+uniform vec4 uBroken;
 uniform float uHead; uniform float uBrake; uniform float uReverse;
 uniform float uIndicatorLeft; uniform float uIndicatorRight; uniform float uBar; uniform float uBarOn;
 float lightLevel(float code) {
@@ -326,14 +400,28 @@ float lightLevel(float code) {
   if (code < 5.5) return 0.08 + 5.0 * uBarOn * step(0.5, fract(uBar));
   if (code < 6.5) return 0.08 + 5.0 * uBarOn * (1.0 - step(0.5, fract(uBar)));
   return 1.2;
+}
+/** 1 in a broken lamp: dark, dull remains. The light bar and the markers are not at the corners. */
+float brokenLamp() {
+  if (vLight > 4.5) return 0.0;
+  vec2 side = vVehLocal.z > 0.0 ? uBroken.xy : uBroken.zw;
+  return vVehLocal.x > 0.0 ? side.x : side.y;
 }`,
       )
       .replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\nfloat hcBroken = brokenLamp();\ndiffuseColor.rgb *= 1.0 - 0.88 * hcBroken;',
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.9, hcBroken );',
+      )
+      .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * lightLevel(vLight);',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * lightLevel(vLight) * (1.0 - hcBroken);',
       );
   };
-  material.customProgramCacheKey = () => 'vehicle-lights-v2';
+  material.customProgramCacheKey = () => 'vehicle-lights-v3';
   return { material, uniforms };
 }
 
@@ -348,9 +436,10 @@ export interface VehicleMaterials {
   hidden: THREE.Material;
   /**
    * A vehicle's own paint material (colour, metal flake and grime are per vehicle). Pass the near
-   * paint's uniforms for its single-sided twin on the far shell (no interior to show).
+   * paint for a twin with its uniforms: single-sided for the far shell (no interior to show), two-sided for a part
+   * that has come off.
    */
-  createPaint(colour: number, shareWith?: VehiclePaint): VehiclePaint;
+  createPaint(colour: number, shareWith?: VehiclePaint, side?: THREE.Side): VehiclePaint;
   /** Paint, glass and lights of the far shell for a vehicle that is just appearing (its own; dispose them). */
   createFading(paint: VehiclePaint, lights: LightUniforms): THREE.Material[];
   /** Points every vehicle paint at the city's weather and lamp uniforms. */
@@ -367,9 +456,9 @@ export function createVehicleMaterials(): VehicleMaterials {
     crackedGlass: createGlassMaterial(true),
     burnt: createBurntMaterial(),
     hidden: new THREE.MeshBasicMaterial({ visible: false }),
-    createPaint(colour, shareWith) {
+    createPaint(colour, shareWith, side = THREE.FrontSide) {
       const m = shareWith
-        ? createPaintMaterial(colour, holder, THREE.FrontSide, shareWith.paintUniforms)
+        ? createPaintMaterial(colour, holder, side, shareWith.paintUniforms)
         : createPaintMaterial(colour, holder);
       live.add(m);
       m.addEventListener('dispose', () => live.delete(m));

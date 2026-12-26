@@ -73,6 +73,8 @@ export class OrbitCamera {
   freeDistance = 0;
   /** True when the last update shortened the boom because of geometry. */
   blocked = false;
+  /** Field of view when not aiming (degrees, up and down); aiming narrows it by the same share as ever. */
+  fieldOfView: number = ORBIT.followFov;
   /** Aim FOV override (a scope), or null for the default. */
   aimFovOverride: number | null = null;
   readonly position = new THREE.Vector3();
@@ -194,7 +196,8 @@ export class OrbitCamera {
     camera.position.copy(this.position);
     this.euler.set(this.pitch, this.yaw, 0, 'YXZ');
     camera.quaternion.setFromEuler(this.euler);
-    const fov = ORBIT.followFov + ((this.aimFovOverride ?? ORBIT.aimFov) - ORBIT.followFov) * aim;
+    const wide = this.fieldOfView;
+    const fov = wide + ((this.aimFovOverride ?? (ORBIT.aimFov * wide) / ORBIT.followFov) - wide) * aim;
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov;
       camera.updateProjectionMatrix();

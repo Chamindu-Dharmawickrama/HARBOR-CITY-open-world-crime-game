@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bodyForward } from '../../ai/traffic/physics-driver';
+import { SURFACES } from '../../content/surfaces';
 import { Rng } from '../../core/rng';
 import { given } from '../../core/testing/known-bug';
 import { courierRound } from '../../missions/activities/courier';
@@ -11,6 +12,7 @@ import { createRayHit } from '../../physics/physics-world';
 import { loadRapier, type Rapier } from '../../physics/rapier';
 import { emptyOrders, PursuitDriver } from '../../police/pursuit-driver';
 import type { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
+import { gripOn } from '../../world/surface-def';
 import { CollisionRig } from './collision-rig';
 import { testCity, type TestCity } from './test-city';
 
@@ -52,10 +54,10 @@ function timedLegs(plan: JobPlan): Leg[] {
   return legs;
 }
 
-/** Drives a leg through empty streets with real physics. Returns the seconds it took. */
-function driveLeg(leg: Leg, model: string): number {
+/** Drives a leg through empty streets with real physics, `wetness` 0 (dry) … 1. Returns the seconds it took. */
+function driveLeg(leg: Leg, model: string, wetness: number): number {
   const { from, to } = leg;
-  const rig = new CollisionRig(rapier, { ground: { kind: 'city', x: from.x, z: from.z } });
+  const rig = new CollisionRig(rapier, { ground: { kind: 'city', x: from.x, z: from.z }, wetness });
   const car = rig.roll(model, from, 0);
   const sim = car.sim as RaycastVehicle;
   const hit = createRayHit();
@@ -89,7 +91,7 @@ function driveLeg(leg: Leg, model: string): number {
     const near = distance < leg.radius;
     bodyForward(body.rotation(), heading);
     const ahead = heading.x * (to.x - p.x) + heading.z * (to.z - p.z) > 0.9 * distance;
-    straight = distance < 30 && (straight || ahead);
+    straight = distance < 30 / gripOn(SURFACES.asphalt, wetness) && (straight || ahead);
     orders.kind = near ? 'stop' : straight ? 'chase' : 'goto';
     driver.drive(1 / 60, orders);
     return near && sim.speed < 2;
@@ -99,11 +101,11 @@ function driveLeg(leg: Leg, model: string): number {
 }
 
 /** Drives all timed legs of a job. Each must be won; returns the share of all the time that is left. */
-function timeLeft(plan: JobPlan, model: string): number {
+function timeLeft(plan: JobPlan, model: string, wetness = 0): number {
   let limit = 0;
   let taken = 0;
   for (const leg of timedLegs(plan)) {
-    const seconds = driveLeg(leg, model);
+    const seconds = driveLeg(leg, model, wetness);
     expect(seconds, `${leg.name}, limit ${leg.limit} s`).toBeLessThan(leg.limit);
     limit += leg.limit;
     taken += seconds;
@@ -123,10 +125,10 @@ describe('timed drives can be won with real physics', () => {
     }
   });
 
-  const delivery = (level: number, spare: number) => (): void => {
+  const delivery = (level: number, spare: number, wetness?: number) => (): void => {
     const plan = courierRound(city.jobs, new Rng(`drive:courier:${level}`), HOME.x, HOME.z, level);
     given(plan !== null, 'there is a round');
-    expect(timeLeft(plan, 'courier')).toBeGreaterThan(spare);
+    expect(timeLeft(plan, 'courier', wetness)).toBeGreaterThan(spare);
   };
 
   // REG-K02: the van runs wide in a bend and touches a bin, which has to give way.
@@ -134,4 +136,9 @@ describe('timed drives can be won with real physics', () => {
   it('deliveries of level 4', delivery(4, 0.25));
   // The limits get tighter with each level: at the highest one a tenth has to be enough.
   it('deliveries of level 8', delivery(8, 0.1));
+
+  // V-07: drivers plan bends and braking with the grip there is, or they end on somebody's lawn.
+  it('deliveries of level 1 in the rain', delivery(1, 0.2, 1));
+  it('deliveries of level 4 in the rain', delivery(4, 0.2, 1));
+  it('deliveries of level 8 in the rain', delivery(8, 0.05, 1));
 });

@@ -6,7 +6,8 @@ import type { HitZone } from './weapons/weapon-def';
 /** Sides in a fight. Civilians are everyone's bystanders; gangs and the police fight the player. */
 export type Faction = 'player' | 'civilian' | 'enemy' | 'police';
 
-export type HitKind = 'bullet' | 'melee' | 'blast' | 'fire' | 'vehicle';
+/** `vehicle`: run over by one; `crash`: inside one. */
+export type HitKind = 'bullet' | 'melee' | 'blast' | 'fire' | 'vehicle' | 'crash';
 
 /** One hit on a character, in world space. */
 export interface CombatHit {
@@ -88,6 +89,8 @@ export interface CombatTarget {
   readonly body: RigidBody | null;
   /** Lying on the ground or tumbling (ragdoll / down). */
   readonly down: boolean;
+  /** Down and at rest, without a body that something could move (`loosen` gives them one). */
+  readonly liesStill: boolean;
   /** Recently fired a weapon or is fighting (lock-on threat scoring). */
   readonly threat: number;
   /** Horizontal speed (m/s) and stance (how easy it is to notice). */
@@ -96,6 +99,8 @@ export interface CombatTarget {
   applyHit(hit: CombatHit, out: HitOutcome): void;
   /** Pushed aside by (dx, dz) m, as far as there is room. */
   shove(dx: number, dz: number): void;
+  /** Someone who lies still is a body with weight and limbs again: something comes over them. */
+  loosen(): void;
 }
 
 /** Every damageable character in the world. */

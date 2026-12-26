@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { VehicleDef } from '../vehicle-def';
-import { greenFront, greenRear, greenY, type BodyShape } from './body-shape';
+import { USUAL_SEAT, type SeatRoom } from '../../characters/anim/sitting';
+import { greenFront, greenRear, greenY, roofAt, type BodyShape } from './body-shape';
 import type { MeshWriter } from './mesh-writer';
 import { SURFACE, VehicleGroup } from './mesh-writer';
 import type { Finish, PaintScheme } from './paint-scheme';
@@ -15,17 +16,29 @@ export interface SteeringPose {
   tilt: number;
 }
 
-/**
- * Where the steering wheel sits for a seated driver: hands reach ≈ 0.6 m above the cabin floor
- * and ≈ 0.4 m ahead of the seat root (the sitDrive clip's arm pose).
- */
+/** A low seat leans back this much more per metre (rad), and the steering wheel is this much closer per metre. */
+const LOW = { lean: 1.4, closer: 0.6 } as const;
+
+/** The steering wheel for a seated driver: where the hands of the sitDrive clip are, lower over a low seat. */
 export function steeringPose(s: BodyShape): SteeringPose {
   const bus = s.boxy && s.belt < s.sill + (s.roof - s.sill) * 0.4;
   return {
     x: s.seat.x,
-    y: s.seat.y + (bus ? 0.55 : 0.6),
-    z: s.seat.z + (bus ? 0.5 : 0.4),
+    y: s.seat.y + (bus ? 0.55 : USUAL_SEAT.wheel.y) - s.seat.low,
+    z: s.seat.z + (bus ? 0.5 : USUAL_SEAT.wheel.z) - s.seat.low * LOW.closer,
     tilt: bus ? 0.35 : 0.42,
+  };
+}
+
+/** The room the driver has, for the pose. */
+export function driverRoom(s: BodyShape): SeatRoom {
+  const wheel = steeringPose(s);
+  return {
+    hips: USUAL_SEAT.hips - s.seat.low,
+    lean: s.seat.low * LOW.lean,
+    roof: roofAt(s.green, s.seat.x + 0.09) - s.seat.y,
+    legs: USUAL_SEAT.legs,
+    wheel: { y: wheel.y - s.seat.y, z: wheel.z - s.seat.z },
   };
 }
 
@@ -33,20 +46,27 @@ function finish(w: MeshWriter, f: Finish, bone = 0): void {
   w.set({ colour: f.colour, surface: f.surface, bone, group: VehicleGroup.paint, light: -1 });
 }
 
-/** A seat: cushion, reclined backrest and headrest, at (x, root y, z) facing +Z. */
-function seat(w: MeshWriter, x: number, y: number, z: number, width: number, headrest: boolean): void {
+/** A seat: cushion, reclined backrest and headrest, at (x, root y, z) facing +Z; `low`: lower than usual (m). */
+function seat(
+  w: MeshWriter,
+  x: number,
+  y: number,
+  z: number,
+  width: number,
+  headrest: boolean,
+  low = 0,
+): void {
+  y -= low;
   w.box(x, y + 0.2, z - 0.08, width, 0.11, 0.5);
   w.box(x, y + 0.27, z + 0.12, width * 0.98, 0.05, 0.1);
-  const back = new THREE.Matrix4()
-    .makeTranslation(x, y + 0.52, z - 0.36)
-    .multiply(new THREE.Matrix4().makeRotationX(-0.22));
-  w.orientedBox(back, width, 0.6, 0.11);
-  if (headrest) {
-    const head = new THREE.Matrix4()
-      .makeTranslation(x, y + 0.91, z - 0.45)
-      .multiply(new THREE.Matrix4().makeRotationX(-0.18));
-    w.orientedBox(head, width * 0.55, 0.16, 0.08);
-  }
+  // The backrest turns about its lower edge.
+  const lean = 0.22 + low * LOW.lean;
+  const up = (length: number, tilt: number): THREE.Matrix4 =>
+    new THREE.Matrix4()
+      .makeTranslation(x, y + 0.227 + Math.cos(lean) * length, z - 0.295 - Math.sin(lean) * length)
+      .multiply(new THREE.Matrix4().makeRotationX(-tilt));
+  w.orientedBox(up(0.3, lean), width, 0.6, 0.11);
+  if (headrest) w.orientedBox(up(0.7, lean - 0.04), width * 0.55, 0.16, 0.08);
 }
 
 /**
@@ -124,7 +144,7 @@ export function writeInterior(
   // Seats.
   finish(w, paint.seat);
   const seatW = Math.min(0.5, inner - 0.08);
-  seat(w, s.seat.x, floor, s.seat.z, seatW, true);
+  seat(w, s.seat.x, floor, s.seat.z, seatW, true, s.seat.low);
   if (bus) {
     // Rows of double seats down both sides, facing forward.
     for (let z = s.seat.z - 1.3; z > s.zRear + 1.0; z -= 0.85) {
@@ -133,7 +153,7 @@ export function writeInterior(
     w.ao = 1;
     return;
   }
-  seat(w, -s.seat.x, floor, s.seat.z, seatW, true);
+  seat(w, -s.seat.x, floor, s.seat.z, seatW, true, s.seat.low);
   // Centre console between the front seats.
   finish(w, paint.dash);
   w.box(0, floor + 0.18, s.seat.z + 0.05, 0.2, 0.36, 0.7);

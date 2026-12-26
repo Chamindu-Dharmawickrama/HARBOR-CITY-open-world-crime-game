@@ -1,6 +1,7 @@
 import type { Collider, RigidBody, Rotation, Vector } from '@dimforge/rapier3d-compat';
-import { Group, interactionGroups } from '../../physics/collision-groups';
+import { Group, interactionGroups, membershipOf } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld, type RayHit } from '../../physics/physics-world';
+import { gripOn, type SurfaceDef } from '../../world/surface-def';
 import {
   absModulate,
   antiRollForce,
@@ -19,6 +20,7 @@ import { Drivetrain, RAD_S_TO_RPM, splitAxleTorque } from '../physics/drivetrain
 import { computeTireForces, createTireForces, effectiveMu } from '../physics/tire';
 import type { VehicleDef } from '../vehicle-def';
 import { HullWater, type HullShape } from './hull-water';
+import { PLAIN, PLAIN_ROAD, type Road } from './road';
 import { emptyControls, type VehicleControls } from './vehicle-controls';
 import {
   createTelemetry,
@@ -36,7 +38,18 @@ export const GRAVITY = 9.81;
  * and slides over the road; no brake turns it, it stands still (`lock`, N·m).
  */
 const BARE_HUB = { size: 0.6, grip: 0.3, lock: 1e5 } as const;
+/**
+ * A wheel whose suspension is bent as far as it goes: turned so that the car pulls to its side (rad), pushed up (m),
+ * less grip, and drag as a share of its load.
+ */
+const BENT = { turn: 0.02, sunk: 0.045, grip: 0.3, drag: 0.03 } as const;
 const SUBSTEPS = 4;
+/**
+ * The hull keeps this far from what it touches (m). Once a convex hull is a hair's breadth inside a wall, Rapier
+ * can get the direction of the contact wrong, by up to 20°: a car sliding along a flat wall was then stopped by it.
+ */
+const HULL_SKIN = 0.005;
+
 /** How a car's underside is cut away: up by `lift` over the overhangs and the sills (m). */
 const UNDERCUT = { lift: 0.2, overhang: 0.75, sill: 0.2 } as const;
 /** Below this forward speed the slip ratio uses a fixed denominator (keeps wheel spin stable). */
@@ -63,6 +76,10 @@ const TURN_DAMP_MAX = 0.7;
  */
 const KNOCK_YAW = 0.03;
 const KNOCK_HOLD = 1.5;
+/** A wheel looks at the ground again after this way (m). */
+const LOOK_AGAIN = 0.8;
+/** How fast steering and driving aids get used to the grip of the road (1/s). */
+const GRIP_FELT = 8;
 
 /** Yaw inertia of the body: a solid box, slightly reduced (mass sits low and central). */
 function yawInertiaOf(d: VehicleDef): number {
@@ -80,8 +97,17 @@ export const VEHICLE_GROUPS = interactionGroups(
     Group.PROJECTILE |
     Group.SEABED,
 );
-/** Wheels ride on the world, the harbour bed and other vehicles (not on street furniture or people). */
-const WHEEL_RAY_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.VEHICLE | Group.SEABED);
+/** What may lie under a wheel: bodies, street furniture, parts of cars. (People on their feet are another matter.) */
+const LOOSE = Group.PROP | Group.RAGDOLL | Group.DEBRIS;
+const GROUND = Group.WORLD | Group.VEHICLE | Group.SEABED;
+const WHEEL_GROUND = interactionGroups(Group.VEHICLE, GROUND);
+const WHEEL_ANYTHING = interactionGroups(Group.VEHICLE, GROUND | LOOSE);
+/**
+ * Wheels over loose things: only up what is flatter than this (normal) and not higher than this share of the wheel
+ * (else it is beside the wheel); the tyre gives, so the wheel rises no faster than this (m/s); and it speeds a
+ * thing up by at most this much per step (m/s), however light it is.
+ */
+const OVER = { flat: 0.5, height: 0.9, rise: 3, push: 3 } as const;
 
 /** Per-wheel state (read by rendering, audio and telemetry). */
 export interface WheelState {
@@ -109,16 +135,28 @@ export interface WheelState {
   slipRatio: number;
   slipAngle: number;
   slip: number;
+  /** Speed at which the tyre slides over the ground (m/s). */
+  slide: number;
   fx: number;
   fy: number;
-  /** Ground normal at the contact (world). */
+  /** Where it touches the ground (in the air: last touched it), and the normal there (world). */
+  readonly at: Vector;
   nx: number;
   ny: number;
   nz: number;
+  /** The body it stands on, which feels its weight: another vehicle, something loose (null: the ground, nothing). */
+  on: RigidBody | null;
+  /** What it stands on (in the air: last stood on), its grip (1: dry asphalt) and where it last looked. */
+  surface: SurfaceDef;
+  roadGrip: number;
+  lookedX: number;
+  lookedZ: number;
   /** Detached wheels no longer touch the road. */
   detached: boolean;
   /** Flat tire (lower grip, lower radius) — from damage or spike strips. */
   flat: boolean;
+  /** How far its suspension is bent, 0 … 1 (`BENT`). */
+  bend: number;
 }
 
 const tmpTire = createTireForces();
@@ -151,6 +189,8 @@ export class RaycastVehicle implements VehicleSim {
   readonly colliders: Collider[] = [];
   /** It has all its wheels. */
   complete = true;
+  /** Flat tyres. */
+  flats = 0;
   readonly wheels: WheelState[];
   readonly drivetrain: Drivetrain;
   readonly controls: VehicleControls = emptyControls();
@@ -166,6 +206,8 @@ export class RaycastVehicle implements VehicleSim {
   enginePower = 1;
   /** Steering angle of the front axle (centre), radians. */
   steerAngle = 0;
+  /** Grip of the road under the whole vehicle (1: dry asphalt), as driver and driving aids feel it. */
+  roadGrip = 1;
   /** Two-wheeler visual lean angle (rad, + = left) for the renderer. */
   lean = 0;
   /** The lean before the last step (see `WheelState.was`). */
@@ -183,6 +225,9 @@ export class RaycastVehicle implements VehicleSim {
   private readonly tmp = vec();
   private readonly impulse = vec();
   private readonly point = vec();
+  /** Speed of what a wheel stands on, and the push that thing gets. */
+  private readonly under = vec();
+  private readonly back = vec();
   private readonly wheelInertia: number;
   private readonly staticGain: number;
   /** Two-wheelers: smoothed wheelie / stoppie control factors (1 = no intervention). */
@@ -212,6 +257,7 @@ export class RaycastVehicle implements VehicleSim {
     z: number,
     yaw: number,
     water: WaterQuery | null = null,
+    readonly road: Road = PLAIN_ROAD,
   ) {
     const { rapier, world } = physics;
     const half = yaw / 2;
@@ -283,13 +329,21 @@ export class RaycastVehicle implements VehicleSim {
         slipRatio: 0,
         slipAngle: 0,
         slip: 0,
+        slide: 0,
+        at: vec(),
         fx: 0,
         fy: 0,
         nx: 0,
         ny: 1,
         nz: 0,
+        on: null,
+        surface: PLAIN,
+        roadGrip: 1,
+        lookedX: Infinity,
+        lookedZ: Infinity,
         detached: false,
         flat: false,
+        bend: 0,
       };
     };
     if (d.kind === 'bike') return [make(true, 0), make(false, 0)];
@@ -309,6 +363,7 @@ export class RaycastVehicle implements VehicleSim {
       d.kind === 'bike' ? null : rapier.ColliderDesc.convexHull(bodyHull(halfWidth, bodyHeight, d.length));
     const main = (cut ?? rapier.ColliderDesc.cuboid(halfWidth, bodyHeight / 2, d.length / 2))
       .setTranslation(0, d.clearance + bodyHeight / 2, centreZ)
+      .setContactSkin(HULL_SKIN)
       .setCollisionGroups(VEHICLE_GROUPS)
       .setFriction(0.45)
       .setRestitution(0.15)
@@ -370,6 +425,37 @@ export class RaycastVehicle implements VehicleSim {
     const j = this.impulse;
     const u = this.up;
     return u.x * (ry * j.z - rz * j.y) + u.y * (rz * j.x - rx * j.z) + u.z * (rx * j.y - ry * j.x);
+  }
+
+  /** Looks for what is under a wheel, from its hardpoint down (`worldDown`) or along its suspension. */
+  private probe(x: number, y: number, z: number, worldDown: boolean, reach: number, groups: number): boolean {
+    const { x: ux, y: uy, z: uz } = this.up;
+    return worldDown
+      ? this.physics.castRay(x, y, z, 0, -1, 0, reach, this.hit, groups, this.body)
+      : this.physics.castRay(x, y, z, -ux, -uy, -uz, reach, this.hit, groups, this.body);
+  }
+
+  /** Was it something loose? (The ground has no body.) */
+  private overLoose(): boolean {
+    const { hit, collider } = this.hit;
+    return hit && collider !== null && (membershipOf(collider.collisionGroups()) & LOOSE) !== 0;
+  }
+
+  /** What carries a wheel gets the opposite push (`back`). */
+  private pressOn(on: RigidBody, x: number, y: number, z: number): void {
+    const { back } = this;
+    const most = on.mass() * OVER.push;
+    const push = Math.hypot(back.x, back.y, back.z);
+    if (push > most) {
+      const k = most / push;
+      back.x *= k;
+      back.y *= k;
+      back.z *= k;
+    }
+    this.point.x = x;
+    this.point.y = y;
+    this.point.z = z;
+    on.applyImpulseAtPoint(back, this.point, true);
   }
 
   /** Advances one fixed step: reads the body state, applies suspension/tire/aero impulses. */
@@ -481,7 +567,7 @@ export class RaycastVehicle implements VehicleSim {
     }
     if (!this.engineOn) drive = 0;
 
-    const limit = steeringLimit(d.steering, forwardSpeed);
+    const limit = steeringLimit(d.steering, forwardSpeed, this.roadGrip);
     const requested = -c.steer * limit;
     let target = requested;
     if (d.assists.yawAssist > 0 && speed > 5 && !c.handbrake && this.assistHold === 0) {
@@ -502,7 +588,7 @@ export class RaycastVehicle implements VehicleSim {
         const v = Math.abs(forwardSpeed);
         const steady = Math.min(
           (v * Math.abs(Math.tan(requested))) / d.wheelbase,
-          (d.steering.turnReach / d.wheelbase / v) * TURN_DAMP_GRIP,
+          ((d.steering.turnReach * this.roadGrip) / d.wheelbase / v) * TURN_DAMP_GRIP,
         );
         const excess = Math.sign(requested) * yawRate - steady;
         const fade = Math.min(1, Math.max(0, (v - TURN_DAMP_FROM) / TURN_DAMP_RAMP));
@@ -517,12 +603,14 @@ export class RaycastVehicle implements VehicleSim {
     // ---- wheels ------------------------------------------------------------------------------------
     const s = d.suspension;
     const rayLength = s.restLength + d.wheelRadius;
-    const physics = this.physics;
     let grounded = 0;
+    let gripSum = 0;
     let maxDrivenSlip = 0;
     this.complete = true;
+    this.flats = 0;
     for (const w of this.wheels) {
       if (w.detached) this.complete = false;
+      else if (w.flat) this.flats++;
       rotate(rot, w.hx, w.hy, w.hz, this.point);
       const hx = this.point.x + this.pos.x;
       const hy = this.point.y + this.pos.y;
@@ -532,41 +620,42 @@ export class RaycastVehicle implements VehicleSim {
       // distance converted back to the suspension axis.
       const worldDown = d.kind === 'bike';
       const axisScale = worldDown ? Math.max(0.5, this.up.y) : 1;
-      const hitGround = worldDown
-        ? physics.castRay(hx, hy, hz, 0, -1, 0, rayLength * axisScale, this.hit, WHEEL_RAY_GROUPS, this.body)
-        : physics.castRay(
-            hx,
-            hy,
-            hz,
-            -this.up.x,
-            -this.up.y,
-            -this.up.z,
-            rayLength,
-            this.hit,
-            WHEEL_RAY_GROUPS,
-            this.body,
-          );
+      const reach = rayLength * axisScale;
+      let hitGround = this.probe(hx, hy, hz, worldDown, reach, WHEEL_ANYTHING);
+      let loose = this.overLoose();
+      if (loose && (this.hit.ny < OVER.flat || this.hit.distance < rayLength - d.wheelRadius * OVER.height)) {
+        loose = false;
+        hitGround = this.probe(hx, hy, hz, worldDown, reach, WHEEL_GROUND);
+      }
       if (worldDown) this.hit.distance /= axisScale;
       const prev = w.compression;
+      w.on = null;
       if (hitGround && this.hit.ny > 0.2) {
+        const carrier = this.hit.collider?.parent();
+        if (carrier?.isDynamic()) w.on = carrier;
         w.grounded = true;
         grounded++;
         w.nx = this.hit.nx;
         w.ny = this.hit.ny;
         w.nz = this.hit.nz;
+        this.look(w);
+        gripSum += w.roadGrip;
+        const bump = w.surface.bumps * bumpAt(this.hit.x, this.hit.z);
         w.compression = Math.max(
           0,
-          Math.min(s.restLength, rayLength - this.hit.distance - (d.wheelRadius - radius)),
+          Math.min(s.restLength, rayLength - this.hit.distance + bump - (d.wheelRadius - radius) - sunkOf(w)),
         );
+        if (loose) w.compression = Math.min(w.compression, prev + OVER.rise * dt);
       } else {
         w.grounded = false;
         w.compression = 0;
       }
-      w.suspensionLength = s.restLength - w.compression;
+      w.suspensionLength = s.restLength - w.compression - sunkOf(w);
       w.compressionSpeed = (w.compression - prev) / dt;
       if (w.driven && !w.detached) maxDrivenSlip = Math.max(maxDrivenSlip, w.slipRatio);
     }
     this.telemetry.groundedWheels = grounded;
+    if (grounded > 0) this.roadGrip += (gripSum / grounded - this.roadGrip) * Math.min(1, GRIP_FELT * dt);
 
     // Stability control (cars on their wheels, driving forwards, not drifting on the handbrake).
     const bike = d.kind === 'bike';
@@ -576,10 +665,10 @@ export class RaycastVehicle implements VehicleSim {
         : d.assists.stability,
       forwardSpeed,
       yawRate,
-      requested,
+      requested + this.pull,
       sideslip,
       d.wheelbase,
-      d.steering.turnReach / d.wheelbase,
+      (d.steering.turnReach * this.roadGrip) / d.wheelbase,
       (d.brakes.maxTorque * d.brakes.frontBias) / 2,
       this.esc,
     );
@@ -636,13 +725,13 @@ export class RaycastVehicle implements VehicleSim {
 
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i];
-      w.steer = w.front ? (bike ? this.steerAngle : w.left ? ackL : ackR) : 0;
+      w.steer = (w.front ? (bike ? this.steerAngle : w.left ? ackL : ackR) : 0) + this.bentBy(w);
       if (w.detached) w.omega = 0;
       if (!w.grounded) {
         w.load = 0;
         w.fx = 0;
         w.fy = 0;
-        w.slip = 0;
+        w.slip = w.slide = 0;
         // Free wheel: brakes and drive still act on the spin.
         const freeTorque = this.wheelDriveTorque(w, frontAxleTorque, rearAxleTorque, i);
         w.omega += (freeTorque / this.wheelInertia) * dt;
@@ -653,7 +742,16 @@ export class RaycastVehicle implements VehicleSim {
       const front = w.front;
       // Suspension load (with anti-roll from the opposite wheel on the same axle).
       const k = front ? s.stiffnessFront : s.stiffnessRear;
-      let load = suspensionForce(w.compression, w.compressionSpeed, k, s.bump, s.rebound, s.travel);
+      let load = suspensionForce(
+        w.compression,
+        w.compressionSpeed,
+        k,
+        s.bump,
+        s.rebound,
+        front ? s.travelFront : s.travelRear,
+        s.stopLength,
+        s.stopForce,
+      );
       if (!bike) {
         const other = this.wheels[i ^ 1];
         load += antiRollForce(
@@ -696,25 +794,40 @@ export class RaycastVehicle implements VehicleSim {
       const rx = px - this.com.x;
       const ry = py - this.com.y;
       const rz = pz - this.com.z;
-      const vx = this.linvel.x + (this.angvel.y * rz - this.angvel.z * ry);
-      const vy = this.linvel.y + (this.angvel.z * rx - this.angvel.x * rz);
-      const vz = this.linvel.z + (this.angvel.x * ry - this.angvel.y * rx);
+      let vx = this.linvel.x + (this.angvel.y * rz - this.angvel.z * ry);
+      let vy = this.linvel.y + (this.angvel.z * rx - this.angvel.x * rz);
+      let vz = this.linvel.z + (this.angvel.x * ry - this.angvel.y * rx);
+      if (w.on) {
+        // Over what it stands on, which may move as well.
+        this.point.x = px;
+        this.point.y = py;
+        this.point.z = pz;
+        w.on.velocityAtPoint(this.point, this.under);
+        vx -= this.under.x;
+        vy -= this.under.y;
+        vz -= this.under.z;
+      }
       const vLong = vx * fx + vy * fy + vz * fz;
       const vLat = vx * lx + vy * ly + vz * lz;
       const slipAngle = Math.atan2(vLat, Math.max(Math.abs(vLong), 0.5));
       w.slipAngle = slipAngle;
 
-      let grip = (front ? d.frontGrip : d.rearGrip) * (w.detached ? BARE_HUB.grip : w.flat ? 0.45 : 1);
+      let grip =
+        (front ? d.frontGrip : d.rearGrip) *
+        w.roadGrip *
+        (w.detached ? BARE_HUB.grip : (w.flat ? 0.45 : 1) * (1 - BENT.grip * w.bend));
       if (c.handbrake && !front) grip *= 0.62;
       const driveTorque = this.wheelDriveTorque(w, frontAxleTorque, rearAxleTorque, i);
       let brakeTorque = (front ? brakeFront : brakeRear) * (bike ? 1 : esc.release[i]);
       if (c.handbrake && !front) brakeTorque += d.brakes.handbrakeTorque;
       const escBrake = bike ? 0 : esc.brake[i];
+      // Soft ground holds the wheel back by itself.
+      const sink = w.surface.drag * load * radius;
       if (d.assists.abs && !(c.handbrake && !front) && Math.abs(vLong) > 2.5) {
         // ABS + brake-force distribution: never ask for more torque than the tire can turn into
         // braking force (the rears less, beside the side grip they use), then trim on slip. The
         // stability control's brake comes on top, up to the tyre's grip.
-        const frictionTorque = effectiveMu(d.tire, load) * load * grip * radius * 0.98;
+        const frictionTorque = Math.max(0, effectiveMu(d.tire, load) * load * grip * radius * 0.98 - sink);
         const cornering = Math.tan(Math.min(1.45, Math.abs(slipAngle))) / Math.tan(d.tire.peakSlipAngle);
         const allowed = brakeTorqueLimit(frictionTorque, cornering, !front, REAR_BRAKE_SHARE);
         brakeTorque = Math.min(frictionTorque, Math.min(brakeTorque, allowed) + escBrake);
@@ -722,7 +835,8 @@ export class RaycastVehicle implements VehicleSim {
       } else brakeTorque += escBrake;
       if (w.detached) brakeTorque = BARE_HUB.lock;
       // A flat tyre drags like a brake on the rim (spike strips stop a car within a few hundred metres).
-      const rolling = d.aero.rollingResistance * (w.flat ? 9 : 1) * load * radius;
+      const rolling =
+        (d.aero.rollingResistance * (w.flat ? 9 : 1) + BENT.drag * w.bend) * load * radius + sink;
 
       // Implicit wheel-spin substeps.
       const h = dt / SUBSTEPS;
@@ -758,6 +872,7 @@ export class RaycastVehicle implements VehicleSim {
       w.omega = omega;
       w.rotation += omega * dt;
       w.slipRatio = (omega * radius - vLong) / denom;
+      w.slide = Math.hypot(omega * radius - vLong, vLat);
       // (Nothing that could squeal is left without a tyre.)
       w.slip = w.detached ? 0 : tmpTire.slip;
       let tireFx = accFx / SUBSTEPS;
@@ -779,11 +894,10 @@ export class RaycastVehicle implements VehicleSim {
       w.fy = tireFy;
 
       // Apply: suspension along the contact normal at the contact point; tire forces a little
-      // above the ground (a roll centre between road and CoM keeps body roll realistic).
-      const rollCentre = d.comHeight * rollCentreFactor(d);
-      const ax = px + this.up.x * rollCentre;
-      const ay = py + this.up.y * rollCentre;
-      const az = pz + this.up.z * rollCentre;
+      // above the ground, at the roll centre.
+      const ax = px + this.up.x * s.rollCentre;
+      const ay = py + this.up.y * s.rollCentre;
+      const az = pz + this.up.z * s.rollCentre;
       this.impulse.x = nx * load * dt;
       this.impulse.y = ny * load * dt;
       this.impulse.z = nz * load * dt;
@@ -806,6 +920,12 @@ export class RaycastVehicle implements VehicleSim {
       this.point.z = az;
       this.body.applyImpulseAtPoint(this.impulse, this.point, true);
       this.yawOwn += this.yawMoment(ax, ay, az);
+      if (w.on) {
+        this.back.x = -(nx * load + fx * tireFx + lx * tireFy) * dt;
+        this.back.y = -(ny * load + fy * tireFx + ly * tireFy) * dt;
+        this.back.z = -(nz * load + fz * tireFx + lz * tireFy) * dt;
+        this.pressOn(w.on, px, py, pz);
+      }
     }
 
     // ---- aero --------------------------------------------------------------------------------------
@@ -842,6 +962,33 @@ export class RaycastVehicle implements VehicleSim {
     tel.stability = esc.active;
     tel.traction = drive > 0 ? 1 - this.tcsFactor : 0;
     this.prevForward = forwardSpeed;
+  }
+
+  /** What the wheel stands on (the ray just hit it), and how much grip that has in this weather. */
+  private look(w: WheelState): void {
+    const { x, y, z, collider } = this.hit;
+    w.at.x = x;
+    w.at.y = y;
+    w.at.z = z;
+    if ((x - w.lookedX) ** 2 + (z - w.lookedZ) ** 2 > LOOK_AGAIN * LOOK_AGAIN) {
+      w.lookedX = x;
+      w.lookedZ = z;
+      w.surface = this.road.under(x, y, z, collider);
+    }
+    w.roadGrip = gripOn(w.surface, this.road.wetness);
+  }
+
+  /** Angle by which a bent wheel is turned out of its place (rad, + = left): it draws the car to its own side. */
+  private bentBy(w: WheelState): number {
+    if (w.bend === 0 || w.hx === 0) return 0;
+    return (w.left === w.front ? 1 : -1) * BENT.turn * w.bend;
+  }
+
+  /** How far bent wheels steer the whole car (rad, + = left). */
+  private get pull(): number {
+    let sum = 0;
+    for (const w of this.wheels) sum += w.front ? this.bentBy(w) : -this.bentBy(w);
+    return sum / 2;
   }
 
   /** Radius of what rolls (or slides) at a hub. */
@@ -897,7 +1044,7 @@ export class RaycastVehicle implements VehicleSim {
     let aboutUp = 0;
     if (grounded > 0 && forwardSpeed > 3) {
       const d = this.def;
-      const maxRate = ((d.steering.turnReach / d.wheelbase) * 1.1) / forwardSpeed;
+      const maxRate = (((d.steering.turnReach * this.roadGrip) / d.wheelbase) * 1.1) / forwardSpeed;
       const wanted = Math.max(
         -maxRate,
         Math.min(maxRate, (forwardSpeed * Math.tan(this.steerAngle)) / d.wheelbase),
@@ -962,16 +1109,21 @@ export class RaycastVehicle implements VehicleSim {
     this.body.setNextKinematicRotation(q);
     this.steerAngle = steer;
     const d = this.def;
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i];
       if (w.detached) continue;
       w.grounded = true;
       w.compression = this.restCompression[i];
-      w.suspensionLength = d.suspension.restLength - w.compression;
-      w.steer = w.front ? steer : 0;
+      w.suspensionLength = d.suspension.restLength - w.compression - sunkOf(w);
+      w.steer = (w.front ? steer : 0) + this.bentBy(w);
       w.omega = speed / d.wheelRadius;
       w.rotation += w.omega * dt;
-      w.slip = 0;
+      w.slip = w.slide = 0;
+      w.at.x = x + w.hx * cos + w.hz * sin;
+      w.at.y = y + w.hz * pitch;
+      w.at.z = z - w.hx * sin + w.hz * cos;
     }
     const tel = this.telemetry;
     tel.longitudinalG = (speed - this.prevForward) / Math.max(dt, 1e-3) / GRAVITY;
@@ -1083,6 +1235,16 @@ function bodyHull(halfWidth: number, height: number, length: number): Float32Arr
   return new Float32Array(points);
 }
 
+/** How much higher a bent wheel sits in its arch (m). */
+const sunkOf = (w: WheelState): number => BENT.sunk * w.bend;
+
+/** The unevenness of soft ground, −1..1: hollows and tufts one to three metres apart, always the same. */
+export function bumpAt(x: number, z: number): number {
+  return (
+    0.5 * Math.sin(x * 2.3 + z * 1.1) + 0.3 * Math.sin(z * 3.7 - x * 1.9) + 0.2 * Math.sin(x * 5.3 + z * 4.1)
+  );
+}
+
 /** Quaternion for a heading (yaw about +Y, 0 = +Z) and a pitch (+ = nose up). */
 export function yawPitch(
   yaw: number,
@@ -1101,29 +1263,6 @@ export function yawPitch(
   out.z = -sy * sp;
   out.w = cy * cp;
   return out;
-}
-
-/**
- * Height of the point where tire side forces act, as a fraction of the CoM height. Tall vehicles
- * use a higher roll centre so they lean but do not tip over in hard manoeuvres.
- */
-export function rollCentreFactor(d: VehicleDef): number {
-  switch (d.style) {
-    case 'bike':
-      return 0.9;
-    case 'van':
-    case 'bus':
-    case 'truck':
-      return 0.68;
-    case 'pickup':
-      return 0.58;
-    case 'hatch':
-    case 'sedan':
-    case 'coupe':
-    case 'muscle':
-    case 'boat':
-      return 0.45;
-  }
 }
 
 /** Body and cabin boxes of the hull (its colliders and its buoyancy). */

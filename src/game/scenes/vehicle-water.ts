@@ -65,14 +65,10 @@ export function createVehicleWaterSystems(
 
   const drownOccupants = (v: VehicleInstance): void => {
     const occupant = v.occupant;
-    if (occupant?.alive) {
-      occupant.health = 0;
-      occupant.slump();
-    }
+    if (occupant?.alive) occupant.health = 0;
     for (const npc of npcs.npcs) {
       if (npc.vehicleId !== v.id || !npc.seat || !npc.alive) continue;
       npc.health = 0;
-      npc.slump();
     }
   };
 

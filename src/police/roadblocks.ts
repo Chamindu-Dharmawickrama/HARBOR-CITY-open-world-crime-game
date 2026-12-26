@@ -114,3 +114,37 @@ export function planRoadblock(
   out.approachRight = maxWay;
   return out.left + out.right > 2.5;
 }
+
+/** Where a car of a roadblock stands: along the block (m to the right of its middle), and how far it is turned out of the way across the road. */
+export interface BlockPlace {
+  lat: number;
+  yaw: number;
+}
+
+const BLOCK = {
+  /** One car per so many metres of road, and no more than this. */
+  perCar: 4.4,
+  most: 4,
+  /** Angle of the cars to the way across the road (rad). They stand side by side at a slant, like the teeth of a comb; on a narrow road steeper. */
+  slant: 0.6,
+  steepest: 1.2,
+  /** Room between two cars, and how far the outer ones may stand over the kerbs together (m). */
+  apart: 0.3,
+  over: 0.3,
+} as const;
+
+/**
+ * Places for cars of this size across a road (REG-K12). They used to stand 4.4 m apart at most, and
+ * a cruiser is 5 m long: they were set up inside each other and the solver threw them into the air.
+ */
+export function carsAcross(road: number, length: number, width: number): BlockPlace[] {
+  for (let n = Math.min(BLOCK.most, Math.ceil(road / BLOCK.perCar)); n > 1; n--)
+    for (let slant: number = BLOCK.slant; slant <= BLOCK.steepest; slant += 0.05) {
+      const covers = length * Math.cos(slant) + width * Math.sin(slant);
+      const closest = (width + BLOCK.apart) / Math.sin(slant);
+      if (covers + (n - 1) * closest > road + BLOCK.over) continue;
+      const step = Math.max(closest, Math.min(covers, (road - covers) / (n - 1)));
+      return Array.from({ length: n }, (_, i) => ({ lat: (i - (n - 1) / 2) * step, yaw: slant }));
+    }
+  return [{ lat: 0, yaw: BLOCK.slant }];
+}
