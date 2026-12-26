@@ -22,7 +22,7 @@ import { Animator, courseOf, emptyAnimatorInput, type AimStyle, type CarryStyle 
 import type { ClipLibrary } from '../anim/clip';
 import { NEUTRAL_STYLE, type MotionStyle } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
-import { placeInSeat, type SeatOverride } from '../anim/seat';
+import { fitToSeat, placeInSeat, SITS_FROM, type SeatOverride } from '../anim/seat';
 import { slumpToward } from '../anim/seated-slump';
 import type { CharacterView, GroundQuery } from '../rig/character-view';
 import {
@@ -153,13 +153,14 @@ export class PlayerPresentation implements RenderSystem {
       pose.z = seatWorld.z;
       this.view.setVisible(!seat.hidden);
       const input = this.input;
-      input.seatedClip = seat.blend > 0.2 ? seat.clip : null;
+      input.seatedClip = seat.blend > SITS_FROM ? seat.clip : null;
       input.steer = seat.steer;
       input.mode = 'ground';
       input.speed = 0;
       input.aiming = false;
       input.lookYaw = 0;
       this.animator.update(input, dt, this.pose);
+      fitToSeat(seat, this.pose, this.view.scale);
       this.slumped = slumpToward(this.slumped, player.dead || player.dazed > 0, dt, this.pose);
       this.view.applyPose(this.pose);
       return;

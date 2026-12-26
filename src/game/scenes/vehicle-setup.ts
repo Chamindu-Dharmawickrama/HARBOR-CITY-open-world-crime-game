@@ -54,6 +54,8 @@ const flipAxis = new THREE.Vector3();
 
 export interface VehicleWorld {
   readonly manager: VehicleManager;
+  /** What the wheels roll on, and how wet it is. */
+  readonly road: Road;
   /** Shared vehicle materials (link them to the scene's weather and lamp uniforms). */
   readonly materials: VehicleMaterials;
   readonly npcs: NpcManager;
@@ -103,6 +105,7 @@ export function setupVehicles(
   const npcs = new NpcManager(physics, water, world, gfx.scene, clips, createCharacterMaterial());
   const onlooker = new Onlooker(gfx.camera, physics);
   npcs.onlooker = onlooker;
+  recovery.onlooker = onlooker;
   const smoke = new ParticleSystem(1600, false, 'smoke');
   const glow = new ParticleSystem(1200, true, 'glow');
   gfx.scene.add(smoke.points, glow.points);
@@ -178,7 +181,21 @@ export function setupVehicles(
   );
   const stimuli = setupStimuli(engine, npcs, manager);
   const nearby = new Nearby(npcs, manager);
-  return { manager, materials, npcs, stimuli, nearby, damage, traces, parked, exits, recovery, smoke, glow };
+  return {
+    manager,
+    road,
+    materials,
+    npcs,
+    stimuli,
+    nearby,
+    damage,
+    traces,
+    parked,
+    exits,
+    recovery,
+    smoke,
+    glow,
+  };
 }
 
 /**

@@ -97,6 +97,8 @@ export interface CombatTarget {
   applyHit(hit: CombatHit, out: HitOutcome): void;
   /** Pushed aside by (dx, dz) m, as far as there is room. */
   shove(dx: number, dz: number): void;
+  /** Someone who lies still is a body with weight and limbs again: something comes over them. */
+  loosen(): void;
 }
 
 /** Every damageable character in the world. */

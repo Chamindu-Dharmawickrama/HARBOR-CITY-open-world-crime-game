@@ -14,10 +14,15 @@ export interface VehicleControls {
    * back to first.
    */
   allowReverse: boolean;
+  /**
+   * An AI driver means to get on: `VehicleRecovery` counts how long the vehicle does not. (The player's pedals
+   * say so themselves.)
+   */
+  wantsOn: boolean;
 }
 
 export function emptyControls(): VehicleControls {
-  return { throttle: 0, brake: 0, steer: 0, handbrake: false, allowReverse: true };
+  return { throttle: 0, brake: 0, steer: 0, handbrake: false, allowReverse: true, wantsOn: false };
 }
 
 /**
@@ -32,5 +37,6 @@ export function parkedControls(out: VehicleControls): VehicleControls {
   out.steer = 0;
   out.handbrake = true;
   out.allowReverse = false;
+  out.wantsOn = false;
   return out;
 }

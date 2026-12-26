@@ -168,6 +168,10 @@ export class NpcTarget implements CombatTarget {
   shove(dx: number, dz: number): void {
     this.npc.motor.shift(dx, dz);
   }
+
+  loosen(): void {
+    this.npcs.loosen(this.npc);
+  }
 }
 
 /** The player as a combat target (armour through the player's vitals; knockdowns ragdoll). */
@@ -263,5 +267,9 @@ export class PlayerTarget implements CombatTarget {
 
   shove(dx: number, dz: number): void {
     this.player.motor.shift(dx, dz);
+  }
+
+  loosen(): void {
+    this.player.loosen();
   }
 }

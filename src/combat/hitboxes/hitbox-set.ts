@@ -184,6 +184,22 @@ export class HitboxSet {
     return found;
   }
 
+  /**
+   * Seen from above: is a limb in the rectangle round (x, z) that reaches `along` metres the way (fx, fz) and back, and
+   * `beside` to either side? Call `update` first.
+   */
+  inRectangle(x: number, z: number, fx: number, fz: number, along: number, beside: number): boolean {
+    const d = this.data;
+    for (let o = 0; o < d.length; o += STRIDE)
+      for (let end = o; end < o + 6; end += 3) {
+        const dx = d[end] - x;
+        const dz = d[end + 2] - z;
+        const r = d[o + 6];
+        if (Math.abs(dx * fx + dz * fz) < along + r && Math.abs(dx * fz - dz * fx) < beside + r) return true;
+      }
+    return false;
+  }
+
   /** Centre of hitbox `index` (for effects and impulses). */
   centre(index: number, out: { x: number; y: number; z: number }): void {
     const o = index * STRIDE;

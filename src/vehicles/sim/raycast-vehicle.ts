@@ -1,5 +1,5 @@
 import type { Collider, RigidBody, Rotation, Vector } from '@dimforge/rapier3d-compat';
-import { Group, interactionGroups } from '../../physics/collision-groups';
+import { Group, interactionGroups, membershipOf } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld, type RayHit } from '../../physics/physics-world';
 import { gripOn, type SurfaceDef } from '../../world/surface-def';
 import {
@@ -97,8 +97,17 @@ export const VEHICLE_GROUPS = interactionGroups(
     Group.PROJECTILE |
     Group.SEABED,
 );
-/** Wheels ride on the world, the harbour bed and other vehicles (not on street furniture or people). */
-const WHEEL_RAY_GROUPS = interactionGroups(0xffff, Group.WORLD | Group.VEHICLE | Group.SEABED);
+/** What may lie under a wheel: bodies, street furniture, parts of cars. (People on their feet are another matter.) */
+const LOOSE = Group.PROP | Group.RAGDOLL | Group.DEBRIS;
+const GROUND = Group.WORLD | Group.VEHICLE | Group.SEABED;
+const WHEEL_GROUND = interactionGroups(Group.VEHICLE, GROUND);
+const WHEEL_ANYTHING = interactionGroups(Group.VEHICLE, GROUND | LOOSE);
+/**
+ * Wheels over loose things: only up what is flatter than this (normal) and not higher than this share of the wheel
+ * (else it is beside the wheel); the tyre gives, so the wheel rises no faster than this (m/s); and it speeds a
+ * thing up by at most this much per step (m/s), however light it is.
+ */
+const OVER = { flat: 0.5, height: 0.9, rise: 3, push: 3 } as const;
 
 /** Per-wheel state (read by rendering, audio and telemetry). */
 export interface WheelState {
@@ -136,6 +145,8 @@ export interface WheelState {
   nx: number;
   ny: number;
   nz: number;
+  /** The body it stands on, which feels its weight: another vehicle, something loose (null: the ground, nothing). */
+  on: RigidBody | null;
   /** What it stands on (in the air: last stood on), its grip (1: dry asphalt) and where it last looked. */
   surface: SurfaceDef;
   roadGrip: number;
@@ -215,6 +226,9 @@ export class RaycastVehicle implements VehicleSim {
   private readonly tmp = vec();
   private readonly impulse = vec();
   private readonly point = vec();
+  /** Speed of what a wheel stands on, and the push that thing gets. */
+  private readonly under = vec();
+  private readonly back = vec();
   private readonly wheelInertia: number;
   private readonly staticGain: number;
   /** Two-wheelers: smoothed wheelie / stoppie control factors (1 = no intervention). */
@@ -335,6 +349,7 @@ export class RaycastVehicle implements VehicleSim {
         nx: 0,
         ny: 1,
         nz: 0,
+        on: null,
         surface: PLAIN,
         roadGrip: 1,
         lookedX: Infinity,
@@ -423,6 +438,37 @@ export class RaycastVehicle implements VehicleSim {
     const j = this.impulse;
     const u = this.up;
     return u.x * (ry * j.z - rz * j.y) + u.y * (rz * j.x - rx * j.z) + u.z * (rx * j.y - ry * j.x);
+  }
+
+  /** Looks for what is under a wheel, from its hardpoint down (`worldDown`) or along its suspension. */
+  private probe(x: number, y: number, z: number, worldDown: boolean, reach: number, groups: number): boolean {
+    const { x: ux, y: uy, z: uz } = this.up;
+    return worldDown
+      ? this.physics.castRay(x, y, z, 0, -1, 0, reach, this.hit, groups, this.body)
+      : this.physics.castRay(x, y, z, -ux, -uy, -uz, reach, this.hit, groups, this.body);
+  }
+
+  /** Was it something loose? (The ground has no body.) */
+  private overLoose(): boolean {
+    const { hit, collider } = this.hit;
+    return hit && collider !== null && (membershipOf(collider.collisionGroups()) & LOOSE) !== 0;
+  }
+
+  /** What carries a wheel gets the opposite push (`back`). */
+  private pressOn(on: RigidBody, x: number, y: number, z: number): void {
+    const { back } = this;
+    const most = on.mass() * OVER.push;
+    const push = Math.hypot(back.x, back.y, back.z);
+    if (push > most) {
+      const k = most / push;
+      back.x *= k;
+      back.y *= k;
+      back.z *= k;
+    }
+    this.point.x = x;
+    this.point.y = y;
+    this.point.z = z;
+    on.applyImpulseAtPoint(back, this.point, true);
   }
 
   /** Advances one fixed step: reads the body state, applies suspension/tire/aero impulses. */
@@ -570,7 +616,6 @@ export class RaycastVehicle implements VehicleSim {
     // ---- wheels ------------------------------------------------------------------------------------
     const s = d.suspension;
     const rayLength = s.restLength + d.wheelRadius;
-    const physics = this.physics;
     let grounded = 0;
     let gripSum = 0;
     let maxDrivenSlip = 0;
@@ -588,23 +633,19 @@ export class RaycastVehicle implements VehicleSim {
       // distance converted back to the suspension axis.
       const worldDown = d.kind === 'bike';
       const axisScale = worldDown ? Math.max(0.5, this.up.y) : 1;
-      const hitGround = worldDown
-        ? physics.castRay(hx, hy, hz, 0, -1, 0, rayLength * axisScale, this.hit, WHEEL_RAY_GROUPS, this.body)
-        : physics.castRay(
-            hx,
-            hy,
-            hz,
-            -this.up.x,
-            -this.up.y,
-            -this.up.z,
-            rayLength,
-            this.hit,
-            WHEEL_RAY_GROUPS,
-            this.body,
-          );
+      const reach = rayLength * axisScale;
+      let hitGround = this.probe(hx, hy, hz, worldDown, reach, WHEEL_ANYTHING);
+      let loose = this.overLoose();
+      if (loose && (this.hit.ny < OVER.flat || this.hit.distance < rayLength - d.wheelRadius * OVER.height)) {
+        loose = false;
+        hitGround = this.probe(hx, hy, hz, worldDown, reach, WHEEL_GROUND);
+      }
       if (worldDown) this.hit.distance /= axisScale;
       const prev = w.compression;
+      w.on = null;
       if (hitGround && this.hit.ny > 0.2) {
+        const carrier = this.hit.collider?.parent();
+        if (carrier?.isDynamic()) w.on = carrier;
         w.grounded = true;
         grounded++;
         w.nx = this.hit.nx;
@@ -617,6 +658,7 @@ export class RaycastVehicle implements VehicleSim {
           0,
           Math.min(s.restLength, rayLength - this.hit.distance + bump - (d.wheelRadius - radius) - sunkOf(w)),
         );
+        if (loose) w.compression = Math.min(w.compression, prev + OVER.rise * dt);
       } else {
         w.grounded = false;
         w.compression = 0;
@@ -765,9 +807,19 @@ export class RaycastVehicle implements VehicleSim {
       const rx = px - this.com.x;
       const ry = py - this.com.y;
       const rz = pz - this.com.z;
-      const vx = this.linvel.x + (this.angvel.y * rz - this.angvel.z * ry);
-      const vy = this.linvel.y + (this.angvel.z * rx - this.angvel.x * rz);
-      const vz = this.linvel.z + (this.angvel.x * ry - this.angvel.y * rx);
+      let vx = this.linvel.x + (this.angvel.y * rz - this.angvel.z * ry);
+      let vy = this.linvel.y + (this.angvel.z * rx - this.angvel.x * rz);
+      let vz = this.linvel.z + (this.angvel.x * ry - this.angvel.y * rx);
+      if (w.on) {
+        // Over what it stands on, which may move as well.
+        this.point.x = px;
+        this.point.y = py;
+        this.point.z = pz;
+        w.on.velocityAtPoint(this.point, this.under);
+        vx -= this.under.x;
+        vy -= this.under.y;
+        vz -= this.under.z;
+      }
       const vLong = vx * fx + vy * fy + vz * fz;
       const vLat = vx * lx + vy * ly + vz * lz;
       const slipAngle = Math.atan2(vLat, Math.max(Math.abs(vLong), 0.5));
@@ -881,6 +933,12 @@ export class RaycastVehicle implements VehicleSim {
       this.point.z = az;
       this.body.applyImpulseAtPoint(this.impulse, this.point, true);
       this.yawOwn += this.yawMoment(ax, ay, az);
+      if (w.on) {
+        this.back.x = -(nx * load + fx * tireFx + lx * tireFy) * dt;
+        this.back.y = -(ny * load + fy * tireFx + ly * tireFy) * dt;
+        this.back.z = -(nz * load + fz * tireFx + lz * tireFy) * dt;
+        this.pressOn(w.on, px, py, pz);
+      }
     }
 
     // ---- aero --------------------------------------------------------------------------------------

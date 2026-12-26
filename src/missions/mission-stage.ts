@@ -15,7 +15,13 @@ import { Group, GROUPS_STATIC_PROP, interactionGroups } from '../physics/collisi
 import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
 import { createHeliMaterials, HeliFlight, HeliView, type HeliMaterials } from '../police/helicopter';
 import type { LaneRouter } from '../police/lane-router';
-import { emptyOrders, PursuitDriver, type PursuitOrders } from '../police/pursuit-driver';
+import {
+  emptyOrders,
+  patienceWith,
+  PursuitDriver,
+  type PursuitOrders,
+  type Sensed,
+} from '../police/pursuit-driver';
 import { createLanePoint } from '../ai/traffic/lane-network';
 import { bodyForward } from '../ai/traffic/physics-driver';
 import { clamp } from '../core/math';
@@ -29,7 +35,7 @@ import { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import { parkedControls } from '../vehicles/sim/vehicle-controls';
 import type { VehicleDef } from '../vehicles/vehicle-def';
 import { toVehicle, toWorld } from '../vehicles/vehicle-frame';
-import { seatDriver } from '../vehicles/seats';
+import { passengerRoom, seatDriver } from '../vehicles/seats';
 import type { VehicleInstance, VehicleManager } from '../vehicles/vehicle-manager';
 import { pilotBoat } from './boat-pilot';
 import { SceneryView } from './scenery-view';
@@ -80,6 +86,8 @@ export const STAGE = {
    */
   rightAfter: 2.2,
   roadAfter: 6,
+  /** … and one that is jammed is put back on the road after trying this long (s), even if the player sees it. */
+  helpInSight: 25,
   /** Passengers climb out once nobody is at the wheel, one after another (s). */
   climbOut: 0.5,
   climbGap: 0.45,
@@ -1077,9 +1085,14 @@ export class MissionStage implements MissionWorld {
       return;
     }
     v.aiDriven = true;
-    a.driver ??= new PursuitDriver(sim, this.host.router, (x, y, z, dx, dz, half, max) =>
-      this.ahead(a, sim, x, y, z, dx, dz, half, max),
+    a.driver ??= new PursuitDriver(sim, this.host.router, (x, y, z, dx, dz, half, max, sensed) =>
+      this.ahead(a, sim, x, y, z, dx, dz, half, max, sensed),
     );
+    // The story waits for this car: jammed for good, it is helped in the end even in front of the player.
+    if (this.host.recovery.helpOut(v, STAGE.helpInSight)) {
+      a.driver.reset();
+      return;
+    }
     const o = a.orders;
     if (!order) {
       this.hunt(a, o, t.x, t.z, p, dt);
@@ -1530,6 +1543,7 @@ export class MissionStage implements MissionWorld {
         door: this.doorFor(v, seat).clone(),
         blend: 1,
         clip: v.def.style === 'bike' ? 'sitRide' : 'sitPassenger',
+        room: passengerRoom(v.view.model, seat === 0),
         steer: 0,
         hidden: false,
       },
@@ -1676,6 +1690,7 @@ export class MissionStage implements MissionWorld {
     dz: number,
     half: number,
     max: number,
+    sensed: Sensed,
   ): number {
     const physics = this.host.physics;
     const mine = this.host.player.seated ? this.host.driving.vehicle : null;
@@ -1691,6 +1706,7 @@ export class MissionStage implements MissionWorld {
         free = this.hit.distance;
         a.blockerBody = body ? body.handle : -1;
         a.blockerGroups = this.hit.collider?.collisionGroups() ?? 0;
+        sensed.patience = patienceWith(this.hit.collider ?? null, this.host.vehicles);
       }
     }
     a.free = free;

@@ -44,7 +44,10 @@ export function drivePhysicsCar(sim: TrafficSim, car: TrafficCar, vehicle: Rayca
   const dz = target.z - rz;
   const ahead = dx * forward.x + dz * forward.z;
   const left = dx * forward.z - dz * forward.x;
-  const d2 = Math.max(1, ahead * ahead + left * left);
+  // The circle that leads the middle of the car, not its rear axle, through that point: the nose of a long
+  // car would swing out over the oncoming lane.
+  const half = vehicle.def.wheelbase / 2;
+  const d2 = Math.max(1, ahead * ahead + left * left - half * half);
   const delta = Math.atan((vehicle.def.wheelbase * 2 * left) / d2); // + = steer left
   const limit = steeringLimit(vehicle.def.steering, Math.abs(v), vehicle.roadGrip);
   const c = vehicle.controls;

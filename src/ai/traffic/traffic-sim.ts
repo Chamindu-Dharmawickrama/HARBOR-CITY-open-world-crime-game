@@ -34,13 +34,23 @@ export interface TrafficStats {
 
 /** Seconds stalled (standing still, not held by a red light) before a car is flagged as gridlocked. */
 export const GRIDLOCK_SECONDS = 40;
-/** Comfortable braking used to plan speed changes ahead (m/s²). */
+/** Comfortable braking used to plan speed changes ahead, on a dry road like all of these (m/s²). */
 const PLAN_DECEL = 2.2;
+/** Longer vehicles choose their way by the room they need (m). */
+const LONG_CAR = 5.1;
+/** How far cars keep to the kerb while they come out of a right turn (m). */
+const KERB_SIDE = 0.5;
+/** Drivers take bends with this much sideways acceleration (m/s²). */
+const BEND_ACCEL = 3;
+/** From this much braking on for a bend, the driver brakes instead of easing off (m/s²). */
+const BEND_BRAKE = 1.4;
 /** Amber: stop if this deceleration suffices, otherwise go (m/s²). */
 const AMBER_STOP_DECEL = 4.5;
 /** Admitted when the light changed: give the admission back if this deceleration stops the car. */
 const RED_MAX_DECEL = 7;
 const STOP_GAP = 0.6;
+/** Room beside a car that is being passed (m). */
+const SIDE_GAP = 0.3;
 const LANE_SHIFT_RATE = 1.1;
 const SAMPLE_STEP = 2.5;
 /** New cars can stop with this deceleration before whatever lies ahead (m/s²). */
@@ -73,6 +83,8 @@ export class TrafficCar {
   readonly admits: number[] = [];
   /** Connectors driven off whose admission is kept until the car's rear is clear of them. */
   readonly clearing: number[] = [];
+  /** The lane driven before this one (−1 at first). */
+  cameFrom = -1;
   /** Committed to cross on amber at this connector. */
   amberCommit = -1;
   /** Commanded acceleration from the last decision (m/s²). */
@@ -193,6 +205,17 @@ export class TrafficSim {
     distance: 0,
   };
   time = 0;
+  /**
+   * Grip of the roads, 1 when they are dry. In the rain everybody drives slower (so that they need the same
+   * share of the grip in a bend, and the same way to stop), keeps a longer gap and brakes earlier.
+   */
+  grip = 1;
+  /** Braking that the bends ahead ask of the car being decided for (m/s²). */
+  private bendBrake = 0;
+  /** Speed of the car that `partingTail` found. */
+  private partingSpeed = 0;
+  /** Speed on a road like this, as a share of the speed on a dry one. */
+  private pace = 1;
   /** The most recent red-light run (debugging / probes). */
   lastViolation: { car: number; lane: number; time: number; speed: number } | null = null;
   /** Connector occupancy: cars admitted to each connector that have not cleared it. */
@@ -291,7 +314,32 @@ export class TrafficSim {
     let room = (net.stopS[lane] >= 0 ? net.stopS[lane] : net.length[lane]) - front;
     for (const c of this.cars)
       if (c.lane === lane && c.s > s) room = Math.min(room, c.s - c.length / 2 - front);
-    return Math.sqrt(2 * SPAWN_DECEL * Math.max(0, room - 2));
+    const stops = Math.sqrt(2 * SPAWN_DECEL * Math.max(0, room - 2));
+    return Math.min(
+      stops,
+      net.speed[lane] * this.pace,
+      this.bendSpeed(lane, front - length, front, Infinity),
+    );
+  }
+
+  /**
+   * The highest speed at which the bends of a lane can be taken by a car that reaches from `rear` to `front`
+   * on it (m; both below 0 before it gets there). Infinity: none within `horizon` slows it down. For a car that
+   * drives `now` (m/s), `bendBrake` rises to what it takes to be slow enough at each of them.
+   */
+  private bendSpeed(lane: number, rear: number, front: number, horizon: number, now = 0): number {
+    const { bendFirst, bendFrom, bendTo, bendRadius } = this.net;
+    let v = Infinity;
+    for (let i = bendFirst[lane]; i < bendFirst[lane + 1]; i++) {
+      const ahead = bendFrom[i] - front;
+      if (bendTo[i] < rear) continue;
+      if (ahead > horizon) break;
+      const inIt = Math.sqrt(BEND_ACCEL * this.grip * bendRadius[i]);
+      v = Math.min(v, approachSpeed(inIt, ahead, PLAN_DECEL * this.grip));
+      if (now > inIt)
+        this.bendBrake = Math.max(this.bendBrake, (now * now - inIt * inIt) / (2 * Math.max(1, ahead - 1)));
+    }
+    return v;
   }
 
   /** World pose of a car (lane point plus its lateral offset) — position and travel direction. */
@@ -306,20 +354,37 @@ export class TrafficSim {
 
   /** Point `ahead` metres along the planned path from the car's centre (with the lateral offset). */
   lookahead(car: TrafficCar, ahead: number, out: LanePoint): LanePoint {
+    let from = car.cameFrom;
     let lane = car.lane;
     let s = car.s + ahead;
     let k = 0;
     while (s > this.net.length[lane] && k < car.route.length) {
       s -= this.net.length[lane];
+      from = lane;
       lane = car.route[k++];
     }
     this.net.sample(lane, s, out);
-    const lat = car.lat * Math.max(0, 1 - ahead / 25) + car.latTarget * Math.min(1, ahead / 25);
+    const lat =
+      car.lat * Math.max(0, 1 - ahead / 25) +
+      car.latTarget * Math.min(1, ahead / 25) +
+      this.kerbSide(from, lane, s);
     if (lat !== 0) {
       out.x += -out.dz * lat;
       out.z += out.dx * lat;
     }
     return out;
+  }
+
+  /**
+   * Out of a right turn a car comes with its tail still inside the turn and its nose toward the other side of
+   * the road. Keeping to the kerb there leaves the oncoming lane free.
+   */
+  private kerbSide(from: number, lane: number, s: number): number {
+    const { turn, connector, length } = this.net;
+    if (connector[lane])
+      return turn[lane] === Turn.right ? KERB_SIDE * Math.max(0, 1 - (length[lane] - s) / 3) : 0;
+    if (from < 0 || !connector[from] || turn[from] !== Turn.right) return 0;
+    return KERB_SIDE * Math.max(0, Math.min(1, (12 - s) / 4));
   }
 
   /**
@@ -331,9 +396,11 @@ export class TrafficSim {
     const prevFront = car.front;
     let p = net.project(car.lane, x, z, this.proj, car.s, 12);
     let guard = 0;
-    while (p.s >= net.length[car.lane] - 0.05 && car.route.length > 0 && guard++ < 3) {
+    while (p.s >= net.length[car.lane] - 1 && car.route.length > 0 && guard++ < 3) {
       const q = net.project(car.route[0], x, z, this.proj2, 0, 12);
-      if (q.dist > p.dist + 0.5) break;
+      // Some lanes end in a tiny hook that a car never gets to the end of: being on the next one counts too.
+      const atEnd = p.s >= net.length[car.lane] - 0.05;
+      if (atEnd ? q.dist > p.dist + 0.5 : q.s < 0.1 || q.dist >= p.dist) break;
       this.advance(car);
       p = net.project(car.lane, x, z, this.proj, q.s, 12);
     }
@@ -346,6 +413,7 @@ export class TrafficSim {
 
   step(dt: number, time: number): void {
     this.time = time;
+    this.pace = Math.sqrt(this.grip);
     this.buildOccupancy();
     for (const car of this.cars) this.decide(car);
     this.admit();
@@ -409,7 +477,12 @@ export class TrafficSim {
     return exit === car.lane || car.route.includes(exit) ? 0.001 : 1;
   }
 
-  /** Prefer going straight; avoid U-turns, and links too short for this car to queue on. */
+  /** In a tight bend the nose of a truck or a bus needs the oncoming lane too: can this one drive on from here? */
+  hasRoom(lane: number, length: number): boolean {
+    return length < LONG_CAR || this.net.room[lane] >= length * 1.2;
+  }
+
+  /** Prefer going straight; avoid U-turns, links too short for this car to queue on, and bends too tight for it. */
   private routeWeight(car: TrafficCar, lane: number): number {
     const net = this.net;
     if (!net.connector[lane]) return 1;
@@ -419,7 +492,7 @@ export class TrafficSim {
       !net.internal[exit] &&
       net.stopS[exit] >= 0 &&
       net.stopS[exit] - STOP_GAP < car.length + 1.5;
-    const k = tooShort ? 0.01 : 1;
+    const k = !this.hasRoom(lane, car.length) ? 0.001 : tooShort ? 0.01 : 1;
     switch (net.turn[lane]) {
       case Turn.straight:
         return 2.2 * k;
@@ -460,16 +533,21 @@ export class TrafficSim {
   }
 
   private decide(car: TrafficCar): void {
-    const net = this.net;
+    const { net, grip } = this;
     const p = car.profile.idm;
     this.extendRoute(car);
     const v = car.v;
     const front = car.front;
-    const urgency = car.urgency;
-    const v0 = net.speed[car.lane] * car.profile.speedFactor * urgency;
-    let a = idmFree(p, v, v0);
-    car.reason = '';
+    // Who flees or is in a hurry drives faster on the straight, not through bends.
+    const pace = car.profile.speedFactor * car.urgency * this.pace;
     const horizon = Math.max(45, v * 4 + 25);
+    this.bendBrake = 0;
+    const v0 = Math.min(
+      net.speed[car.lane] * pace,
+      this.bendSpeed(car.lane, front - car.length, front, horizon, v),
+    );
+    let a = idmFree(p, v, v0, grip);
+    car.reason = '';
 
     // Leader on the current lane (distance to the nearest traffic ahead along the path).
     let leaderGap = Infinity;
@@ -478,7 +556,7 @@ export class TrafficSim {
       const o = list[i];
       if (o === car || o.s <= car.s) continue;
       leaderGap = o.s - o.length / 2 - front;
-      const al = idmAccel(p, v, v0, leaderGap, v - o.v);
+      const al = idmAccel(p, v, v0, leaderGap, v - o.v, grip);
       if (al < a) {
         a = al;
         car.reason = 'leader';
@@ -486,19 +564,27 @@ export class TrafficSim {
       break;
     }
 
+    const beside = this.partingTail(car.lane, car.s) - front;
+    if (beside < leaderGap) a = this.keepBehind(car, a, v0, beside);
+    const passing = this.gapInLaneLeft(car);
+    if (passing < leaderGap) a = this.keepBehind(car, a, v0, passing);
+
     // Lanes ahead: slower sections and the first leader.
     let d = net.length[car.lane] - front;
     for (let k = 0; k < car.route.length && d < horizon; k++) {
       const lane = car.route[k];
-      const limit = net.speed[lane] * car.profile.speedFactor * urgency;
-      if (limit < v0 && v > limit) {
-        const allowed = approachSpeed(limit, d - 1, PLAN_DECEL);
-        if (allowed < v) a = Math.min(a, idmFree(p, v, allowed));
-      }
+      const limit = net.speed[lane] * pace;
+      let allowed = this.bendSpeed(lane, -d - car.length, -d, horizon, v);
+      if (limit < v0 && v > limit)
+        allowed = Math.min(allowed, approachSpeed(limit, d - 1, PLAN_DECEL * grip));
+      if (allowed < v) a = Math.min(a, idmFree(p, v, allowed, grip));
+      // Somebody who turns off here but whose tail is still in the way.
+      const tail = d + this.partingTail(lane, -Infinity);
+      if (tail < leaderGap) a = this.keepBehind(car, a, v0, tail);
       const lead = leaderGap === Infinity ? this.laneCars[lane][0] : undefined;
       if (lead && lead !== car) {
         leaderGap = d + lead.s - lead.length / 2;
-        const al = idmAccel(p, v, v0, leaderGap, v - lead.v);
+        const al = idmAccel(p, v, v0, leaderGap, v - lead.v, grip);
         if (al < a) {
           a = al;
           car.reason = 'leader';
@@ -519,10 +605,12 @@ export class TrafficSim {
       let mayGo = true;
       if (light === Light.red) mayGo = false;
       else if (light === Light.amber) {
-        if (car.amberCommit === gate) mayGo = true;
+        // Who still stands at the line, for want of a gap, goes only if there is time left to cross it.
+        if (car.amberCommit === gate) mayGo = v > 0.5 || this.timeLeft(car.gateApproach) > 1;
         else {
           const reach = v > 0.5 ? gateDist / v : Infinity;
-          mayGo = stoppingDecel(v, gateDist) > AMBER_STOP_DECEL && reach < this.timeLeft(car.gateApproach);
+          mayGo =
+            stoppingDecel(v, gateDist) > AMBER_STOP_DECEL * grip && reach < this.timeLeft(car.gateApproach);
           // A turner waiting at the line goes as the oncoming traffic stops ("sneaking").
           const turner = net.turn[gate] !== Turn.straight;
           if (!mayGo && turner && car.waitAtLine > 2 && gateDist < 1.5 && this.timeLeft(car.gateApproach) > 1)
@@ -534,7 +622,7 @@ export class TrafficSim {
       const first = leaderGap > gateDist;
       if (mayGo && first && gateDist < this.requestDistance(v)) this.request(car);
       if (mayGo && first) for (let g = 0; g < car.gates.length; g++) this.registerApproach(car, car.gates[g]);
-      const as = idmAccel(car.stopIdm, v, v0, gateDist, v);
+      const as = idmAccel(car.stopIdm, v, v0, gateDist, v, grip);
       if (as < a) {
         a = as;
         car.reason = light === Light.green ? 'junction' : 'light';
@@ -546,15 +634,15 @@ export class TrafficSim {
       // Already at the line when the amber comes: go now rather than lose the turn.
       const atLine = gateDist < 2.5 && this.timeLeft(car.gateApproach) > 1.2;
       const mustStop =
-        (light === Light.red && stoppingDecel(v, gateDist) <= RED_MAX_DECEL) ||
+        (light === Light.red && stoppingDecel(v, gateDist) <= RED_MAX_DECEL * grip) ||
         (light === Light.amber &&
           car.amberCommit !== gate &&
           !atLine &&
-          stoppingDecel(v, gateDist) <= AMBER_STOP_DECEL);
+          stoppingDecel(v, gateDist) <= AMBER_STOP_DECEL * grip);
       if (light === Light.amber && !mustStop) car.amberCommit = gate;
       if (mustStop) {
         this.releaseGates(car);
-        const as = idmAccel(car.stopIdm, v, v0, gateDist, v);
+        const as = idmAccel(car.stopIdm, v, v0, gateDist, v, grip);
         if (as < a) {
           a = as;
           car.reason = 'light';
@@ -565,18 +653,64 @@ export class TrafficSim {
     // Obstacles along the path (people, the player, stray vehicles).
     if (this.obstacles && this.obstacles.count > 0) a = Math.min(a, this.senseObstacles(car, v0, horizon));
 
+    // Easing off is enough for most bends; whoever comes faster brakes as hard as the way there demands.
+    if (this.bendBrake > BEND_BRAKE * grip) a = Math.min(a, -Math.min(this.bendBrake, 5 * grip));
+
     if (car.pullOver > 0) {
       // Toward the kerb: past the lane edge on wide lanes, within the lane where cars park.
       const w = net.width[car.lane];
       car.latTarget = Math.max(0, w / 2 - car.width / 2 - 0.15) + (w >= 3 ? 0.8 : 0);
-      a = Math.min(a, idmAccel(car.stopIdm, v, v0, 6 + v * 0.8, v));
+      a = Math.min(a, idmAccel(car.stopIdm, v, v0, 6 + v * 0.8, v, grip));
       car.reason = 'siren';
     } else if (car.latTarget > 0) car.latTarget = 0;
     if (car.hold) {
-      a = Math.min(a, v > 0.2 ? -6 : -1);
+      a = Math.min(a, v > 0.2 ? -6 * grip : -1);
       car.reason = 'hold';
     }
     car.accel = a;
+  }
+
+  /**
+   * Where the last car ends (m along connector `lane`) that took another way from the same lane and has not
+   * cleared this one yet, looking beyond `s`. Infinity: nobody. `partingSpeed` is how fast it drives.
+   */
+  private partingTail(lane: number, s: number): number {
+    let tail = Infinity;
+    for (const { lane: other, until } of this.net.partings[lane])
+      for (const o of this.laneCars[other]) {
+        const end = o.s - o.length / 2;
+        if (o.s <= s || end > until || end >= tail) continue;
+        tail = end;
+        this.partingSpeed = o.v;
+      }
+    return tail;
+  }
+
+  /**
+   * Gap (m) to the next car in the lane that this one is changing out of, as long as it is not past it sideways.
+   * Infinity: nobody. `partingSpeed` is how fast that one drives.
+   */
+  private gapInLaneLeft(car: TrafficCar): number {
+    const { net } = this;
+    if (Math.abs(car.lat) < 0.3) return Infinity;
+    const old = car.lat > 0 ? net.outer[car.lane] : net.inner[car.lane];
+    if (old < 0) return Infinity;
+    this.pose(car, this.point);
+    const { s, dist } = net.project(old, this.point.x, this.point.z, this.proj, car.s, 25);
+    for (const o of this.laneCars[old]) {
+      if (o === car || o.s <= s) continue;
+      if (dist > (car.width + o.width) / 2 + SIDE_GAP) return Infinity;
+      this.partingSpeed = o.v;
+      return o.s - o.length / 2 - s - car.length / 2;
+    }
+    return Infinity;
+  }
+
+  private keepBehind(car: TrafficCar, a: number, v0: number, gap: number): number {
+    const behind = idmAccel(car.profile.idm, car.v, v0, gap, car.v - this.partingSpeed, this.grip);
+    if (behind >= a) return a;
+    car.reason = 'leader';
+    return behind;
   }
 
   /**
@@ -613,7 +747,7 @@ export class TrafficSim {
   }
 
   private requestDistance(v: number): number {
-    return Math.min(45, Math.max(8, (v * v) / (2 * PLAN_DECEL) + 6));
+    return Math.min(45, Math.max(8, (v * v) / (2 * PLAN_DECEL * this.grip) + 6));
   }
 
   private request(car: TrafficCar): void {
@@ -711,7 +845,8 @@ export class TrafficSim {
 
   /** Gap acceptance: approaching traffic with right of way (or arriving clearly earlier) goes first. */
   private mustYield(car: TrafficCar, connector: number, dStop: number, priority: number): boolean {
-    const gapTime = Math.max(1.5, car.profile.gap - 0.12 * car.waitAtLine);
+    // Everything takes longer on a slippery road.
+    const gapTime = Math.max(1.5, car.profile.gap / this.pace - 0.12 * car.waitAtLine);
     const myEta = car.v > 0.5 ? dStop / car.v : dStop / 2 + 1;
     for (const k of this.net.conflicts[connector]) {
       const list = this.approaching[k];
@@ -765,7 +900,7 @@ export class TrafficSim {
         const along = this.sd[i] + dx * this.sdx[i] + dz * this.sdz[i] - o.radius;
         if (along < -0.5) break;
         const ov = Math.max(0, o.vx * this.sdx[i] + o.vz * this.sdz[i]);
-        const al = idmAccel(p, car.v, v0, Math.max(0.1, along), car.v - ov);
+        const al = idmAccel(p, car.v, v0, Math.max(0.1, along), car.v - ov, this.grip);
         if (al < a) {
           a = al;
           car.reason = 'obstacle';
@@ -868,6 +1003,7 @@ export class TrafficSim {
       car.clearing.push(from);
     }
     const to = car.route.shift() as number;
+    car.cameFrom = from;
     car.lane = to;
     if (net.connector[to] && net.junction[to] >= 0 && !car.admittedTo(to)) {
       // Entered without an admission (a physics car overshooting): count it in.
@@ -926,7 +1062,8 @@ export class TrafficSim {
     const outer = net.outer[lane];
     if (inner < 0 && outer < 0) return;
     const p = car.profile.idm;
-    const v0 = net.speed[lane] * car.profile.speedFactor * car.urgency;
+    const { grip } = this;
+    const v0 = net.speed[lane] * car.profile.speedFactor * car.urgency * this.pace;
     const current = this.laneAccel(car, lane, car.s, v0);
     let best = -1;
     let bestGain = 0.45;
@@ -953,15 +1090,16 @@ export class TrafficSim {
       if (follower) {
         const gap = ts - car.length / 2 - (follower.s + follower.length / 2);
         if (gap < 3) continue;
-        const af = idmAccel(follower.profile.idm, follower.v, net.speed[target], gap, follower.v - car.v);
-        if (af < -2.5) continue;
+        const its = net.speed[target] * this.pace;
+        const af = idmAccel(follower.profile.idm, follower.v, its, gap, follower.v - car.v, grip);
+        if (af < -2.5 * grip) continue;
       }
       let gain: number;
       if (leader) {
         const gap = leader.s - leader.length / 2 - (ts + car.length / 2);
         if (gap < 3) continue;
-        gain = idmAccel(p, car.v, v0, gap, car.v - leader.v) - current;
-      } else gain = idmFree(p, car.v, v0) - current;
+        gain = idmAccel(p, car.v, v0, gap, car.v - leader.v, grip) - current;
+      } else gain = idmFree(p, car.v, v0, grip) - current;
       gain += target === outer ? 0.12 : -0.12; // keep right unless passing
       if (gain > bestGain) {
         bestGain = gain;
@@ -987,8 +1125,8 @@ export class TrafficSim {
     const p = car.profile.idm;
     for (const o of this.laneCars[lane]) {
       if (o === car || o.s <= s) continue;
-      return idmAccel(p, car.v, v0, o.s - o.length / 2 - (s + car.length / 2), car.v - o.v);
+      return idmAccel(p, car.v, v0, o.s - o.length / 2 - (s + car.length / 2), car.v - o.v, this.grip);
     }
-    return idmFree(p, car.v, v0);
+    return idmFree(p, car.v, v0, this.grip);
   }
 }

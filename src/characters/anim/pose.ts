@@ -83,6 +83,14 @@ export function multiplyInto(
   out[oo + 3] = aw * bw - ax * bx - ay * by - az * bz;
 }
 
+/** out = the opposite turn of a. */
+export function conjugateInto(a: Float32Array, ao: number, out: Float32Array, oo: number): void {
+  out[oo] = -a[ao];
+  out[oo + 1] = -a[ao + 1];
+  out[oo + 2] = -a[ao + 2];
+  out[oo + 3] = a[ao + 3];
+}
+
 /**
  * out = blend(a, b, t) per bone (normalised lerp along the shortest arc). With a mask, only bones
  * whose mask entry is non-zero are blended; others copy `a`.

@@ -7,16 +7,17 @@ import type { FixedContext, FixedSystem } from '../../ecs/scheduler';
 import { Group, interactionGroups } from '../../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../../physics/physics-world';
 import { createExitSpot, type ExitSpots } from '../../vehicles/recovery/exit-spots';
-import { RECOVERY } from '../../vehicles/recovery/vehicle-recovery';
+import { isJammed, RECOVERY } from '../../vehicles/recovery/vehicle-recovery';
 import { RaycastVehicle } from '../../vehicles/sim/raycast-vehicle';
 import type { VehicleDef } from '../../vehicles/vehicle-def';
 import { seatDriver } from '../../vehicles/seats';
 import type { VehicleInstance, VehicleManager } from '../../vehicles/vehicle-manager';
 import type { DistrictId } from '../../world/gen/types';
+import { BackOut } from './back-out';
 import type { IdmParams } from './idm';
 import { createLanePoint, type LaneNetwork, Turn } from './lane-network';
 import { ObstacleField } from './obstacles';
-import { drivePhysicsCar } from './physics-driver';
+import { bodyForward, drivePhysicsCar } from './physics-driver';
 import { type DriverProfile, type TrafficCar, TrafficSim } from './traffic-sim';
 
 /** Which models drive where (content data). */
@@ -68,6 +69,8 @@ export interface TrafficDeps {
   view: () => TrafficView;
   /** Desired number of cars right now (density for the hour and district, already capped). */
   target: () => number;
+  /** Grip of the roads in this weather, 1 when they are dry. */
+  grip: () => number;
   /** Adds everything traffic must not drive into this tick (people, the player, stray vehicles). */
   fillObstacles: (field: ObstacleField, traffic: ReadonlySet<VehicleInstance>) => void;
 }
@@ -88,12 +91,14 @@ interface Entry {
   honkTimer: number;
   /** Lateral distance from the plan last tick (physics). */
   deviation: number;
+  /** Backing away from something it was pushed against (physics). */
+  out: BackOut;
 }
 
 export interface TrafficCounters {
   spawned: number;
   despawned: number;
-  /** Removed by the gridlock detector (stuck out of view). */
+  /** Removed because they were stuck, out of view. */
   gridlockRemovals: number;
   /** Handed over to the player or abandoned after a crash / gunfire. */
   released: number;
@@ -104,8 +109,16 @@ export interface TrafficCounters {
 
 const GROUND = interactionGroups(0xffff, Group.WORLD);
 const BLOCKERS = interactionGroups(0xffff, Group.VEHICLE | Group.CHARACTER | Group.RAGDOLL);
+const BEHIND = interactionGroups(0xffff, Group.WORLD | Group.PROP | Group.VEHICLE | Group.CHARACTER);
+/** Backing up they look this far behind them (m), at this height, with a ray near either side of the car. */
+const LOOK_BACK = { reach: 6, height: 0.75, sides: [-0.45, 0.45] } as const;
+/** Farther away than this (m) drivers are animated only in every fourth picture. */
+const DETAILED_DRIVER = 30;
 /** A hit that changes a car's speed by this much shakes its driver (m/s). */
 const KNOCK = 0.5;
+/** A car that plans to speed up by this much (m/s²) means to drive on. */
+const WANTS_ON = 0.3;
+const heading = { x: 0, z: 1 };
 /** After a daze they need this long before they do anything (s). */
 const COMES_ROUND = 1.5;
 
@@ -219,6 +232,15 @@ export class TrafficManager {
         const lame = this.outOfOrder(e) && e.sim.speed < 1;
         if (v.attitude === 'wheels' ? e.deviation > 7 || lame : v.overturned > RECOVERY.climbOutAfter)
           e.quits = true;
+        // Jammed for good: gone if nobody sees it, else left where it is.
+        if (isJammed(v)) {
+          if (!this.isSeen(v)) {
+            this.despawn(e);
+            this.counters.gridlockRemovals++;
+            continue;
+          }
+          e.quits = true;
+        }
       }
       const driver = v.occupant;
       if (driver && !driver.alive) {
@@ -244,11 +266,12 @@ export class TrafficManager {
     // 2) Plan.
     this.obstacles.clear();
     this.deps.fillObstacles(this.obstacles, this.trafficSet);
+    this.sim.grip = this.deps.grip();
     this.sim.step(dt, ctx.time);
     // 3) Act.
     for (const e of this.entries) {
       const car = e.car;
-      if (e.mode === 'physics') drivePhysicsCar(this.sim, car, e.sim);
+      if (e.mode === 'physics') this.drive(e, dt);
       else this.moveKinematic(e, dt);
       e.vehicle.indicator = this.indicatorFor(car);
       if (car.blockedByObstacle > 2.5 && car.obstacleIsVehicle) {
@@ -280,6 +303,47 @@ export class TrafficManager {
   }
 
   // ---- motion ---------------------------------------------------------------------------------
+
+  /** The pedals and the wheel of a car with real physics: along its lane, or away from what holds it. */
+  private drive(e: Entry, dt: number): void {
+    const { car, sim, out } = e;
+    const c = sim.controls;
+    const speed = sim.telemetry.forwardSpeed;
+    if (out.active && !car.hold && out.step(dt, speed, this.roomBehind(sim))) {
+      c.throttle = 0;
+      c.brake = 1;
+      c.steer = out.steer;
+      c.handbrake = false;
+      c.allowReverse = c.wantsOn = true;
+      return;
+    }
+    drivePhysicsCar(this.sim, car, sim);
+    c.wantsOn = !car.hold && car.accel > WANTS_ON;
+    const { x, z } = sim.body.translation();
+    if (out.watch(dt, x, z, speed, c.wantsOn)) out.start(x, z, Math.sign(c.steer) || 1);
+  }
+
+  /** Free metres behind a car. */
+  private roomBehind({ body, def }: RaycastVehicle): number {
+    const { reach, height, sides } = LOOK_BACK;
+    const { x, y, z } = body.translation();
+    bodyForward(body.rotation(), heading);
+    const rear = def.wheelbase / 2 + def.rearOverhang;
+    let room: number = reach;
+    for (const side of sides) {
+      const rx = x - heading.x * rear - heading.z * side * def.width;
+      const rz = z - heading.z * rear + heading.x * side * def.width;
+      const { physics } = this.deps;
+      if (physics.castRay(rx, y + height, rz, -heading.x, 0, -heading.z, room, this.hit, BEHIND, body))
+        room = this.hit.distance;
+    }
+    return room;
+  }
+
+  private isSeen({ sim, def }: VehicleInstance): boolean {
+    const { x, y, z } = sim.body.translation();
+    return this.deps.npcs.onlooker?.sees(x, y, z, def.height, def.length / 2) ?? false;
+  }
 
   private moveKinematic(e: Entry, dt: number): void {
     const car = e.car;
@@ -426,7 +490,8 @@ export class TrafficManager {
       }
     }
     if (this.deps.rules.majorRoadOnly.includes(pick) && net.rank[lane] < 2) return null;
-    return this.deps.catalogue.find((d) => d.id === pick && d.kind === 'car') ?? null;
+    const def = this.deps.catalogue.find((d) => d.id === pick && d.kind === 'car');
+    return def && this.sim.hasRoom(lane, def.length) ? def : null;
   }
 
   private spawn(def: VehicleDef, lane: number, s: number, view: TrafficView): boolean {
@@ -473,6 +538,7 @@ export class TrafficManager {
       fleeing: 0,
       honkTimer: 0,
       deviation: 0,
+      out: new BackOut(),
     };
     v.sim.setKinematic(true);
     this.entries.push(e);
@@ -534,6 +600,7 @@ export class TrafficManager {
     if (!e) return false;
     if (e.mode === 'kinematic' && !this.promote(e)) return false;
     if (!vehicle.occupant) this.seatDriver(e);
+    if (vehicle.occupant) vehicle.occupant.animStride = 1;
     this.forget(e);
     vehicle.owner = 'free';
     vehicle.hazard = false;
@@ -579,6 +646,7 @@ export class TrafficManager {
         this.deps.npcs.remove(v.occupant, 'vehicle');
         v.occupant = null;
       }
+      if (v.occupant) v.occupant.animStride = d2 < DETAILED_DRIVER ** 2 ? 1 : 4;
     }
   }
 

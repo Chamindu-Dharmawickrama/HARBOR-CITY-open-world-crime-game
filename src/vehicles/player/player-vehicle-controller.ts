@@ -53,8 +53,9 @@ export const DRIVE = {
   wetExit: 0.25,
   /** A motorbike this far under water no longer carries its rider (they swim). */
   bikeSwim: 0.3,
-  /** Eye above the seat point: car, motorbike (m). */
+  /** Eye above the seat point: car (at least so far below the roof), motorbike (m). */
   eyeCar: 1.08,
+  eyeUnder: 0.13,
   eyeBike: 1.45,
 } as const;
 
@@ -89,6 +90,7 @@ export class PlayerVehicleController {
     door: new THREE.Vector3(),
     blend: 0,
     clip: 'sitDrive',
+    room: null,
     steer: 0,
     hidden: false,
   };
@@ -696,6 +698,7 @@ export class PlayerVehicleController {
     seat.body = v.sim.body;
     seat.seat.copy(v.view.model.seat);
     seat.clip = v.def.kind === 'bike' ? 'sitRide' : 'sitDrive';
+    seat.room = v.view.model.room;
     seat.blend = 0;
     seat.door.copy(this.exitPointLocal(v));
   }
@@ -780,9 +783,10 @@ export class PlayerVehicleController {
   }
 }
 
-/** Height of the driver's eyes above the seat point. */
-function eyeLift(v: VehicleInstance): number {
-  return v.def.kind === 'bike' ? DRIVE.eyeBike : DRIVE.eyeCar;
+/** Height of the driver's eyes above the seat point; under a low roof they sit lower. */
+function eyeLift({ def, view }: VehicleInstance): number {
+  const roof = view.model.room?.roof ?? Infinity;
+  return def.kind === 'bike' ? DRIVE.eyeBike : Math.min(DRIVE.eyeCar, roof - DRIVE.eyeUnder);
 }
 
 /**

@@ -26,7 +26,7 @@ import {
 import type { ClipLibrary } from '../anim/clip';
 import { motionStyleFor } from '../anim/motion-style';
 import { Pose } from '../anim/pose';
-import { placeInSeat, type SeatOverride } from '../anim/seat';
+import { fitToSeat, placeInSeat, SITS_FROM, type SeatOverride } from '../anim/seat';
 import { slumpToward } from '../anim/seated-slump';
 import {
   CharacterMotor,
@@ -315,6 +315,11 @@ export class NpcCharacter {
     return this.health > 0;
   }
 
+  /** On the ground after a fall, for now or for good. */
+  get liesStill(): boolean {
+    return this.state === 'down' || this.state === 'dead';
+  }
+
   /** Going down, lying on the ground or flying through the air. */
   get knockedDown(): boolean {
     return (
@@ -464,6 +469,7 @@ export class NpcCharacter {
 
   private leaveSeat(): void {
     this.seat = null;
+    this.animStride = 1;
     this.vehicleId = -1;
     this.dazed = this.slumped = 0;
   }
@@ -624,7 +630,7 @@ export class NpcCharacter {
       this.stepDying(dt, transforms);
       return;
     }
-    if (this.state === 'down' || this.state === 'dead') {
+    if (this.liesStill) {
       const v = this.pelvis;
       if (this.lying.isCarriedOff(v)) this.pendingKnock = { vx: v.x, vy: v.y, vz: v.z };
       if (this.state === 'down') this.wounded?.step(dt);
@@ -728,7 +734,7 @@ export class NpcCharacter {
     if (seat) {
       placeInSeat(seat, now, local, quat);
       this.view.setTransformQuat(local.x, local.y, local.z, quat);
-      input.seatedClip = seat.blend > 0.2 ? seat.clip : null;
+      input.seatedClip = seat.blend > SITS_FROM ? seat.clip : null;
       input.steer = seat.steer;
       if (!this.alive && this.slumped >= 1) {
         // Killed at the wheel: no more animation.
@@ -774,7 +780,10 @@ export class NpcCharacter {
     if (this.state !== 'dying') input.gesture = this.knockedDown ? null : this.gesture;
     input.limp = seat ? 0 : this.injury.limp;
     this.animator.update(input, due, this.pose);
-    if (seat) this.slumped = slumpToward(this.slumped, !this.awake, due, this.pose);
+    if (seat) {
+      fitToSeat(seat, this.pose, this.view.scale);
+      this.slumped = slumpToward(this.slumped, !this.awake, due, this.pose);
+    }
     this.view.applyPose(this.pose);
     if (this.view.near && !seat) this.plantFeet(due);
   }

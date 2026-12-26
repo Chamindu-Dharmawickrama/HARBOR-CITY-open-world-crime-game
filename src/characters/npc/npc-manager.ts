@@ -172,6 +172,14 @@ export class NpcManager {
     this.ragdolls.push(npc);
   }
 
+  /** Someone who lies still can be moved again, if a ragdoll is free. */
+  loosen(npc: NpcCharacter): void {
+    if (npc.ragdoll || !npc.liesStill) return;
+    if (this.ragdolls.length >= this.maxRagdolls && !this.makeRoom()) return;
+    npc.startRagdoll(this.physics, 0, 0, 0);
+    this.ragdolls.push(npc);
+  }
+
   /** Ends one ragdoll early: the one that has lain still for longest, else the farthest one nobody sees. */
   private makeRoom(): boolean {
     let best = -1;

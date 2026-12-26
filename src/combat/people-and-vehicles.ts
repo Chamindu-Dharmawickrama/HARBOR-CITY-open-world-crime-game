@@ -28,6 +28,14 @@ export const STRUCK = {
   radius: 0.28,
   /** Someone pushed along by the nose or the tail slips off sideways at this share of its speed. */
   slip: 0.6,
+  /**
+   * Who lies still is loose again when a vehicle this fast (m/s) will be over them within this time (s); limbs reach
+   * this far from the hips (m), and they lie at most this much above or below it (m).
+   */
+  drivesOver: 0.3,
+  soon: 0.25,
+  limbs: 0.9,
+  level: 1.6,
 } as const;
 
 export type StruckResult = GameEvents['person:struck']['result'];
@@ -63,6 +71,8 @@ export class PeopleAndVehicles {
   /** Everybody on foot in this step, and where (x, z). */
   private readonly walkers: CombatTarget[] = [];
   private readonly places: number[] = [];
+  /** Everybody who lies on the ground. */
+  private readonly lying: CombatTarget[] = [];
 
   constructor(
     private readonly physics: PhysicsWorld,
@@ -77,13 +87,16 @@ export class PeopleAndVehicles {
   /** After everybody has moved, before the physics step. */
   fixedUpdate(dt: number): void {
     for (const [t, blow] of this.recent) if ((blow.left -= dt) <= 0) this.recent.delete(t);
-    const { walkers, places } = this;
-    walkers.length = places.length = 0;
+    const { walkers, places, lying } = this;
+    walkers.length = places.length = lying.length = 0;
     for (const t of this.targets.list) {
-      if (!t.alive || t.down || t.vehicleId >= 0 || !t.hittable) continue;
+      if (t.vehicleId >= 0 || !t.hittable) continue;
+      if (t.down) lying.push(t);
+      if (!t.alive || t.down) continue;
       walkers.push(t);
       places.push(t.feet.x, t.feet.z);
     }
+    if (lying.length > 0) this.loosenUnder();
     if (walkers.length === 0) return;
     for (const v of this.vehicles.vehicles) {
       const { def, sim } = v;
@@ -116,6 +129,37 @@ export class PeopleAndVehicles {
           velocity.x * way.nx + velocity.z * way.nz - Math.max(0, own.x * way.nx + own.z * way.nz);
         if (speed >= STRUCK.nudged) this.strike(v, t, speed, dt);
         if (inside && !t.down && this.onOwnFeet(t)) this.shove(t, dt);
+      }
+    }
+  }
+
+  /** Vehicles that drive over somebody feel them, and move them. */
+  private loosenUnder(): void {
+    for (const { def, sim, righting } of this.vehicles.vehicles) {
+      if (def.kind === 'boat' || righting || sim.speed < STRUCK.drivesOver) continue;
+      sim.body.translation(at);
+      sim.body.rotation(turn);
+      sim.body.linvel(velocity);
+      const fx = 2 * (turn.x * turn.z + turn.w * turn.y);
+      const fz = 1 - 2 * (turn.x * turn.x + turn.y * turn.y);
+      const beside = def.width / 2;
+      const along = def.length / 2;
+      for (const t of this.lying) {
+        const { x, y, z } = t.feet;
+        if (Math.abs(y - at.y) > STRUCK.level) continue;
+        // Where they are, seen from the vehicle, now and in a moment: roughly, then every limb.
+        for (const time of [0, STRUCK.soon]) {
+          const cx = at.x + velocity.x * time;
+          const cz = at.z + velocity.z * time;
+          const dx = x - cx;
+          const dz = z - cz;
+          if (Math.abs(dx * fx + dz * fz) > along + STRUCK.limbs) continue;
+          if (Math.abs(dx * fz - dz * fx) > beside + STRUCK.limbs) continue;
+          t.hitboxes.update();
+          if (!t.hitboxes.inRectangle(cx, cz, fx, fz, along, beside)) continue;
+          t.loosen();
+          break;
+        }
       }
     }
   }

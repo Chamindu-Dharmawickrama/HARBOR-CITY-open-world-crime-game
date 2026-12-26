@@ -18,6 +18,7 @@ import type { FixedContext, FixedSystem, RenderSystem } from '../ecs/scheduler';
 import { Group, interactionGroups } from '../physics/collision-groups';
 import { createRayHit, type PhysicsWorld } from '../physics/physics-world';
 import { createExitSpot, type ExitSpots } from '../vehicles/recovery/exit-spots';
+import { isJammed, type VehicleRecovery } from '../vehicles/recovery/vehicle-recovery';
 import { RaycastVehicle } from '../vehicles/sim/raycast-vehicle';
 import type { VehicleDef } from '../vehicles/vehicle-def';
 import { seatDriver } from '../vehicles/seats';
@@ -27,7 +28,7 @@ import type { CrimeDef } from './crime-def';
 import { NO_RESPONSE, officersShoot, responseFor, type PoliceResponse } from './dispatch';
 import { HELI, HeliFlight, HeliView, type HeliMaterials, type Skyline } from './helicopter';
 import { emptyLocation, type LaneRouter } from './lane-router';
-import { emptyOrders, PursuitDriver, type PursuitOrders } from './pursuit-driver';
+import { emptyOrders, patienceWith, PursuitDriver, type PursuitOrders, type Sensed } from './pursuit-driver';
 import { carsAcross, emptyPlan, planRoadblock, type BlockPlace, type RoadblockPlan } from './roadblocks';
 import type { SpikeStrip, SpikeStrips } from './spike-strips';
 import type { WantedState } from './wanted';
@@ -85,6 +86,8 @@ export interface PoliceDeps {
   physics: PhysicsWorld;
   /** Safe places to get out of a car, however it lies. */
   exits: ExitSpots;
+  /** Gets jammed cars out. */
+  recovery: VehicleRecovery;
   bus: EventBus<GameEvents>;
   net: LaneNetwork;
   router: LaneRouter;
@@ -126,6 +129,9 @@ const CREW_CLIMBS_OUT = 0.8;
 /** With nobody awake at the wheel a car rolls out like this (brake); the others wait for the driver this long (s). */
 const ROLLS_OUT = 0.25;
 const CREW_WAITS = 6;
+/** They drive on with this many flat tyres, and leave a jammed car this close to the player (m). */
+const CREW_FLATS = 1;
+const CREW_WALKS = 90;
 
 type CarState = 'respond' | 'deployed' | 'roadblock';
 
@@ -509,7 +515,7 @@ export class PoliceManager {
         this.removeCar(c);
         continue;
       }
-      if (c.state !== 'respond') continue;
+      if (c.state !== 'respond' || v.righting) continue;
       v.siren = level > 0;
       const o = c.orders;
       if (v.attitude !== 'wheels') {
@@ -528,8 +534,8 @@ export class PoliceManager {
         if (lasts && c.sim.speed < 1 && level > 0) this.deploy(c, p);
         continue;
       }
-      if (!c.sim.complete) {
-        // Lost a wheel: on foot from here, once it stands.
+      if (!c.sim.complete || c.sim.flats > CREW_FLATS) {
+        // Lost a wheel, or drove over spikes: on foot from here, once it stands.
         o.kind = 'stop';
         c.driver.drive(dt, o);
         if (c.sim.speed < 1 && ((level > 0 && this.deploy(c, p)) || out) && c.state === 'respond')
@@ -540,6 +546,12 @@ export class PoliceManager {
         o.kind = 'stop';
         c.driver.drive(dt, o);
         continue;
+      }
+      // Jammed, and backing out has not helped: back on the road unseen, or on foot from here.
+      if (isJammed(v)) {
+        if (this.deps.recovery.helpOut(v)) c.driver.reset();
+        else if (d < CREW_WALKS && c.sim.speed < 1 && !out) this.deploy(c, p);
+        if (v.righting || c.state !== 'respond') continue;
       }
       // Orders.
       o.maxSpeed = c.kind === 'cruiser' ? 46 : c.kind === 'swat' ? 30 : 27;
@@ -755,8 +767,8 @@ export class PoliceManager {
     v.owner = 'free';
     sim.controls.allowReverse = false;
     const deps = this.deps;
-    const driver = new PursuitDriver(sim, deps.router, (x, y, z, dx, dz, half, max) =>
-      this.ahead(sim, x, y, z, dx, dz, half, max),
+    const driver = new PursuitDriver(sim, deps.router, (x, y, z, dx, dz, half, max, sensed) =>
+      this.ahead(sim, x, y, z, dx, dz, half, max, sensed),
     );
     const unit: CarUnit = {
       kind,
@@ -805,6 +817,7 @@ export class PoliceManager {
     dz: number,
     half: number,
     max: number,
+    sensed: Sensed,
   ): number {
     const physics = this.deps.physics;
     const p = this.deps.player();
@@ -818,7 +831,9 @@ export class PoliceManager {
       const body = c?.parent();
       if (body && target && body.handle === target.handle) continue;
       if (body && p.target.body && body.handle === p.target.body.handle) continue;
-      free = Math.min(free, this.hit.distance);
+      if (this.hit.distance >= free) continue;
+      free = this.hit.distance;
+      sensed.patience = patienceWith(c, this.deps.vehicles);
     }
     return free;
   }

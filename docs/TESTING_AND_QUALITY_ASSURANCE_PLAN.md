@@ -206,6 +206,11 @@ removes the mark. When a test starts to pass by accident, Vitest reports that as
 | `occupants.int.test.ts` | REG-V09 |
 | `traces.int.test.ts` | REG-V10 |
 | `forces.int.test.ts` | REG-R07 |
+| `city-traffic.int.test.ts` | P3-08: ten minutes of rain; REG-K15 with real cars |
+| `pursuit-drives.int.test.ts` | P3-08: police cars at full speed through the city, dry, wet and with a flat tyre |
+| `jammed.int.test.ts` | REG-V11 |
+| `wheels.int.test.ts` | REG-V12 |
+| `seats.int.test.ts` | REG-V13 |
 | `people-and-cars.int.test.ts` | REG-K03, REG-K05 to REG-K07, REG-S02 |
 | `falls.int.test.ts` | REG-K04, REG-C01 |
 | `display-rate.int.test.ts` | REG-R01, REG-R02, PV-7 |
@@ -271,7 +276,7 @@ owner asked for.
 | INV-1 | A vehicle does not turn its wheels while it stands still | Below 0.1 m/s and without throttle: wheels below 0.05 rad/s | `vehicle-world.int.test.ts` (engine idling, all three kinds of drive, reverse gear) | Traffic at a red light, after a crash, on slopes, after being righted, and the *drawn* wheel |
 | INV-2 | People do not disappear unexpectedly | Nobody is removed while in view and larger than a few pixels | Nothing | Record a reason for each removal; REG-N09, REG-F01 |
 | INV-3 | Characters do not shake in normal movement | No reversal of heading, height within 4 mm per step on level ground | `crowd.int.test.ts`, `character-motor.int.test.ts`, `people.spec.ts` | Slopes, stairs, crowds at an obstacle, 90 and 144 Hz (REG-R01) |
-| INV-4 | Vehicles behave correctly after rolling over | They can be righted or left, and drive on | `vehicle-recovery.int.test.ts`, `rollover.int.test.ts`, `rollover.spec.ts` | Damage from the landing (REG-V03), damage that stays (REG-V11), AI drivers |
+| INV-4 | Vehicles behave correctly after rolling over | They can be righted or left, and drive on | `vehicle-recovery.int.test.ts`, `rollover.int.test.ts`, `rollover.spec.ts` | – |
 | INV-5 | Characters and vehicles interact correctly with water | They float, sink, swim and drown by the rules | `hull-water.int.test.ts`, `boat-sim.int.test.ts`, `character-motor.int.test.ts`, `water.spec.ts` | Ragdolls, props and traffic cars that fall into the water |
 | INV-6 | Collisions trigger the right responses | Each pair of bodies in section 8.2 has its result | One wall crash, one pedestrian, one prop | The whole matrix |
 | INV-7 | Sound corresponds to the physical event | One sound per event, right material, at most two frames late | `footsteps.test.ts` and `m9-audio.spec.ts` for steps and sirens | Crashes, scraping, glass, props, bodies (REG-A01, REG-A04) |
@@ -306,6 +311,7 @@ section 4.
 | **REG-K11** | Sedan at 40 and 60 km/h along a flat wall, at 10 to 34° | Every push is square to the wall, ± 3° | Up to 20° off, up to 9 m/s against the way of the car | Rig | P3-02 |
 | **REG-K13** | All lanes of three cities, all props | Nothing lower than 3 m within 1.25 m of the middle of a lane | 36 props in the way | City data | P3-08 |
 | **REG-K14** | All ways through the junctions of three cities; a car at the end of every lane | None folds back; no car stays behind on its lane | 17 to 36 folded per city, cars lost on 3 lanes | City data, traffic model | P3-08 |
+| **REG-K15** | Ways of junctions side by side; a car turns off in front of another; a car passes another | Crossing ways are known; the bodies never touch | 56 crashes in 10 minutes, 80 in the rain | City data, traffic model, Rig | P3-08 |
 
 ### Vehicles
 
@@ -321,8 +327,9 @@ section 4.
 | **REG-V08** | Steady bend, braking and a swerve from side to side, per class | Roll 2 to 6° per g by class, sedan 3 to 4°; dive by class; level again within 1.6 s; at most 14° from upright; all other targets unchanged | 0.5 to 1.2° | Rig | P3-02 |
 | **REG-V09** | Driver in a wall crash at 30, 60, 100 and 130 km/h | None at 30, severe above 100, never less with more speed | No injury | Rig, Browser | P3-05 |
 | **REG-V10** | Full braking from 80 km/h; sliding along a wall; driving on grass | A mark of at least 10 m, sparks, dust; one draw for all marks | Nothing | Rig, Browser | P3-06 |
-| **REG-V11** | A damaged car is righted; an AI car is jammed | Damage and missing wheel stay; the AI car is free within 30 s | Repaired; AI cars not covered | Rig | P3-08 |
-| **REG-V12** | A car on top of a car and of a body; a wheel over a bin | The lower one feels the weight, the wheel is lifted; the stack rests after 10 s | No force | Rig | P3-08 |
+| **REG-V11** | A damaged car is righted; an AI car is jammed: something in its way, a parked car, its nose at a wall, walls all round | Damage and missing wheel stay; the AI car is free within 30 s | Repaired; AI cars not covered | Rig | P3-08 |
+| **REG-V12** | A car on top of a car; the lower one drives off; wheels over a flat slab and over somebody who lies there | The lower one feels the weight (± 5 %), the wheel is lifted; the stack rests after 10 s | No force | Rig | P3-08 |
+| **REG-V13** | People of 1.55 to 1.95 m on every seat of every car | Shoes at most 4 cm under the cabin floor, 2 cm of air above the head, hands on the wheel | 26 to 33 cm too low, up to 21 cm through the roof | Rig | P3-08 |
 | **REG-S09** | The player leaves a car with a running engine, or one on its roof, by 330 m and comes back | It stands where it was, ± 10 cm | Fell out of the world | City | P1-15 |
 
 ### Characters

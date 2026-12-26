@@ -48,6 +48,8 @@ finding is fixed; its text below still describes the state at the audit.
 | K-12 | The police cars of a roadblock fly into the air | High | test, play | P3-03, done |
 | K-13 | Traffic lights and bins stand in the way of the traffic | Medium | test | P3-08, done |
 | K-14 | Some ways through junctions cannot be driven | Medium | test | P3-08, done |
+| K-15 | Cars of the traffic do not see each other where two junctions, a turn or an overtaking car meet | Medium | test | P3-08, done |
+| K-16 | A wedge of open ground, 12 cm high, between two junctions | Low | test | open |
 | V-01 | Wheels never come off | Medium | test | P1-08, done |
 | V-02 | Damage saturates at walking-to-town speeds | High | test, play | P1-08, done |
 | V-03 | Landing on the roof does no damage | High | test | P1-08, done |
@@ -58,9 +60,10 @@ finding is fixed; its text below still describes the state at the audit.
 | V-08 | Bodies hardly roll or dive | Medium | test | P3-02, done |
 | V-09 | Crashes never hurt the people inside | Medium | code | P3-05, done |
 | V-10 | No tyre marks, tyre smoke, dust, spray or scrape sparks | Medium | code | P3-06, done |
-| V-11 | Recovery repairs wheels; only the player's car can be "stuck" | Low | code | P3-08 |
-| V-12 | Wheels push nothing and do not feel props | Low | code | P3-08 |
-| V-13 | The driver's shoes stick out under the floor of the car | Low | play | P3-08 |
+| V-11 | Recovery repairs wheels; only the player's car can be "stuck" | Low | code | P3-08, done |
+| V-12 | Wheels push nothing and do not feel props | Low | code | P3-08, done |
+| V-13 | The driver's shoes stick out under the floor of the car | Low | play | P3-08, done |
+| V-14 | The hands of a motorbike rider are beside the tank, not on the handlebar | Low | play | open |
 | C-01 | The ragdoll limit freezes people in mid-air | High | test | P1-06, done |
 | C-02 | Ragdolls are limp and their ball joints have no limits | Medium | code | P2-07, done |
 | C-03 | Locomotion knows the speed but not the direction | High | code | P2-05, done |
@@ -223,7 +226,7 @@ at 7 to 23 m/s and the engine stays above 94 % (E40).
 
 **Added in P1-01.** In the test with real deliveries a van runs wide in a bend, touches a bin and stands in front of it
 until the time is up. The bin does not give way, and `PursuitDriver` only counts itself as stuck while it wants to drive
-faster than 3 m/s, which an obstacle right ahead prevents. The recovery of AI cars is P3-08.
+faster than 3 m/s, which an obstacle right ahead prevents. Fixed in P3-08: it backs out and drives round.
 
 **Risk.** Props freed by a near miss would fall over for no reason, so the test needs the real path and a minimum
 speed. Trees, containers and bollards must stay fixed. A flying lamp can hit people, which then needs K-05.
@@ -829,6 +832,27 @@ longer, a police or mission car that planned its route anew inside a junction co
 on from the one it has begun. **Risk.** Medium: every route in the city changes a little. The missions, jobs and timed drives
 were tested again.
 
+### K-15 · Cars of the traffic do not see each other
+
+Confirmed (test) · Found and fixed in P3-08 · Test: REG-K15
+
+**What happens.** In ten minutes of traffic with real cars there were 56 crashes on dry roads and 80 in the rain, nearly all
+in or beside junctions. **Why.** A car knew only who drives on its own lane and through its own junction. It did not see a car
+in a neighbouring junction that reaches into this one, the tail of a car that turns off in front of it, or the car it
+pulls out to pass. Besides that it knew no bends: it took every one at the speed of the lane. **Responsible.** `LaneNetwork`
+(crossings of ways), `TrafficSim`. **Fix.** Ways that cross are found over junction borders too, whoever drives behind a car
+that turns off or is being passed keeps behind its tail, and every lane knows its bends. **Now.** No crash in ten minutes of rain
+at five places. **Risk.** Medium: the traffic flows a little slower.
+
+### K-16 · A wedge of open ground between two junctions
+
+Confirmed (test) · Found in P3-08 · Open
+
+**What happens.** Near (32, 68) a wedge of ground, up to 12 cm high, stands between the surfaces of two junctions, right on a
+lane. Low cars touch it and lose a little speed. **Why.** The surfaces of the two junctions do not quite meet, and the open ground
+shows in the gap. **Fix.** Close the gap between junction surfaces that touch (Phase 4, with the other work on the
+ground). **Risk.** Changes the ground of the whole city a little.
+
 ### V-01 · Wheels never come off
 
 Confirmed (test) · Fix: P1-08 · Test: REG-V01
@@ -1225,9 +1249,10 @@ run per phase. **Risk.** The reference laptop often has background load; compare
 | ID | What happens | Why, and where | Also affected | Fix | Risk |
 |---|---|---|---|---|---|
 | K-09 | One sinks into the pitched roofs of 629 houses and through the 27 sawtooth roofs | `buildingHulls()` ends at the top of the walls | Bodies, grenades, anyone who gets up there | Add a wedge per roof (P4-07) | More hull points per chunk |
-| V-11 | Righting a car also puts torn-off wheels back; only the player's car is recognised as stuck | `VehicleRecovery.setDown()` re-attaches wheels; `stuck` is only counted for the player | Damage model, traffic | Keep the damage, let AI cars use recovery (P3-08) | A three-wheeled car must still be able to drive away |
-| V-12 | A car on top of a body or another car does not press on it; wheels do not feel props | `RaycastVehicle` applies the wheel force only to itself; `WHEEL_RAY_GROUPS` leaves props out | Pile-ups, debris under a car | Apply the opposite force to dynamic bodies (P3-08) | Jitter in stacks |
-| V-13 | The driver's shoes stick out under the floor, seen on the sedan from the side; in the sports car (vireo) the head comes through the roof | Not looked into: the seated pose or the height of the seat. Found in P3-02 and P3-04, older than both | Any car with a person in it | Measure the feet against the floor for every model (P3-08) | None |
+| V-11 | Righting a car also puts torn-off wheels back; only the player's car is recognised as stuck | `VehicleRecovery.setDown()` re-attaches wheels; `stuck` is only counted for the player | Damage model, traffic | Done in P3-08: damage stays, cars with an AI driver back out, drive round or are helped | A three-wheeled car must still be able to drive away: tested |
+| V-12 | A car on top of a body or another car does not press on it; wheels do not feel props | `RaycastVehicle` applies the wheel force only to itself; `WHEEL_RAY_GROUPS` leaves props out. Whoever lies still has no body in the simulation at all | Pile-ups, debris under a car | Done in P3-08: the opposite force goes to whatever carries the wheel; people who lie still are solid again when a vehicle comes over them | Jitter in stacks: they come to rest within 4 s |
+| V-13 | The driver's shoes stick out under the floor, seen on the sedan from the side; in the sports car (vireo) the head comes through the roof | One seated pose for all people and all cars: shoes 26 to 33 cm under the floor in every model, heads up to 21 cm through the roof of the two low ones | Any car with a person in it; the view from the seat of the sports car was above its roof | Done in P3-08: the pose is fitted to the seat (`src/characters/anim/sitting.ts`) | None |
+| V-14 | The hands of a motorbike rider are beside the tank, not on the handlebar | The pose `sitRide` is made of fixed angles. Found in P3-08 | Every motorbike | Fit it like the pose in cars, with the grips as the place of the hands | None |
 | C-07 | Feet stand level on a slope and hover at the toe or heel | Foot IK adapts the height only (`CharacterView`) | Hills in Linden Heights | Tilt the foot to the ground normal (P2-06) | None |
 | C-08 | Player melee has light combos, a bat and a sneak takedown; no block, dodge or grab | `Melee`, `WeaponState` | Fist fights in missions | Optional (P2-11) | Scope |
 | C-09 | Whoever runs against a wall stands still but keeps the full running speed inside (4.6 m/s), and leaves at once with it when the wall ends | `CharacterMotor.slideAlongWalls()` reads `normal2` as pointing away from the wall; it points at it. Found in P1-03 | Starting along a wall, jumping up beside one | Use `normal1`, then check jumping, climbing and steps (P2-06) | Jumping onto ledges relies on the speed that is kept |

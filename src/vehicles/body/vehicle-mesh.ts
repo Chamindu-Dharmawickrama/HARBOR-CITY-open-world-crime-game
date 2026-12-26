@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { SeatRoom } from '../../characters/anim/sitting';
 import type { VehicleDef } from '../vehicle-def';
 import { writeBike, writeBoat } from './bike-boat-mesh';
 import { writeBodyDetails } from './body-details';
@@ -16,7 +17,7 @@ import {
 import { bodyShapeFor, BONNET_MIN, bonnetSpan, monotoneCubic, type BodyShape } from './body-shape';
 import { cutOut, freeShape, ownShape, prepareSheet, press } from './dented-shape';
 import { Dents } from './dents';
-import { steeringPose, writeInterior } from './interior-mesh';
+import { driverRoom, steeringPose, writeInterior } from './interior-mesh';
 import { MeshWriter } from './mesh-writer';
 import { paintSchemeFor } from './paint-scheme';
 import { writeWheel, type WheelSpot } from './wheel-mesh';
@@ -47,6 +48,8 @@ export interface VehicleModel {
   readonly steering: { bone: number; axis: THREE.Vector3 } | null;
   /** Where the driver sits (local), and where they stand to get in, per door. */
   readonly seat: THREE.Vector3;
+  /** What the driver has to fit in; null on bikes and boats. */
+  readonly room: SeatRoom | null;
   readonly bounds: THREE.Sphere;
   /** 1 per bone whose parts never dent: wheels, hubs, steering wheel, fork. */
   readonly rigid: Uint8Array;
@@ -83,6 +86,7 @@ interface Rig {
   steering: { bone: number; axis: THREE.Vector3 } | null;
   fork: number;
   seat: THREE.Vector3;
+  room: SeatRoom | null;
 }
 
 function addBone(bones: Bone[], name: string, x: number, y: number, z: number, parent: number): number {
@@ -166,6 +170,7 @@ function carRig(def: VehicleDef, shape: BodyShape): Rig {
     steering: { bone: steeringBone, axis },
     fork: -1,
     seat: new THREE.Vector3(shape.seat.x, shape.seat.y, shape.seat.z),
+    room: driverRoom(shape),
   };
 }
 
@@ -230,6 +235,7 @@ function bikeModel(def: VehicleDef): { near: THREE.BufferGeometry; far: THREE.Bu
     fork,
     // The rider's root (feet) position: hips land on the seat through the seated clip's hip drop.
     seat: new THREE.Vector3(0, r + 0.47 - 0.55, -0.32),
+    room: null,
   };
   const paint = paintSchemeFor(def);
   const build = (near: boolean): THREE.BufferGeometry => {
@@ -252,6 +258,7 @@ function boatModel(def: VehicleDef): { near: THREE.BufferGeometry; far: THREE.Bu
     steering: null,
     fork: -1,
     seat: new THREE.Vector3(0, def.height * 0.55 + 0.05, -0.55),
+    room: null,
   };
   const build = (near: boolean): THREE.BufferGeometry => {
     const w = new MeshWriter();
@@ -323,6 +330,7 @@ export function buildVehicleModel(def: VehicleDef): VehicleModel {
     forkBone: rig.fork,
     steering: rig.steering,
     seat: rig.seat,
+    room: rig.room,
     bounds: sphere,
     rigid: rigidBones(rig),
   };

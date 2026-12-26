@@ -18,6 +18,7 @@ import { ARCHETYPE_MIX, ARCHETYPES, DENSITY, TRAFFIC_RULES } from '../../content
 import { CITY } from '../../content/city';
 import { PASTIMES } from '../../content/pastimes';
 import { REACTION_TABLE } from '../../content/reactions';
+import { SURFACES } from '../../content/surfaces';
 import { ALL_VEHICLES } from '../../content/vehicles';
 import type { Rng } from '../../core/rng';
 import { daylightAt, formatHours, parseHours } from '../../core/time-of-day';
@@ -27,6 +28,7 @@ import type { QualitySettings } from '../../rendering/quality';
 import type { CityModel } from '../../world/gen/city-layout';
 import type { DistrictId } from '../../world/gen/types';
 import type { PropManager } from '../../world/props/prop-manager';
+import { gripOn } from '../../world/surface-def';
 import type { Engine } from '../engine';
 import type { PlayerHandle } from './player-setup';
 import type { VehicleWorld } from './vehicle-setup';
@@ -210,6 +212,7 @@ export function setupPopulation(
       seed: params.seed,
       view: readView,
       target: carTarget,
+      grip: () => gripOn(SURFACES.asphalt, vw.road.wetness),
       fillObstacles: (field, trafficSet) => {
         const p = readPlayer();
         if (p?.onFoot) {

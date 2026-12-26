@@ -695,7 +695,7 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
   a bend on every surface without spinning. On dry asphalt nothing has changed.
 - *Taken from P3-08:* the driver of police, mission and racing cars planned bends with dry grip and missed half of the timed drives
   in the rain. `PursuitDriver` now plans with the real grip; the same drives in the rain are a test (`drives.int.test.ts`). Traffic needed
-  nothing: it drives so gently that it stays on its lane in the rain. Still open in P3-08: slower traffic in the rain and the ten-minute test.
+  nothing: it drives so gently that it stays on its lane in the rain. Slower traffic in the rain and the ten-minute test followed in P3-08.
 - *Not done:* the road in the tunnel and under bridges gets as wet as it looks. Dry ground there is P4-08, for look and grip together.
 - *Cost:* about 1 µs per look, 2 to 4 µs per moving car and step.
 - *To look at:* `weather rain 0` and `weather clear 0` on the driving pad; two wheels on the lawn in Linden Heights. `telemetry on` shows the
@@ -761,7 +761,7 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
   4 % of the steering holds the 45 km/h car straight in town, 7 % at 100 km/h. **Stated severity:** after any one crash at 50 km/h, wall or corner,
   every car still reaches 60 km/h, with a boiling engine as well.
 - *Found on the way:* smoke and dust were as bright at night as by day. They are darker now.
-- *Not done:* bent axles of motorbikes (no zone for them yet); police cars drive on with flat tyres, as they do over spikes (P3-08).
+- *Not done:* bent axles of motorbikes (no zone for them yet); police cars drive on with flat tyres, as they do over spikes (changed in P3-08).
 - *Cost:* 1 µs per step for 40 vehicles together, 2.5 µs per bullet.
 - *To look at:* `harm` tells what is wrong with the car. `harm front`, `harm bend 0 1`, `harm flat 2`, `harm coolant`, `harm fuel 0.1`, `harm lamps` each damage
   one thing; `fix` mends all.
@@ -883,13 +883,44 @@ before anything else is built. HT-2 was passed on 2026-12-26; P3-03 and P3-04 fo
 - *To look at:* `tpplayer barrier`, `spawncar meridian enter`, drive into the wall. `jolt 30`, `jolt 80` or `jolt 60 left` give a blow without a crash. V changes the view; `flip left` and
   `flip roof` lay the car down. For a blast: stand beside a car and use `explode`.
 
+**P3-08 · AI drivers and recovery** · **done**
+- *Traffic plans with the grip of the road.* Every lane knows its bends, and drivers brake for them in time. In the rain they drive slower, keep a longer gap,
+  brake earlier and wait for a larger gap at a junction.
+- *Result.* Ten minutes of rain at five places of the city: no crash. Before there were 80 (56 on dry roads). Most of them had nothing to do with
+  bends: cars did not see each other (K-15), street furniture stood on the lanes (K-13) and some ways through junctions could not be driven (K-14). All three
+  are fixed.
+- *Police cars and cars of a story* brake for bends with the grip they have, also with a flat tyre. A police car that drove at full speed through the city hit something 44 times,
+  now never; it leaves the middle of its lane by 2 to 3 m at most, and reaches 165 km/h.
+- *An AI car that is jammed:*
+
+  | Who | What they do |
+  |---|---|
+  | All | After 1.8 to 2.5 s in front of something they back out, farther each time, and drive round it. That takes 11 to 13 s |
+  | Police | If that fails: a car that nobody sees is put back on the road; else the crew goes on on foot. With two flat tyres they get out, too |
+  | Cars of a story | Put back on the road unseen, or before the eyes of the player after 25 s, so no mission is lost |
+  | Traffic | Disappears if nobody sees it; else the driver gets out and leaves the car there |
+
+  They wait patiently for people, for the car of the player and 12 s for other cars with a driver.
+- *Recovery repairs nothing any more.* A lost wheel stays lost, and so does the rest of the damage. A car on three wheels can still drive away. The player is not
+  asked to press G when the car has no driven wheel left.
+- *Wheels press on what they stand on.* A van feels the car on its roof (within 5 % of its weight), and both come to rest within 4 seconds. A flat thing on the road
+  lifts the wheel that rolls over it. Somebody who lies on the road is felt, and moved, by the car that drives over them.
+- *People fit in their seats* (V-13). Shoes stand on the cabin floor, hands hold the steering wheel, and no head comes through a roof, from 1.55 to 1.98 m and in every
+  model. The seats of the sports car and the muscle car are lower and lean back, and the view from the seat is inside the car now.
+- *Cost:* the frame rate is measured at the end of the phase. Fitting somebody to a seat takes 4 µs per picture; drivers farther away than 30 m are animated only in every
+  fourth one, which saves more than that.
+- *Not done:* in a very tight hairpin (3 m radius, near (−223, 412)) police cars still swing wide. Somebody who lies on the road is pushed but not hurt again. A wedge of ground
+  on one lane (K-16) and the hands of motorbike riders (V-14) are open.
+- *To look at:* `weather rain 0` and `time 08:00` for traffic in the rain. `spawncar vireo enter`, then `viewcar left 3.2 0.9` for the seat. `spawncar courier`, then a second car on its
+  roof for the weight.
+
 **K-12 · Roadblocks** · **done** (own commit)
 - The police cars of a roadblock were set up inside each other and flew 2.5 to 5 m into the air. They now stand side by side across the road. The
   fault is older than this phase; a browser test that failed now and then led to it.
 
 ### Acceptance criteria
 
-- REG tests for V-04, V-05, V-07 to V-12 and R-07 pass.
+- REG tests for V-04, V-05, V-07 to V-13 and R-07 pass.
 - The handling suite passes with extended targets (surface, roll per class).
 - The owner has driven all 13 road vehicles in dry and wet conditions. **This hand test is a gate:** without approval the
   tuning is changed or taken back.

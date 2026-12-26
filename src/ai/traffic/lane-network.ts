@@ -6,11 +6,22 @@ import { cycleLength, DEFAULT_TIMING, type SignalTiming } from './signals';
 export const STOP_LINE_BACK = 4.6;
 /** Connectors whose centre lines pass closer than this conflict (cars on them would touch). */
 export const CONFLICT_DISTANCE = 1.9;
+/** In a bend up to this radius a car needs this much more room to its side: its corners swing out (m). */
+const SWING = { radius: 20, room: 0.3 } as const;
+/** Roads whose heights differ by more than this do not meet: a bridge, the tunnel (m). */
+const OTHER_LEVEL = 3;
+/** How many junctions the driver of a long vehicle thinks ahead. */
+const ROOM_AHEAD = 8;
 /**
  * Links shorter than this between two controlled junctions are internal to the junction pair:
  * no stop line or signal of their own; cars are admitted through both junctions at once.
  */
 export const INTERNAL_LINK = 12;
+/**
+ * Bends: the way a car needs to follow a change of direction (m), looked at every `step` m; wider ones than
+ * `widest` (radius, m) slow nobody down; pieces of a long bend (m).
+ */
+const BEND = { along: 6, step: 1, widest: 300, piece: 12 } as const;
 
 export const Turn = { left: 0, right: 1, straight: 2, uturn: 3 } as const;
 export type TurnKind = (typeof Turn)[keyof typeof Turn];
@@ -49,6 +60,12 @@ export interface SignalInfo {
   junction: number;
   node: number;
   timing: SignalTiming;
+}
+
+/** Another connector from the same lane: up to `until` (m) from its start, a car on it is in the way. */
+export interface Parting {
+  readonly lane: number;
+  readonly until: number;
 }
 
 const CELL = 32;
@@ -92,7 +109,10 @@ export class LaneNetwork {
   readonly source: Int32Array;
   readonly next: readonly (readonly number[])[];
   readonly prev: readonly number[][];
+  /** Connectors whose traffic would touch: those that cross or merge, also of the junction next to it. */
   readonly conflicts: readonly (readonly number[])[];
+  /** Connectors that start from the same lane, and how far (m) they run side by side before they part. */
+  readonly partings: readonly (readonly Parting[])[];
   readonly inner: Int32Array;
   readonly outer: Int32Array;
   readonly width: Float32Array;
@@ -108,6 +128,18 @@ export class LaneNetwork {
   readonly internalArms = new Set<string>();
   /** Road edges of internal links (pedestrians do not cross there). */
   readonly internalEdges = new Set<number>();
+  /**
+   * Bends of lane l: those from `bendFirst[l]` up to `bendFirst[l + 1]`, in the order they are driven. Each
+   * runs from `bendFrom` to `bendTo` (m along the lane) and is at its tightest `bendRadius` (m).
+   */
+  readonly bendFirst: Int32Array;
+  readonly bendFrom: readonly number[] = [];
+  readonly bendTo: readonly number[] = [];
+  readonly bendRadius: readonly number[] = [];
+  /** Radius of the tightest bend of each lane (m, Infinity: none). */
+  readonly tightest: Float32Array;
+  /** The same for a drive of `ROOM_AHEAD` junctions that starts with this lane and takes the widest ways. */
+  readonly room: Float32Array;
   private readonly start: Int32Array;
   private readonly npts: Int32Array;
   private readonly px: Float64Array;
@@ -115,6 +147,8 @@ export class LaneNetwork {
   private readonly pz: Float64Array;
   private readonly ps: Float64Array;
   private readonly grid = new Map<number, number[]>();
+  private readonly bendA = createLanePoint();
+  private readonly bendB = createLanePoint();
 
   constructor(layout: CityLayout) {
     const lanes = layout.lanes;
@@ -238,11 +272,82 @@ export class LaneNetwork {
         }
       }
     }
-    this.conflicts = this.buildConflicts();
-    this.assignPhases();
     for (let id = 0; id < n; id++) {
       if (!this.connector[id] && this.length[id] >= 25) this.spawnLanes.push(id);
       this.indexLane(id);
+    }
+    this.bendFirst = new Int32Array(n + 1);
+    this.tightest = new Float32Array(n);
+    this.room = new Float32Array(n);
+    for (let id = 0; id < n; id++) {
+      this.findBends(id, this.bendFrom as number[], this.bendTo as number[], this.bendRadius as number[]);
+      this.bendFirst[id + 1] = this.bendFrom.length;
+      this.tightest[id] = Math.min(Infinity, ...this.bendRadius.slice(this.bendFirst[id]));
+    }
+    this.findRoom();
+    this.conflicts = this.buildConflicts();
+    this.partings = this.findPartings();
+    this.assignPhases();
+  }
+
+  /**
+   * Radius of the lane around `s` (m), from the change of direction over the way a car needs to follow it. Lanes
+   * can meet at an angle: across a junction the way goes on into the lanes before and after it.
+   */
+  private radiusAt(lane: number, s: number): number {
+    const a = this.across(lane, s - BEND.along / 2, this.bendA);
+    const b = this.across(lane, s + BEND.along / 2, this.bendB);
+    const turn = Math.abs(Math.atan2(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz));
+    return BEND.along / Math.max(1e-6, turn);
+  }
+
+  /** Point at `s` of a lane; of a connector also beyond its ends, on the lanes it joins. */
+  private across(lane: number, s: number, out: LanePoint): LanePoint {
+    const { length, connector } = this;
+    if (connector[lane] && s < 0) {
+      const before = this.prev[lane][0];
+      if (before !== undefined) return this.sample(before, length[before] + s, out);
+    }
+    if (connector[lane] && s > length[lane]) {
+      const after = this.next[lane][0];
+      if (after !== undefined) return this.sample(after, s - length[lane], out);
+    }
+    return this.sample(lane, s, out);
+  }
+
+  /** Goes back from the end of the drive: each round looks one junction farther. */
+  private findRoom(): void {
+    const { next, room, tightest } = this;
+    room.set(tightest);
+    const before = new Float32Array(this.count);
+    for (let round = 0; round < ROOM_AHEAD * 2; round++) {
+      before.set(room);
+      for (let lane = 0; lane < this.count; lane++) {
+        let on = 0;
+        for (const to of next[lane]) on = Math.max(on, before[to]);
+        room[lane] = Math.min(tightest[lane], on);
+      }
+    }
+  }
+
+  private findBends(lane: number, from: number[], to: number[], radius: number[]): void {
+    let open = false;
+    for (let s = 0; s <= this.length[lane]; s += BEND.step) {
+      const r = this.radiusAt(lane, s);
+      if (r > BEND.widest) {
+        open = false;
+        continue;
+      }
+      const last = from.length - 1;
+      if (open && s - from[last] < BEND.piece) {
+        to[last] = s;
+        radius[last] = Math.min(radius[last], r);
+      } else {
+        from.push(s);
+        to.push(s);
+        radius.push(r);
+      }
+      open = true;
     }
   }
 
@@ -511,22 +616,49 @@ export class LaneNetwork {
 
   private buildConflicts(): number[][] {
     const conflicts: number[][] = Array.from({ length: this.count }, () => []);
-    for (const control of this.junctions) {
-      const list = control.connectors;
-      for (let i = 0; i < list.length; i++) {
-        for (let k = i + 1; k < list.length; k++) {
-          const a = list[i];
-          const b = list[k];
-          if (this.source[a] === this.source[b] && this.source[a] >= 0) continue; // diverging
-          const mergeInto = this.next[a][0] === this.next[b][0];
-          if (mergeInto || this.polylineDistance(a, b) < CONFLICT_DISTANCE) {
-            conflicts[a].push(b);
-            conflicts[b].push(a);
-          }
+    const near: number[] = [];
+    const middle = createLanePoint();
+    const reach = CONFLICT_DISTANCE + 2 * SWING.room;
+    for (let a = 0; a < this.count; a++) {
+      if (!this.connector[a] || this.junction[a] < 0) continue;
+      // Paths of two junctions close to each other can cross as well.
+      this.sample(a, this.length[a] / 2, middle);
+      for (const b of this.lanesNear(middle.x, middle.z, this.length[a] / 2 + reach, near)) {
+        if (b <= a || !this.connector[b] || this.junction[b] < 0) continue;
+        if (this.source[a] === this.source[b] && this.source[a] >= 0) continue; // diverging
+        if (this.next[a].includes(this.source[b]) || this.next[b].includes(this.source[a])) continue; // in a row
+        const mergeInto = this.next[a][0] === this.next[b][0];
+        if (mergeInto || this.polylineDistance(a, b) < CONFLICT_DISTANCE + this.swing(a) + this.swing(b)) {
+          conflicts[a].push(b);
+          conflicts[b].push(a);
         }
       }
     }
+    for (const list of conflicts) list.sort((x, y) => x - y);
     return conflicts;
+  }
+
+  private swing(lane: number): number {
+    return this.tightest[lane] < SWING.radius ? SWING.room : 0;
+  }
+
+  private findPartings(): Parting[][] {
+    const at = createLanePoint();
+    const beside: LaneProjection = { s: 0, lat: 0, dist: 0 };
+    return Array.from({ length: this.count }, (_, lane) => {
+      if (!this.connector[lane] || this.source[lane] < 0) return [];
+      return this.next[this.source[lane]]
+        .filter((other) => other !== lane && this.connector[other] === 1)
+        .map((other) => {
+          // To the last place where they are close: one that swings out for a turn comes back across.
+          let until = 0;
+          for (let s = 0; s < this.length[other]; s++) {
+            this.sample(other, s, at);
+            if (this.project(lane, at.x, at.z, beside).dist < CONFLICT_DISTANCE) until = s + 1;
+          }
+          return { lane: other, until };
+        });
+    });
   }
 
   private polylineDistance(a: number, b: number): number {
@@ -535,6 +667,7 @@ export class LaneNetwork {
     const ob = this.start[b];
     for (let i = 0; i < this.npts[a] - 1; i++) {
       for (let k = 0; k < this.npts[b] - 1; k++) {
+        if (Math.abs(this.py[oa + i] - this.py[ob + k]) > OTHER_LEVEL) continue;
         const d = segmentDistance(
           this.px[oa + i],
           this.pz[oa + i],

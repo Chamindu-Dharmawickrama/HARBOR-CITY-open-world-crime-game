@@ -70,10 +70,12 @@ export interface VehicleInstance {
   aiDriven: boolean;
   /** Someone is getting in (or pulling the driver out): an AI driver must stop and wait. */
   held: boolean;
-  /** How it lies, seconds it has lain still off its wheels, seconds the player has tried in vain to move it. */
+  /** How it lies, seconds it has lain still off its wheels, seconds its driver has tried in vain to move it. */
   attitude: Attitude;
   overturned: number;
   stuck: number;
+  /** Where it was when it last got anywhere, and how long it had been stuck when help was last looked for (s). */
+  readonly heldAt: { x: number; z: number; asked: number };
   /** On its way back onto its wheels (`VehicleRecovery`): nobody drives it, gets in or gets out. */
   righting: Righting | null;
   /** Turn signal (−1 left, 1 right, 0 off) and hazard lights. */
@@ -102,6 +104,18 @@ const drift = { x: 0, y: 0, z: 0 };
 /** A vehicle without a driver falls asleep after lying still for this long (s). */
 const SLEEP_AFTER = 1;
 
+/** Does a wheel of `v` stand on `other`? */
+function standsOn({ sim }: VehicleInstance, other: VehicleInstance): boolean {
+  return sim instanceof RaycastVehicle && sim.wheels.some((w) => w.on?.handle === other.sim.body.handle);
+}
+
+/** What a sleeping vehicle stands on besides the ground has begun to move, or is gone. */
+function hasLostFooting({ sim }: VehicleInstance): boolean {
+  if (!(sim instanceof RaycastVehicle)) return false;
+  for (const { on } of sim.wheels) if (on && (!on.isValid() || !on.isSleeping())) return true;
+  return false;
+}
+
 /** Creates, steps, renders and removes vehicles. */
 export class VehicleManager {
   readonly vehicles: VehicleInstance[] = [];
@@ -116,7 +130,8 @@ export class VehicleManager {
   night = 0;
   private headlights: Headlights | null = null;
   private viewer: THREE.Object3D | null = null;
-  private disturbed = false;
+  /** Vehicles that touch each other, while they are looked at (`fallAsleep`). */
+  private readonly group: VehicleInstance[] = [];
   /** Vehicles farther than this from `shadowViewer` (the camera) cast no shadow (a draw per cascade). */
   shadowViewer: THREE.Object3D | null = null;
   shadowCastDistance = Infinity;
@@ -192,6 +207,7 @@ export class VehicleManager {
       attitude: 'wheels',
       overturned: 0,
       stuck: 0,
+      heldAt: { x, z, asked: 0 },
       righting: null,
       indicator: 0,
       hazard: false,
@@ -247,20 +263,41 @@ export class VehicleManager {
   }
 
   /**
-   * Does `v` touch a vehicle that is not at rest yet? That one would wake it at once; without its suspension
-   * for a step it drops a little, which wakes the others again. Touching vehicles fall asleep together.
+   * Vehicles that touch, or stand on each other, fall asleep in the same step. One that is asleep beside one that
+   * is not would be woken by it at once, and without its suspension for a step it drops a little, which wakes the
+   * others again.
    */
-  private isDisturbed(v: VehicleInstance): boolean {
-    this.disturbed = false;
-    for (const collider of v.sim.colliders)
-      if (!this.disturbed) this.physics.world.contactPairsWith(collider, this.onNeighbour);
-    return this.disturbed;
+  private fallAsleep(v: VehicleInstance): void {
+    const { group } = this;
+    group.length = 0;
+    group.push(v);
+    for (let i = 0; i < group.length; i++) {
+      const member = group[i];
+      if (this.isRestless(member)) return;
+      for (const collider of member.sim.colliders)
+        this.physics.world.contactPairsWith(collider, this.onNeighbour);
+      // Wheels touch nothing as far as the physics engine knows.
+      for (const other of this.vehicles)
+        if (other !== member && (standsOn(member, other) || standsOn(other, member))) this.join(other);
+    }
+    for (const member of group) {
+      member.sim.body.sleep();
+      member.restTime = 0;
+    }
   }
 
   private readonly onNeighbour = (collider: Collider): void => {
     const other = this.byColliderHandle.get(collider.handle);
-    if (other && other.restTime <= SLEEP_AFTER && !other.sim.body.isSleeping()) this.disturbed = true;
+    if (other) this.join(other);
   };
+
+  private join(v: VehicleInstance): void {
+    if (!this.group.includes(v)) this.group.push(v);
+  }
+
+  private isRestless(v: VehicleInstance): boolean {
+    return v.restTime <= SLEEP_AFTER && !v.sim.body.isSleeping();
+  }
 
   byId(id: number): VehicleInstance | undefined {
     return this.byIdentity.get(id);
@@ -338,7 +375,7 @@ export class VehicleManager {
           const body = v.sim.body;
           // Something that touches it wakes the body inside Rapier, which still calls it asleep: it would
           // drop until it sits on the road, without its suspension.
-          if (body.isSleeping() && body.linvel(drift).y !== 0) body.wakeUp();
+          if (body.isSleeping() && (body.linvel(drift).y !== 0 || hasLostFooting(v))) body.wakeUp();
           const afloat = water.submerged > 0 && water.flooded < 0.99 && v.def.kind !== 'boat';
           if (v.driver === 'none' && !v.righting && !v.onFire && !afloat && !body.isSleeping()) {
             const lv = body.linvel();
@@ -347,15 +384,13 @@ export class VehicleManager {
               lv.x * lv.x + lv.y * lv.y + lv.z * lv.z < 0.01 &&
               av.x * av.x + av.y * av.y + av.z * av.z < 0.01;
             v.restTime = still ? v.restTime + ctx.dt : 0;
-            if (v.restTime > SLEEP_AFTER && !this.isDisturbed(v)) {
-              body.sleep();
-              v.restTime = 0;
-            }
           }
-          // Far traffic is kinematic (its pose comes from the traffic system), and so is a vehicle being
-          // put back on its wheels.
-          if (!v.sim.kinematic) v.sim.step(ctx.dt);
         }
+        for (const v of this.vehicles)
+          if (v.restTime > SLEEP_AFTER && !v.sim.body.isSleeping()) this.fallAsleep(v);
+        // Far traffic is kinematic (its pose comes from the traffic system), and so is a vehicle being put back
+        // on its wheels.
+        for (const v of this.vehicles) if (!v.sim.kinematic) v.sim.step(ctx.dt);
       },
     };
   }
